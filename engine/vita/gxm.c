@@ -315,7 +315,6 @@ static void *mesh_room(size_t bytes)
 struct mesh_copy {
     struct scene_vertex *vertices;
     uint16_t *indices;
-    float (*middle)[3]; /* each meshset's */
 };
 
 static const struct mesh_copy *copy_of(struct scene_mesh *mesh)
@@ -327,26 +326,11 @@ static const struct mesh_copy *copy_of(struct scene_mesh *mesh)
     }
     copy = calloc(1, sizeof *copy);
     if (!copy || !(copy->vertices = malloc(mesh->vertex_count * sizeof *copy->vertices + 1)) ||
-        !(copy->indices = malloc(mesh->index_count * 2 + 1)) || !(copy->middle = calloc(mesh->set_count + 1, sizeof *copy->middle))) {
+        !(copy->indices = malloc(mesh->index_count * 2 + 1))) {
         abort();
     }
     memcpy(copy->vertices, mesh->vertices, mesh->vertex_count * sizeof *copy->vertices);
     memcpy(copy->indices, mesh->indices, mesh->index_count * 2);
-    for (uint32_t i = 0; i < mesh->set_count; i++) {
-        float low[3] = {1e30F, 1e30F, 1e30F}, high[3] = {-1e30F, -1e30F, -1e30F};
-
-        for (uint32_t k = 0; k < mesh->sets[i].count; k++) {
-            const float *at = copy->vertices[copy->indices[mesh->sets[i].first + k]].at;
-
-            for (int j = 0; j < 3; j++) {
-                low[j] = at[j] < low[j] ? at[j] : low[j];
-                high[j] = at[j] > high[j] ? at[j] : high[j];
-            }
-        }
-        for (int j = 0; j < 3; j++) {
-            copy->middle[i][j] = (low[j] + high[j]) * 0.5F;
-        }
-    }
     mesh->held = copy;
     return copy;
 }
@@ -358,7 +342,6 @@ static void mesh_gone(struct scene_mesh *mesh)
     if (copy) {
         free(copy->vertices);
         free(copy->indices);
-        free(copy->middle);
         free(copy);
         mesh->held = NULL;
     }
@@ -652,7 +635,7 @@ static void on_picture(const sa_cap_picture *p)
         fragments[i].uniforms = NULL;
     }
     palettes_new = 1;
-    vita2d_set_clear_color(0xff000000U | (p->clear & 0xff) << 16 | (p->clear & 0xff00) | (p->clear >> 16 & 0xff));
+    vita2d_set_clear_color(0xff000000U); /* the bars; background() fills the 4:3 */
     vita2d_start_drawing();
     vita2d_clear_screen();
     drawing = 1;
