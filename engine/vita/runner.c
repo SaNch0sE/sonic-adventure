@@ -1,5 +1,7 @@
-/* the native slice on the PlayStation Vita, as engine/native/runner.c runs it on a PC. DIRECTORY/run.txt gives the run,
- * a line to each setting, and DIRECTORY/log.txt takes what the run says:
+/* the native slice on the PlayStation Vita, as engine/native/runner.c runs it on a PC. DIRECTORY/run.txt gives a test
+ * run, a line to each setting, and the run deletes it once read. with none the game is played: from its start, drawn,
+ * heard and paced, from the Vita's own pad, with the memory card in DIRECTORY/card.bin. DIRECTORY/log.txt takes what
+ * the run says:
  *
  *   disc=FILE      the disc's data track, raw, whose first sector is the disc's 45000
  *   vsyncs=N       how many vsyncs to run, 0 for no end
@@ -22,6 +24,7 @@
  * core, less the disc's reads, which are told apart */
 #include <psp2/ctrl.h>
 #include <psp2/io/fcntl.h>
+#include <psp2/io/stat.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/modulemgr.h>
 #include <psp2/kernel/processmgr.h>
@@ -35,6 +38,7 @@
 #include "audio.h"
 #include "gxm.h"
 #include "image.h"
+#include "pad.h"
 #include "native.h"
 #include "play_math.h"
 
@@ -62,6 +66,9 @@ static unsigned long frames_wanted, trace_every, say_every;
 static void (*vsync_function)(void);
 static int cpu = 444, check_math, draw, hold, audible, echo = 1, pace;
 static char disc[256], keys[256], card[256], wav[256];
+/* no run.txt: the game is played */
+static int playing;
+#define PLAYED_DISC "ux0:data/flycast/games/Sonic Adventure (Europe)/track03.bin"
 static unsigned long long waited, vsync_due;
 static unsigned long vsyncs_late;
 static unsigned long long drawn_bytes;
@@ -405,6 +412,46 @@ static void settings(void)
     }
     if (file) {
         fclose(file);
+        sceIoRemove(DIRECTORY "/run.txt");
+        return;
+    }
+    playing = 1;
+    snprintf(disc, sizeof disc, "%s", PLAYED_DISC);
+    snprintf(card, sizeof card, "%s", DIRECTORY "/card.bin");
+    draw = 2;
+    audible = 1;
+    pace = 1;
+    fprintf(stderr, "run: played, no run.txt\n");
+}
+
+/* a played game with no card of its own starts from a copy of the recompiled app's card, which is the same 128 KB
+ * image of a VMU. that card is only read */
+#define OLD_CARD "ux0:data/sonicadv/vmu_a1.bin"
+#define CARD_BYTES 131072
+static void adopt_card(void)
+{
+    static uint8_t image[CARD_BYTES];
+    SceIoStat stat;
+    SceUID from, to;
+    int read, wrote = -1;
+
+    if (sceIoGetstat(card, &stat) >= 0 || sceIoGetstat(OLD_CARD, &stat) < 0 || stat.st_size != CARD_BYTES) {
+        return;
+    }
+    if ((from = sceIoOpen(OLD_CARD, SCE_O_RDONLY, 0)) < 0) {
+        return;
+    }
+    read = sceIoRead(from, image, CARD_BYTES);
+    sceIoClose(from);
+    if (read != CARD_BYTES || (to = sceIoOpen(DIRECTORY "/card.new", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666)) < 0) {
+        return;
+    }
+    wrote = sceIoWrite(to, image, CARD_BYTES);
+    sceIoClose(to);
+    if (wrote == CARD_BYTES && sceIoRename(DIRECTORY "/card.new", card) >= 0) {
+        fprintf(stderr, "card: started from a copy of %s\n", OLD_CARD);
+    } else {
+        sceIoRemove(DIRECTORY "/card.new");
     }
 }
 
@@ -459,6 +506,11 @@ static int run(SceSize size, void *unused)
     }
     if (keys[0]) {
         native_keys_open(keys);
+    } else if (playing) {
+        vita_pad_open();
+    }
+    if (playing) {
+        adopt_card();
     }
     if (card[0]) {
         native_card_open(card);

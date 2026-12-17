@@ -520,7 +520,7 @@ NATIVE_LIBRARIES = $(addprefix $(LLVM_MINGW)/x86_64-w64-mingw32/lib/,libucrt.a l
 ifneq ($(NATIVE_VITA),)
 NATIVE_LIBRARIES = $(addprefix $(VITASDK)/arm-vita-eabi/lib/,libc.a libm.a libkubridge_stub.a libSceLibKernel_stub.a \
 	libSceKernelModulemgr_stub.a libSceProcessmgr_stub.a libSceSysmem_stub.a libSceKernelThreadMgr_stub.a \
-	libScePower_stub.a libSceIofilemgr_stub.a libSceGxm_stub.a libSceDisplay_stub.a libSceAudio_stub.a libSceCommonDialog_stub.a \
+	libScePower_stub.a libSceIofilemgr_stub.a libSceGxm_stub.a libSceDisplay_stub.a libSceAudio_stub.a libSceCtrl_stub.a libSceCommonDialog_stub.a \
 	libSceSysmodule_stub.a libSceShaccCg_stub.a libSceShaccCgExt.a libtaihen_stub.a libvita2d.a libvitashark.a) $(shell arm-vita-eabi-gcc -print-libgcc-file-name)
 endif
 # The calls the pads and the adapter hang on
@@ -780,7 +780,7 @@ $(NATIVE)/sa1.elf: $(NATIVE_LINK_OBJ) $(NATIVE)/stubs.o $(NATIVE_LINKED) $(NATIV
 		$(patsubst %,-Wl$(comma)--wrap=%,sa_audio_submit sa_audio_load sa_audio_stream) \
 		$$(awk '{ printf " -Wl,--defsym,%s=%s", $$1, $$2 }' $(NATIVE)/aliases.txt) -o $@ $(filter %.o,$^) \
 		-Wl,--defsym=__sce_headroom=0x1000 -lvita2d -lvitashark -lSceShaccCgExt -ltaihen_stub -lSceShaccCg_stub -lSceGxm_stub \
-		-lSceDisplay_stub -lSceCommonDialog_stub -lSceSysmodule_stub -lSceAppMgr_stub -lkubridge_stub -lScePower_stub -lSceAudio_stub -lm
+		-lSceDisplay_stub -lSceCommonDialog_stub -lSceSysmodule_stub -lSceAppMgr_stub -lkubridge_stub -lScePower_stub -lSceAudio_stub -lSceCtrl_stub -lm
 $(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py
 	@$(call status,pack,$@)
 	$(Q)$(python_cmd) engine/tools/vita.py names $< > $(NATIVE)/names.txt
