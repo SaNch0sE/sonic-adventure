@@ -798,7 +798,7 @@ extern struct summary summary_entries __attribute__((weak));
 /* an event's file begins with its entry and its texture list, which
  * src/event/play.c reads at EVENT_MODULE. once an event decodes there, the
  * shim writes over them the slice's own, as ev0001_head. Sky Chase's paths
- * load there too, and keep their bytes */
+ * load there too, and only their pointers change */
 #define EVENT_MODULE 0x0cb80000U
 #define EVENT_HEAD_SIZE (2 * sizeof(void *))
 
@@ -840,6 +840,18 @@ static void write_event_head(void *dest, const char *file)
     }
 }
 
+void native_file_moved(void *dest, int32_t size)
+{
+    uint32_t *words = dest;
+    uint32_t start = (uint32_t)(uintptr_t)dest;
+
+    for (int32_t i = 0; i < size / 4; i++) {
+        if ((words[i] & MIRROR_MASK) - (start & MIRROR_MASK) < (uint32_t)size) {
+            words[i] = start + ((words[i] - start) & MIRROR_MASK);
+        }
+    }
+}
+
 int32_t prs_decompress(void *source, void *dest)
 {
     int32_t size;
@@ -865,6 +877,9 @@ int32_t prs_decompress(void *source, void *dest)
     if (((uintptr_t)dest & MIRROR_MASK) == EVENT_MODULE &&
         !strncasecmp(file, "EV", 2)) {
         write_event_head(dest, file);
+    }
+    if (!strncasecmp(native_last_opened, "SHTPATH", 7)) {
+        native_file_moved(dest, size);
     }
     return size;
 }

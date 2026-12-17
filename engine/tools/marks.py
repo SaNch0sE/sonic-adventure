@@ -63,7 +63,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
-from images import elsewhere  # noqa: E402
+import tables  # noqa: E402
+from images import elsewhere, home  # noqa: E402
 from regions import number, run  # noqa: E402
 
 ROOTS = 'src', 'modules', 'events'
@@ -108,6 +109,9 @@ TYPEDEF = re.compile(r'(typedef struct\s*\w*\s*\{)((?:(?!\n\}).)*?)(\n\}\s*(\w+)
 # lines at some sites. the tables below give those sites by it
 LATER = number() > 0
 SITES = {
+    # a bank past a boss module's end lies in the cached view, whose addresses an int holds as negative
+    'src/system/binary.c': [('((struct njb_block *)(((int)(block) + (int)sizeof', '((struct njb_block *)(((Uint32)(block) + (int)sizeof'),
+                            ('texture->offset + (int)file', 'texture->offset + (Uint32)file')],
     # clang's backend can't select a conditional that mixes the widths
     'src/player/e102_shot.c': [
         ('shot->player != NULL ? shot->player :', 'shot->player != NULL ? (struct task_work *)shot->player :',
@@ -376,6 +380,12 @@ MARKER = re.compile(r'^# \d+ "([^"]+)"', re.M)
 PHYSICAL = re.compile(r'\b0x0c([0-9a-f]{6})\b')
 POINTED = re.compile(r'(?<=\*\))0x0c([0-9a-f]{6})\b')
 VIEW = r'0x8c\1'
+# a field's message file, which make dc's link binds to its image's address
+# for it. the address is out of an x86-64 program's reach as a symbol, so
+# the copy names it as a constant
+ANCHOR = 'field_messages'
+ANCHORED = re.compile(r'^extern struct field_messages field_messages;\n', re.M)
+ANCHOR_USE = re.compile(r'(?<!struct )\bfield_messages\b(?=[.,)])')
 # a struct's definition, by its head
 DEFINED = re.compile(r'\bstruct (\w+)\s*\{')
 # the SH-4's bytes of the records the pass marks by name, by the source that
@@ -592,6 +602,9 @@ def tree(dest):
         text = console(path.as_posix(), text)
         for pattern, replacement in BACKEND:
             text = pattern.sub(replacement, text)
+        if ANCHORED.search(text):
+            at = {name: address for address, name in tables.named(home(path.parent.name) / 'symbols.txt')}[ANCHOR]
+            text = ANCHOR_USE.sub(f'(*(struct {ANCHOR} *){at:#010x})', ANCHORED.sub('', text))
         if DREAMCAST_HEADER.search(COMMENT.sub('', text)):
             sys.exit(f"{path}: names the Dreamcast backend's header, sa_dc.h, in a spelling BACKEND doesn't rewrite")
         written += put(dest / path, PHYSICAL.sub(VIEW, text))

@@ -3,6 +3,7 @@
  * down to native_hook_voice_request do nothing. one that answers gives 0, but
  * the opening's gives 1 */
 #include <stdint.h>
+#include <string.h>
 
 #include "native.h"
 
@@ -152,9 +153,17 @@ int loader_read_prs(char *name, void *dest)
     return native_real_loader_read_prs(name, dest);
 }
 
+int loader_file_size(char *name);
+
 int loader_read_file(char *name, void *dest)
 {
-    return native_real_loader_read_file(name, dest);
+    int result = native_real_loader_read_file(name, dest);
+
+    /* a field's message file, as SS_MES_S_E.BIN */
+    if (result != -1 && (strstr(name, "mes_") || strstr(name, "MES_"))) {
+        native_file_moved(dest, loader_file_size(name));
+    }
+    return result;
 }
 
 int sound_play(int se, int id, int priority, int volume)

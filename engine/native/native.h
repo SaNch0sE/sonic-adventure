@@ -22,6 +22,9 @@ static inline void *native_widen(uint32_t reference)
 /* the disc's directory, as the runner was given it */
 extern const char *native_disc;
 extern unsigned long native_vsyncs;
+/* a file of size bytes read to dest, whose pointers into itself are in main
+ * RAM's physical view: they take dest's */
+void native_file_moved(void *dest, int32_t size);
 /* the survey of the memory the game reaches, mirrors.c's: an area it closes,
  * and its start, once every area is mapped */
 void native_survey_area(void *at, size_t size);

@@ -99,6 +99,8 @@ DATA_BYTES = 0x10000
 HEAP = 'heap_arena'
 # the alignment src/system/task.c gives heap_arena
 HEAP_ALIGNMENT = 32
+# main RAM's cached view
+CACHED = 0x80000000
 # the names the host's linker defines, which the shim reads, and the P2 call
 # native.mk's link places
 LINKER = {'__executable_start', 'etext', 'edata', 'end', '__data_start', '_end',
@@ -244,7 +246,8 @@ def main(out, *args):
         if kind == ENGINE:
             continue
         if name in ends:
-            lines.append(f'void *{name} = (void *){base + ends[name]:#x}ULL;')
+            # in the cached view, as marks.py's VIEW
+            lines.append(f'void *{name} = (void *){base + (CACHED | physical(ends[name])):#x}ULL;')
         elif name in placed:
             at, room = placed[name]
             # COFF types and sizes no symbol
