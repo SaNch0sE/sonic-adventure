@@ -320,7 +320,6 @@ bool Sound::create()
     bytes_ = static_cast<uint8_t *>(malloc(SOUND_BYTES));
     queue_ = static_cast<Entry *>(calloc(QUEUE, sizeof(Entry)));
     for (Stream &s : streams_) {
-        s.data = static_cast<uint8_t *>(malloc(STREAM_BYTES));
         s.gain = 1;
     }
     for (float &gain : port_gain_) {
@@ -333,9 +332,6 @@ bool Sound::create()
     }
     bool made = memory_ && bytes_ && queue_;
 
-    for (const Stream &s : streams_) {
-        made = made && s.data;
-    }
     if (!made) {
         destroy();
     }
@@ -344,6 +340,11 @@ bool Sound::create()
 
 void Sound::destroy()
 {
+    if (queue_) {
+        for (uint32_t i = head_.load(); i != tail_.load(); i++) {
+            free(queue_[i % QUEUE].stream_data);
+        }
+    }
     free(memory_);
     free(bytes_);
     free(queue_);
@@ -463,7 +464,18 @@ sa_result Sound::stream(uint32_t index, const void *data, uint32_t bytes)
     }
     entry.what = ENTRY_STREAM;
     entry.stream = index;
-    return push(entry, data, bytes) ? SA_OK : SA_ERR_FULL;
+    entry.stream_bytes = bytes;
+    entry.stream_data = static_cast<uint8_t *>(malloc(bytes ? bytes : 1));
+    if (!entry.stream_data) {
+        lose(nullptr, 1);
+        return SA_ERR_FULL;
+    }
+    memcpy(entry.stream_data, data, bytes);
+    if (!push(entry, nullptr, 0)) {
+        free(entry.stream_data);
+        return SA_ERR_FULL;
+    }
+    return SA_OK;
 }
 
 sa_pc_sound_stats Sound::stats() const
@@ -487,7 +499,7 @@ void Sound::drain()
     uint32_t tail = tail_.load(std::memory_order_acquire);
 
     for (; head != tail; head++) {
-        const Entry &e = queue_[head % QUEUE];
+        Entry &e = queue_[head % QUEUE];
         const uint8_t *data = bytes_ + e.at % SOUND_BYTES;
         uint32_t bytes = e.end ? static_cast<uint32_t>(e.end - e.at) : 0;
 
@@ -516,7 +528,8 @@ void Sound::drain()
                 fx_outputs_ = Place{e.bank.address, bytes};
             }
         } else if (e.what == ENTRY_STREAM) {
-            start_stream(e.stream, e.end ? data : nullptr, e.end ? bytes : 0);
+            start_stream(e.stream, e.stream_data, e.stream_bytes);
+            e.stream_data = nullptr;
         } else {
             const sa_audio_command &c = e.command;
             uint32_t id = c.key.id;
@@ -642,6 +655,7 @@ void Sound::midi(uint32_t port, uint32_t message)
     if (port >= PORTS) {
         return;
     }
+    mix_voices();
     Channel &c = channels_[port][channel];
 
     switch (status) {
@@ -792,6 +806,7 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
     uint32_t size = place.bytes;
     bool played = false;
 
+    mix_voices();
     if (size < 0x30 || memcmp(bank, "SMPB", 4) != 0) {
         unplayed_.fetch_add(1, std::memory_order_relaxed);
         return;
@@ -916,6 +931,7 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
 
 void Sound::note_off(uint32_t port, uint32_t channel, uint32_t key)
 {
+    mix_voices();
     for (Voice &v : voices_) {
         if (v.on && !v.released && v.port == port && v.channel == channel &&
             v.key == key) {
@@ -1059,12 +1075,14 @@ float Sound::filter_frame(Voice &v, float x)
     return static_cast<float>(y);
 }
 
-void Sound::voice_frame(Voice &v, float &left, float &right)
+/* a frame of a voice. it returns whether the voice is still on */
+inline bool Sound::voice_frame(Voice &v, float &left, float &right,
+                               int32_t *sends)
 {
     if (v.position >= v.loop_end) {
         if (!v.loops || v.loop_end <= v.loop_start) {
             v.on = false;
-            return;
+            return false;
         }
         double length = v.loop_end - v.loop_start;
         double past = v.position - v.loop_end;
@@ -1119,7 +1137,7 @@ void Sound::voice_frame(Voice &v, float &left, float &right)
     }
     if (v.level >= LEVELS - 1 && v.phase != PHASE_ATTACK) {
         v.on = false;
-        return;
+        return false;
     }
     double pitch = 1, lfo_gain = 1;
 
@@ -1135,9 +1153,35 @@ void Sound::voice_frame(Voice &v, float &left, float &right)
     left += out * v.direct_left;
     right += out * v.direct_right;
     if (v.send > 0) {
-        dsp_.send(v.input, static_cast<int32_t>(out * v.send * 32768.0F));
+        sends[v.input] += static_cast<int32_t>(out * v.send * 32768.0F);
     }
     v.position += v.step * pitch;
+    return true;
+}
+
+void Sound::mix_voices()
+{
+    if (mixed_ == at_) {
+        return;
+    }
+    uint64_t began = clock ? clock() : 0;
+
+    for (Voice &each : voices_) {
+        if (!each.on) {
+            continue;
+        }
+        /* a copy of its own, which nothing written in the loop can touch */
+        Voice v = each;
+
+        for (uint32_t f = mixed_; f < at_; f++) {
+            if (!voice_frame(v, left_[f], right_[f], sends_[f])) {
+                break;
+            }
+        }
+        each = v;
+    }
+    mixed_ = at_;
+    voices_took += clock ? clock() - began : 0;
 }
 
 /* an ADX file has a big-endian header, as adx_dcd.c reads one. its blocks
@@ -1146,9 +1190,13 @@ void Sound::voice_frame(Voice &v, float &left, float &right)
  * lie at one place whatever version the header gives, as adx_dcd.c's
  * ADX_DecodeInfoExLoop reads them. a rate of 0 plays no sample, and
  * ADX_GetCoefficient would divide by it */
-void Sound::start_stream(uint32_t index, const uint8_t *data, uint32_t bytes)
+void Sound::start_stream(uint32_t index, uint8_t *data, uint32_t bytes)
 {
     Stream &s = streams_[index];
+
+    free(s.data);
+    s.data = data;
+    s.bytes = bytes;
 
     s.lead = wait_[index] > 0 ? wait_[index] * RATE / 1000 : 0;
     wait_[index] = 0;
@@ -1158,8 +1206,6 @@ void Sound::start_stream(uint32_t index, const uint8_t *data, uint32_t bytes)
         big32(data + 8) == 0) {
         return;
     }
-    memcpy(s.data, data, bytes);
-    s.bytes = bytes;
     s.offset = big16(data + 2) + 4;
     s.channels = data[7];
     s.rate = big32(data + 8);
@@ -1500,37 +1546,55 @@ void Sound::qsound_place(uint32_t channel, uint32_t place)
 void Sound::render(int16_t *out, uint32_t frames)
 {
     drain();
-    for (uint32_t f = 0; f < frames; f++) {
-        float left = 0, right = 0;
+    while (frames != 0) {
+        uint32_t count = frames < BLOCK ? frames : BLOCK;
+        bool heard = echo && dsp_.running();
 
-        for (uint32_t port = 0; port < PORTS; port++) {
-            if (sequences_[port].playing || sequences_[port].holding) {
-                sequence_frame(port);
+        memset(left_, 0, count * sizeof left_[0]);
+        memset(right_, 0, count * sizeof right_[0]);
+        memset(sends_, 0, count * sizeof sends_[0]);
+        mixed_ = 0;
+        for (at_ = 0; at_ < count; at_++) {
+            for (uint32_t port = 0; port < PORTS; port++) {
+                if (sequences_[port].playing || sequences_[port].holding) {
+                    sequence_frame(port);
+                }
             }
         }
-        for (Voice &v : voices_) {
-            if (v.on) {
-                voice_frame(v, left, right);
-            }
-        }
+        mix_voices();
+        mixed_ = at_ = 0;
+
+        uint64_t began = clock ? clock() : 0;
+
         for (Stream &s : streams_) {
-            if (s.playing) {
-                stream_frame(s, left, right);
+            for (uint32_t f = 0; f < count && s.playing; f++) {
+                stream_frame(s, left_[f], right_[f]);
             }
         }
-        if (dsp_.running()) {
+        uint64_t streamed = clock ? clock() : 0;
+
+        for (uint32_t f = 0; heard && f < count; f++) {
             int32_t fx[FX_OUTPUTS];
 
+            dsp_.send_all(sends_[f]);
             dsp_.run(fx);
             for (uint32_t i = 0; i < FX_OUTPUTS; i++) {
-                left += fx[i] / 32768.0F * fx_left_[i];
-                right += fx[i] / 32768.0F * fx_right_[i];
+                left_[f] += fx[i] / 32768.0F * fx_left_[i];
+                right_[f] += fx[i] / 32768.0F * fx_right_[i];
             }
         }
-        out[2 * f] = static_cast<int16_t>(
-            clamp16(static_cast<int32_t>(left * MASTER * 32768.0F)));
-        out[2 * f + 1] = static_cast<int16_t>(
-            clamp16(static_cast<int32_t>(right * MASTER * 32768.0F)));
+        if (clock) {
+            streams_took += streamed - began;
+            echo_took += clock() - streamed;
+        }
+        for (uint32_t f = 0; f < count; f++) {
+            out[2 * f] = static_cast<int16_t>(
+                clamp16(static_cast<int32_t>(left_[f] * MASTER * 32768.0F)));
+            out[2 * f + 1] = static_cast<int16_t>(
+                clamp16(static_cast<int32_t>(right_[f] * MASTER * 32768.0F)));
+        }
+        out += 2 * count;
+        frames -= count;
     }
 }
 

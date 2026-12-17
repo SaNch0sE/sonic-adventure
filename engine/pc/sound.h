@@ -26,15 +26,12 @@ constexpr uint32_t BANKS = 128;
 constexpr uint32_t STREAMS = 2;
 /* the DSP's outputs */
 constexpr uint32_t FX_OUTPUTS = 16;
-/* the byte ring's size. the ring carries banks and streams to the render.
- * in any two vsyncs, the game gives at most a stage's banks, two music
- * files and two voices. the banks fit sound memory. the disc's longest
- * music file is 16.7 MB, and its longest voice 0.5 MB. a bank or stream
- * that would pass the ring's end starts at its start, which can leave as
- * many bytes unused. so the ring holds all the game gives between renders
- * no more than two vsyncs apart. it holds a lone stream of STREAM_BYTES
- * wherever the last one ended */
-constexpr uint32_t SOUND_BYTES = 64U << 20;
+/* the byte ring's size. the ring carries banks to the render. in any two
+ * vsyncs, the game gives at most a stage's banks, which fit sound memory. a
+ * bank that would pass the ring's end starts at its start, which can leave
+ * as many bytes unused. a stream's bytes go beside the ring, in a copy of
+ * their own that the render then plays from and frees */
+constexpr uint32_t SOUND_BYTES = 4U << 20;
 /* the most a stream's file holds: over eight minutes of stereo ADX at
  * 44.1 kHz */
 constexpr uint32_t STREAM_BYTES = 24U << 20;
@@ -123,7 +120,7 @@ struct Sequence {
 
 /* an ADX stream: its file's bytes and where its decoder stands */
 struct Stream {
-    uint8_t *data;
+    uint8_t *data; /* its own, from malloc, or null */
     uint32_t bytes;
     bool playing;
     bool ending; /* the file has run out: following repeats current */
@@ -159,6 +156,8 @@ struct Entry {
     sa_audio_command command;
     sa_audio_bank bank; /* its bytes lie in the byte ring, not at data */
     uint32_t stream;
+    uint8_t *stream_data; /* a stream's own copy, which start_stream takes */
+    uint32_t stream_bytes;
     uint64_t at, end; /* its bytes in the ring, unwrapped. end is 0 for none */
 };
 
@@ -175,6 +174,11 @@ public:
     void render(int16_t *out, uint32_t frames);
     /* any thread */
     sa_pc_sound_stats stats() const;
+    /* set before the first render: whether the DSP's program is heard, and a
+     * clock by which the render counts what its parts take */
+    bool echo = true;
+    uint64_t (*clock)() = nullptr;
+    uint64_t voices_took = 0, streams_took = 0, echo_took = 0;
 
 private:
     bool push(const Entry &entry, const void *data, uint32_t bytes);
@@ -193,10 +197,11 @@ private:
     void tune(Voice &voice) const;
     void gains(Voice &voice) const;
     int added_level(const Voice &voice, int x) const;
-    void start_stream(uint32_t index, const uint8_t *data, uint32_t bytes);
+    void start_stream(uint32_t index, uint8_t *data, uint32_t bytes);
     int32_t sample(Voice &voice, uint32_t at);
     int32_t loop_first(Voice &voice);
-    void voice_frame(Voice &voice, float &left, float &right);
+    bool voice_frame(Voice &voice, float &left, float &right, int32_t *sends);
+    void mix_voices();
     void stream_frame(Stream &stream, float &left, float &right);
     bool stream_take(Stream &stream, int16_t *out);
     bool stream_decode(Stream &stream);
@@ -205,6 +210,14 @@ private:
     void fx_program(uint32_t program, uint32_t output_set);
     void fx_output_gains(uint32_t output);
     void qsound_place(uint32_t channel, uint32_t place);
+
+    /* a block of the mix. its voices are mixed up to frame mixed_, and the
+     * sequences stand at frame at_. each call that starts or changes a voice
+     * first mixes them up to there, so a voice's frames run together */
+    static constexpr uint32_t BLOCK = 128;
+    float left_[BLOCK] = {}, right_[BLOCK] = {};
+    int32_t sends_[BLOCK][16] = {};
+    uint32_t mixed_ = 0, at_ = 0;
 
     uint8_t *memory_ = nullptr;
     uint8_t *bytes_ = nullptr;
