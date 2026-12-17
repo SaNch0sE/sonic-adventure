@@ -402,7 +402,10 @@ void scene_take(const struct scene_sink *sink, const uint8_t *records, size_t by
             uint32_t id = u32(r + 4);
 
             if (id >= 1 && id <= SA_VIEWS) {
-                memcpy(&views[id], r + offsetof(sa_picture_view, value), sizeof views[id]);
+                /* a further view is its matrix alone */
+                views[id] = views[0];
+                memcpy(views[id].world_to_view, r + offsetof(sa_picture_view, value) + offsetof(sa_view, world_to_view),
+                       sizeof views[id].world_to_view);
             }
             break;
         }
