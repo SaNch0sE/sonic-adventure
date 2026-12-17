@@ -1,6 +1,6 @@
 """Wrap each product the tool's rule of SHC's fusion leaves unfused, and
 write as an addition each += of a product the rule fuses where GCC
-wouldn't, for tools/floats.py on R26's and R32's routes. R10 fuses no
+wouldn't, for tools/floats.py on R26's, R32's and V51R03's routes. R10 fuses no
 product, so fuse() takes nothing on its route.
 
 The tool takes R26's and R32's fusion as this rule, which probes of each
@@ -107,7 +107,8 @@ def fuse(toks, scopes, route, plan):
     addition under route on the tree's lines of toks, GCC's preprocessed C as
     marked() gives it, whose declarations scopes, its Scopes, reads; and give
     the problems, each naming its file and line."""
-    if route.release not in ('r26', 'r32'):
+    # V51R03's objects hold R32's count of FMACs far more nearly than GCC's own contraction gives
+    if route.release not in ('r26', 'r32', 'v51r03'):
         return []
     chains = Chains(toks, scopes, route)
     chains.read(0, len(toks))

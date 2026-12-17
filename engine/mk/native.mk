@@ -151,7 +151,7 @@ NATIVE_PASS_CFLAGS := $(filter-out -ffp-contract=off,$(NATIVE_CFLAGS)) -mfma -fr
 # whose double is a float calls the runtime's frexp, which takes a float, as
 # native_frexp: the host's frexp takes a double, and the host's C keeps the
 # name
-native_pass_flags = $(NATIVE_PASS_CFLAGS) -ffp-contract=$(if $(filter r26 r32,$1),on,off) \
+native_pass_flags = $(NATIVE_PASS_CFLAGS) -ffp-contract=$(if $(filter r26 r32 v51r03,$1),on,off) \
 	$(if $(filter -fpu=single -double=float,$2),-Ddouble=float -Dfrexp=native_frexp)
 # The pass reads each source under the release and the flags SHC builds it
 # with. The Makefile's routes give them:
@@ -162,6 +162,11 @@ native_pass_flags = $(NATIVE_PASS_CFLAGS) -ffp-contract=$(if $(filter r26 r32,$1
 # where R32 builds it though it is the SDK's
 native_r10 = $(filter $(PATCHED_C) $(ASMCODE),$1)
 native_r32 = $(filter $(KAMUI_C),$1)
+# $(call native_release,SOURCE,ROUTE) is the release that builds SOURCE on
+# ROUTE, GAME, SDK or RUNTIME, as compilers.mk's lists and the Makefile's
+# release give it, in the float pass's spelling: the releases after Japan's
+# build nearly all of it under V51R03
+native_release = $(patsubst R%,r%,$(patsubst V51R%,v51r%,$(call release,$1,$2)))
 # compilers.mk gives a source flags of its own by naming its matching
 # and Dreamcast objects, which the slice's object is not. Its own() names
 # the slice's object too. A line of its that adds -double=float to SDK for
@@ -267,21 +272,21 @@ NATIVE_PASSES := $(NATIVE_PRELUDE) $(COMPILERS_MK) $(FLOATS) engine/tools/marks.
 $(NATIVE_GAME_C:%.c=$(NATIVE)/obj/%.o): $(NATIVE)/obj/%.o: $(NATIVE_TREE)/%.c $(NATIVE_PASSES)
 	@$(call status,native,$*.c)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(call native_pass,$(NATIVE_DEFS) $(addprefix -I,$(NATIVE_GAME_INC)),$(if $(call native_r10,$*.c),r10,r32),$(if \
-		$(call native_r10,$*.c),$(SDK),$(GAME)))
+	$(Q)$(call native_pass,$(NATIVE_DEFS) $(addprefix -I,$(NATIVE_GAME_INC)),$(call \
+		native_release,$*.c,$(if $(call native_r10,$*.c),SDK,GAME)),$(if $(call native_r10,$*.c),$(SDK),$(GAME)))
 $(NATIVE_RUNTIME_C:%.c=$(NATIVE)/obj/%.o): $(NATIVE)/obj/%.o: %.c $(NATIVE_PASSES)
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(call native_pass,-Isdk/include -Isdk,r32,$(if $(filter $(NATIVE_WIDE_C),$<),,-fpu=single))
+	$(Q)$(call native_pass,-Isdk/include -Isdk,$(call native_release,$<,RUNTIME),$(if $(filter $(NATIVE_WIDE_C),$<),,-fpu=single))
 $(NATIVE_SDK_C:%.c=$(NATIVE)/obj/%.o): $(NATIVE)/obj/%.o: %.c $(NATIVE_PASSES)
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(call native_pass,$(NATIVE_DEFS) -Isdk/include -Isdk,$(if $(call native_r32,$<),r32,r10),$(if \
-		$(call native_r32,$<),$(GAME),$(SDK)))
+	$(Q)$(call native_pass,$(NATIVE_DEFS) -Isdk/include -Isdk,$(call native_release,$<,$(if \
+		$(call native_r32,$<),GAME,SDK)),$(if $(call native_r32,$<),$(GAME),$(SDK)))
 $(NATIVE)/obj/gen/%.o: build/gen/%.c $(NATIVE_PASSES)
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(call native_pass,$(addprefix -I,$(NATIVE_GEN_INC)),r32,$(GAME))
+	$(Q)$(call native_pass,$(addprefix -I,$(NATIVE_GEN_INC)),$(call native_release,$<,GAME),$(GAME))
 # The runner and the shim are the host's C, against the host's headers
 NATIVE_SYSTEM := $(if $(NATIVE_WINDOWS),--sysroot=$(LLVM_MINGW))
 NATIVE_HOST_CFLAGS := $(REGION_CPP) $(NATIVE_ARCH) $(NATIVE_SYSTEM) -std=gnu17 -O1 -g -fms-extensions -fno-strict-aliasing -ffp-contract=off -frounding-math \
