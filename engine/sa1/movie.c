@@ -130,6 +130,7 @@ void pad_enable(void);
 void pad_scan(void);
 Bool pad_quit_pressed(int unused);
 void sbExitSystem(void);
+void set_character_number(int16_t number);
 void stage_set_stage_act(uint8_t stage, uint8_t act);
 
 /* read name's file whole, and split it into the pictures and the ADX file.
@@ -578,6 +579,9 @@ int movie_entry(int list)
     }
     if (list == LIST_OPENING && native_target_stage >= 0 &&
         native_hook_opening()) {
+        if (native_target_character >= 0) {
+            set_character_number((int16_t)native_target_character);
+        }
         stage_set_stage_act((uint8_t)native_target_stage,
                             (uint8_t)native_target_act);
         return 0;

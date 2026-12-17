@@ -1,4 +1,4 @@
-/* the native slice's runner. play DISC FRAMES [STAGE ACT] runs the game's
+/* the native slice's runner. play DISC FRAMES [STAGE ACT [CHARACTER]] runs the game's
  * main for FRAMES vsyncs, or with 0 until it ends. it reports where play got
  * to. DISC is the directory that holds the disc's files. given STAGE and
  * ACT, the run begins that act as the opening movie ends, else at the menus.
@@ -68,6 +68,7 @@ static const unsigned long devices[][2] = {
 
 const char *native_disc;
 int native_target_stage = -1, native_target_act;
+int native_target_character = -1;
 struct sa_engine *native_engine;
 /* the disc the settings name */
 static const char *settings_disc;
@@ -473,7 +474,7 @@ int main(int argc, char **argv)
         argv += 2;
     }
     front = argc == 1;
-    if (!front && argc != 3 && argc != 5) {
+    if (!front && argc != 3 && argc != 5 && argc != 6) {
         fprintf(stderr,
                 "usage: play %s[--capture FILE] [--card FILE] [--keys FILE] "
                 "[--settings FILE] [DISC FRAMES [STAGE ACT]]\n",
@@ -541,9 +542,12 @@ int main(int argc, char **argv)
     } else {
         frames_wanted = strtoul(argv[2], NULL, 0);
     }
-    if (argc == 5) {
+    if (argc >= 5) {
         native_target_stage = atoi(argv[3]);
         native_target_act = atoi(argv[4]);
+        if (argc > 5) {
+            native_target_character = atoi(argv[5]);
+        }
     }
     catch_faults();
     map_domain();

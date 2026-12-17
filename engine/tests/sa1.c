@@ -29,7 +29,7 @@ int frame_step;
 Bool draw_off;
 int16_t stage_current = 1;
 int play_time = 100;
-int native_target_stage = 1;
+int native_target_stage = 1, native_target_character = -1;
 unsigned long native_vsyncs;
 NJS_VECTOR sa1_live_light;
 Uint32 sa1_live_colors[SA_PALETTES * SA_PALETTE_ENTRIES * 2 + SA_UNLIT_OFFSETS];

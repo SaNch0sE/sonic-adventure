@@ -161,6 +161,9 @@ SITES = {
         # heap twice its room, which stubs.py's heap_arena holds
         ('#define HEAP_SIZE 0x90000', '#define HEAP_SIZE 0x120000'),
     ],
+    # the create gives a piece the console's bytes, and a host's wider pointer
+    # in it ran the last pieces over the next heap block
+    'modules/stg06/debris.c': [('#define PIECE_ROOM 60', '#define PIECE_ROOM (sizeof(struct debris_piece) + 4)')],
     # the adapter keys a flake's first draw to the flake, though the player's
     # step makes it
     'modules/stg08/snow_trail.c': [
