@@ -286,69 +286,48 @@ static void motion_blend_start(struct task_work *work, struct motion *motion)
  * first key instead. where neither action has keys for a factor, the blend
  * has none either */
 #ifdef NONMATCHING
-/* faster: binary-search sorted keyframes in O(log N) for motion_blend_make */
+/* the shipped search, key by key. motion_blend_make reads a scaled motion's
+ * counts as an unscaled one's, so nb there is the scale keys' address, or 0.
+ * the search passes the frame's key before it needs nb, which a binary search
+ * starts from (Chaos 6's blend with Big, dat_0c9979f0) */
 static inline void motion_find_span(const NJS_MKEY_F *keys, Uint32 nb,
                                     Float frame, Uint32 *start_out,
                                     Uint32 *end_out)
 {
-    Uint32 lo;
-    Uint32 hi;
+    Uint32 start = 0;
+    Uint32 end = 0;
 
-    if (nb <= 1 || frame <= (Float)keys[0].keyframe) {
-        *start_out = 0;
-        *end_out = 0;
-        return;
-    }
-    if (frame > (Float)keys[nb - 1].keyframe) {
-        *start_out = nb - 1;
-        *end_out = 0;
-        return;
-    }
-    lo = 1;
-    hi = nb - 1;
-    while (lo < hi) {
-        Uint32 mid = lo + ((hi - lo) >> 1);
-
-        if ((Float)keys[mid].keyframe < frame) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
+    while (frame > (Float)keys[end].keyframe) {
+        if (end >= nb - 1) {
+            end = 0;
+            start = nb - 1;
+            break;
         }
+        start = end;
+        end++;
     }
-    *start_out = lo - 1;
-    *end_out = lo;
+    *start_out = start;
+    *end_out = end;
 }
 
 static inline void motion_find_span_a(const NJS_MKEY_A *keys, Uint32 nb,
                                       Float frame, Uint32 *start_out,
                                       Uint32 *end_out)
 {
-    Uint32 lo;
-    Uint32 hi;
+    Uint32 start = 0;
+    Uint32 end = 0;
 
-    if (nb <= 1 || frame <= (Float)keys[0].keyframe) {
-        *start_out = 0;
-        *end_out = 0;
-        return;
-    }
-    if (frame > (Float)keys[nb - 1].keyframe) {
-        *start_out = nb - 1;
-        *end_out = 0;
-        return;
-    }
-    lo = 1;
-    hi = nb - 1;
-    while (lo < hi) {
-        Uint32 mid = lo + ((hi - lo) >> 1);
-
-        if ((Float)keys[mid].keyframe < frame) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
+    while (frame > (Float)keys[end].keyframe) {
+        if (end >= nb - 1) {
+            end = 0;
+            start = nb - 1;
+            break;
         }
+        start = end;
+        end++;
     }
-    *start_out = lo - 1;
-    *end_out = lo;
+    *start_out = start;
+    *end_out = end;
 }
 #endif
 
@@ -401,7 +380,7 @@ static void motion_blend_make(struct task_work *work, struct motion *motion)
                 Float along;
 
 #ifdef NONMATCHING
-                /* faster: binary search the sorted keyframes in O(log N) */
+                /* the shipped search, by motion_find_span */
                 motion_find_span(keys, nb, motion->frame, &start, &end);
 #else
                 while (motion->frame > (Float)keys[end].keyframe) {
@@ -492,8 +471,7 @@ static void motion_blend_make(struct task_work *work, struct motion *motion)
                 Float along;
 
 #ifdef NONMATCHING
-                /* faster: binary search the sorted angle keyframes in O(log N)
-                 */
+                /* the shipped search, by motion_find_span_a */
                 motion_find_span_a(keys, nb, motion->frame, &start, &end);
 #else
                 while (motion->frame > (Float)keys[end].keyframe) {
@@ -621,8 +599,7 @@ static void motion_blend_make(struct task_work *work, struct motion *motion)
                     Float along;
 
 #ifdef NONMATCHING
-                    /* faster: binary search the sorted scale keyframes in
-                     * O(log N) */
+                    /* the shipped search, by motion_find_span */
                     motion_find_span(keys, nb, motion->frame, &start, &end);
 #else
                     while (motion->frame > (Float)keys[end].keyframe) {
