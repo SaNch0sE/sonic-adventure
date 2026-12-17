@@ -35,27 +35,39 @@ PM float sa_fsqrt(float a)
 {
     float root;
 
+#ifdef __arm__
     __asm__("vsqrt.f32 %0, %1" : "=t"(root) : "t"(a));
+#else
+    __asm__("sqrtss %1, %0" : "=x"(root) : "x"(a));
+#endif
     return root;
 }
 
 /* VCVT saturates as FTRC does, but for a NaN, which gives FTRC's H'80000000 */
 PM int32_t sa_ftrc(float a)
 {
+#ifndef __arm__
+    return a != a ? INT32_MIN : a >= 2147483648.0F ? INT32_MAX : a < -2147483648.0F ? INT32_MIN : (int32_t)a;
+#else
     float held;
     int32_t value;
 
     __asm__("vcvt.s32.f32 %0, %1" : "=t"(held) : "t"(a));
     __asm__("vmov %0, %1" : "=r"(value) : "t"(held));
     return a != a ? INT32_MIN : value;
+#endif
 }
 
 PM float sa_float(int32_t i)
 {
+#ifndef __arm__
+    return (float)i;
+#else
     float value;
 
     __asm__("vmov %0, %1\n\tvcvt.f32.s32 %0, %0" : "=t"(value) : "r"(i));
     return value;
+#endif
 }
 
 PM float sa_fipr(const float a[4], const float b[4])

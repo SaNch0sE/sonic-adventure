@@ -24,9 +24,12 @@
 # nothing to lower. clang compiles, against its own headers alone
 NATIVE_HOST ?= linux
 NATIVE_VITA := $(filter vita,$(NATIVE_HOST))
+# NATIVE_ROUNDS_TWICE=1 builds the PC's slice with the Vita's arithmetic, which has no fused multiply and add, so the two
+# can be held together bit for bit
+NATIVE_ROUNDS_TWICE ?=
 export NATIVE_HOST
 NATIVE_WINDOWS := $(filter windows,$(NATIVE_HOST))
-NATIVE    ?= build/engine/native$(if $(NATIVE_WINDOWS),-windows)$(if $(NATIVE_VITA),-vita)
+NATIVE    ?= build/engine/native$(if $(NATIVE_WINDOWS),-windows)$(if $(NATIVE_VITA),-vita)$(if $(NATIVE_ROUNDS_TWICE),-twice)
 NATIVE_EXE := $(if $(NATIVE_WINDOWS),.exe)
 LLVM_MINGW_RELEASE := 20261020
 LLVM_MINGW_AT := https://github.com/mstorsjo/llvm-mingw/releases/download/$(LLVM_MINGW_RELEASE)
@@ -156,7 +159,7 @@ NATIVE_CFLAGS := $(NATIVE_ARCH) -std=gnu89 -ffreestanding -nostdinc -isystem $(N
 # its strict mode is asked for, and vita.py gives that mode one instruction
 # where it takes a detour
 NATIVE_ROUNDING := $(if $(NATIVE_VITA),-Xclang -fexperimental-strict-floating-point) -frounding-math
-NATIVE_PASS_CFLAGS := $(filter-out -ffp-contract=off,$(NATIVE_CFLAGS)) $(if $(NATIVE_VITA),,-mfma) $(NATIVE_ROUNDING)
+NATIVE_PASS_CFLAGS := $(filter-out -ffp-contract=off,$(NATIVE_CFLAGS)) $(if $(NATIVE_VITA)$(NATIVE_ROUNDS_TWICE),,-mfma) $(NATIVE_ROUNDING)
 # $(call native_pass,INCLUDES,RELEASE,SHC'S FLAGS) compiles $< to $@ through
 # both passes, under $(call native_pass_flags,RELEASE,SHC'S FLAGS). A source
 # whose double is a float calls the runtime's frexp, which takes a float, as
@@ -207,7 +210,8 @@ NATIVE_GAME_C := $(sort $(filter src/%.c modules/%.c events/%.c,$(shell awk '!/^
 # The Vita has a runner of its own, with its symbols and its disc, under
 # engine/vita/, and no survey
 NATIVE_SHIM_C := $(if $(NATIVE_VITA),$(filter-out engine/native/runner.c engine/native/symbols.c engine/native/mirrors.c,\
-	$(wildcard engine/native/*.c)) $(wildcard engine/vita/*.c),$(wildcard engine/native/*.c))
+	$(wildcard engine/native/*.c)) $(wildcard engine/vita/*.c),$(wildcard engine/native/*.c) \
+	$(if $(NATIVE_ROUNDS_TWICE),engine/vita/sine.c))
 # The game adapter, which turns the game's draws into the contracts' records.
 # It reads Ninja's state by the game's own headers, as the slice compiles
 # them. play.c is the front end's, which play's link names itself
@@ -308,7 +312,7 @@ $(NATIVE)/obj/gen/%.o: build/gen/%.c $(NATIVE_PASSES)
 NATIVE_SYSTEM := $(if $(NATIVE_WINDOWS),--sysroot=$(LLVM_MINGW))$(if $(NATIVE_VITA),-nostdlibinc -D__vita__ \
 	-isystem $(VITASDK)/arm-vita-eabi/include)
 # The Vita's play math is a header of its own, which hides the library's
-NATIVE_VITA_MATH := $(if $(NATIVE_VITA),-include engine/vita/play_math.h)
+NATIVE_VITA_MATH := $(if $(NATIVE_VITA)$(NATIVE_ROUNDS_TWICE),-include engine/vita/play_math.h) $(if $(NATIVE_ROUNDS_TWICE),-D_GNU_SOURCE= -DNATIVE_ROUNDS_TWICE)
 NATIVE_HOST_CFLAGS := $(REGION_CPP) $(NATIVE_ARCH) $(NATIVE_SYSTEM) -std=gnu17 -O1 -g -fms-extensions -fno-strict-aliasing -ffp-contract=off $(NATIVE_ROUNDING) \
 	-DNATIVE_DOMAIN=$(NATIVE_DOMAIN)ULL -Iengine/native -Iengine/sa1 -I$(ENGINE_INCLUDE) $(PLAY_MATH_INCLUDE)
 # Each object's .d file names the headers its compile read, as an object of
@@ -344,7 +348,7 @@ $(NATIVE)/obj/engine/sa1/movie.o: $(PL_MPEG_FETCHED)
 # old names, as mingw's string.h declares strupr, and ninja.h Ninja's own
 NATIVE_SA1_CFLAGS := $(NATIVE_ARCH) $(NATIVE_SYSTEM) $(if $(NATIVE_WINDOWS),-DNO_OLDNAMES) \
 	-DNATIVE_DOMAIN=$(NATIVE_DOMAIN)ULL -std=gnu17 -O2 -g -fms-extensions \
-	-fno-strict-aliasing -ffp-contract=off $(NATIVE_ROUNDING) $(if $(NATIVE_VITA),-D_XOPEN_SOURCE=700 $(NATIVE_VITA_MATH)) \
+	-fno-strict-aliasing -ffp-contract=off $(NATIVE_ROUNDING) $(if $(NATIVE_VITA),-D_XOPEN_SOURCE=700) $(NATIVE_VITA_MATH) \
 	-DNONMATCHING $(REGION_CPP) -include engine/native/prelude.h -idirafter sdk/include -Isdk -Isrc -Iengine/native -Iengine/sa1 \
 	-I$(ENGINE_INCLUDE) $(PLAY_MATH_INCLUDE) \
 	-I$(dir $(PL_MPEG))

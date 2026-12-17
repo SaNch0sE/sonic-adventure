@@ -187,6 +187,9 @@ const char *sa1_statics_find(void);
 /* hand port_chord the first pad's record after each sample a live pad or a
  * script gives */
 void sa1_chord(void *pad);
+/* play's place, speed and rand's seed on stream, in a line. SA_TRACE=N in the
+ * environment gives one each N vsyncs, as the Vita's run.txt does */
+void sa1_trace(FILE *stream);
 /* switch on the 16:9 or 60 fps toggle, as save_load does for a save that
  * kept it on */
 void sa1_wide_on(void);

@@ -6,6 +6,9 @@
  *   stage=N act=N character=N   where the run begins after the opening
  *   keys=FILE      a script of pads, as play's --keys
  *   cpu=N          the processor's clock in MHz, 444 unless given
+ *   card=FILE      the memory card's image, made where none lies
+ *   trace=N        play's place and seed each N vsyncs
+ *   draw=1         make each picture's records, which a renderer would take, and drop them
  *   math=1         first count the results that differ from play math's library
  *
  * nothing waits for a vsync and nothing is drawn, so the time between two frames' ends is the game's own work on its
@@ -46,10 +49,17 @@ int native_target_character = -1;
 struct sa_engine *native_engine;
 unsigned long native_vsyncs;
 void (*native_pace)(void);
-static unsigned long frames_wanted;
+static unsigned long frames_wanted, trace_every;
 static void (*vsync_function)(void);
-static int cpu = 444, check_math;
-static char disc[256], keys[256];
+static int cpu = 444, check_math, draw;
+static char disc[256], keys[256], card[256];
+static unsigned long long drawn_bytes;
+
+static void drop_picture(const uint8_t *records, size_t bytes)
+{
+    (void)records;
+    drawn_bytes += bytes;
+}
 
 /* main RAM at its own address, taken before the C library's heap, which would lie there */
 static int ram = -1;
@@ -132,7 +142,8 @@ static void tell_times(void)
                 sum / count / 1000, most / 1000.0, late);
     }
     if (frame_count) {
-        fprintf(stderr, "time: %d frames, mean %.3f ms\n", frame_count, all / frame_count / 1000);
+        fprintf(stderr, "time: %d frames, mean %.3f ms; %.1f KB of records a frame\n", frame_count,
+                all / frame_count / 1000, (double)drawn_bytes / 1024 / frame_count);
     }
 }
 
@@ -180,6 +191,12 @@ void native_vsync(void)
     native_vsyncs++;
     if (vsync_function) {
         vsync_function();
+    }
+    if (trace_every && native_vsyncs % trace_every == 0) {
+        uint32_t game = native_fpu_host();
+
+        sa1_trace(stderr);
+        native_fpu_game(game);
     }
     if (native_vsyncs % 600 == 0) {
         uint32_t game = native_fpu_host();
@@ -326,6 +343,9 @@ static void settings(void)
         else if (!strcmp(line, "act")) native_target_act = atoi(value);
         else if (!strcmp(line, "character")) native_target_character = atoi(value);
         else if (!strcmp(line, "cpu")) cpu = atoi(value);
+        else if (!strcmp(line, "card")) snprintf(card, sizeof card, "%s", value);
+        else if (!strcmp(line, "trace")) trace_every = strtoul(value, NULL, 0);
+        else if (!strcmp(line, "draw")) draw = atoi(value);
         else if (!strcmp(line, "math")) check_math = atoi(value);
         else if (!strcmp(line, "run")) fprintf(stderr, "run: %s\n", value);
         else fprintf(stderr, "run.txt: no setting %s\n", line);
@@ -386,6 +406,12 @@ static int run(SceSize size, void *unused)
     }
     if (keys[0]) {
         native_keys_open(keys);
+    }
+    if (card[0]) {
+        native_card_open(card);
+    }
+    if (draw) {
+        native_picture_sink = drop_picture;
     }
     native_threads_reserve();
     if ((lacking = sa1_statics_find())) {

@@ -72,7 +72,7 @@ int native_target_character = -1;
 struct sa_engine *native_engine;
 /* the disc the settings name */
 static const char *settings_disc;
-static unsigned long frames_wanted;
+static unsigned long frames_wanted, trace_every;
 unsigned long native_vsyncs;
 static void (*vsync_function)(void);
 
@@ -194,7 +194,11 @@ static void set_fpu(void)
 {
     unsigned int csr = __builtin_ia32_stmxcsr();
     csr |= MXCSR_RC_ZERO | MXCSR_FTZ;
+#ifdef NATIVE_ROUNDS_TWICE
+    csr |= MXCSR_DAZ; /* as the Vita's flush to zero reads them */
+#else
     csr &= ~MXCSR_DAZ;
+#endif
     __builtin_ia32_ldmxcsr(csr);
 }
 
@@ -268,6 +272,9 @@ void native_vsync(void)
     }
     if (vsync_function) {
         vsync_function();
+    }
+    if (trace_every && native_vsyncs % trace_every == 0) {
+        sa1_trace(stderr);
     }
     if (native_vsyncs % 600 == 0) {
         native_report("at ten seconds");
@@ -567,6 +574,9 @@ int main(int argc, char **argv)
     find_statics();
     if (engine_opens && (later_count || native_play_open)) {
         native_play_open(native_disc, recorded);
+    }
+    if (getenv("SA_TRACE")) {
+        trace_every = strtoul(getenv("SA_TRACE"), NULL, 0);
     }
     set_fpu();
     native_asm_init();
