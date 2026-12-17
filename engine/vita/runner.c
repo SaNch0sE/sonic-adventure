@@ -10,6 +10,7 @@
  *   trace=N        play's place and seed each N vsyncs
  *   draw=1         make each picture's records, which a renderer would take, and drop them
  *   draw=2         draw them
+ *   hold=N         keep the last picture on the screen for N seconds
  *   math=1         first count the results that differ from play math's library
  *
  * nothing waits for a vsync and nothing is drawn, so the time between two frames' ends is the game's own work on its
@@ -53,7 +54,7 @@ unsigned long native_vsyncs;
 void (*native_pace)(void);
 static unsigned long frames_wanted, trace_every;
 static void (*vsync_function)(void);
-static int cpu = 444, check_math, draw;
+static int cpu = 444, check_math, draw, hold;
 static char disc[256], keys[256], card[256];
 static unsigned long long drawn_bytes;
 
@@ -166,6 +167,7 @@ static void end_run(const char *why, int status)
     native_fpu_host();
     if (status == 0 && draw > 1) {
         gxm_wait();
+        sceKernelDelayThread((SceUInt)hold * 1000000U);
     }
     native_report(why);
     tell_times();
@@ -354,6 +356,7 @@ static void settings(void)
         else if (!strcmp(line, "card")) snprintf(card, sizeof card, "%s", value);
         else if (!strcmp(line, "trace")) trace_every = strtoul(value, NULL, 0);
         else if (!strcmp(line, "draw")) draw = atoi(value);
+        else if (!strcmp(line, "hold")) hold = atoi(value);
         else if (!strcmp(line, "math")) check_math = atoi(value);
         else if (!strcmp(line, "run")) fprintf(stderr, "run: %s\n", value);
         else fprintf(stderr, "run.txt: no setting %s\n", line);

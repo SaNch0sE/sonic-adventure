@@ -17,6 +17,7 @@
 #include <vita2d.h>
 #include <vitashark.h>
 
+#include "cut.h"
 #include "loose.h"
 #include "native.h"
 #include "scene.h"
@@ -34,7 +35,7 @@ unsigned long long gxm_waited;
 static struct {
     uint32_t pictures, draws, sets, shaders, errors, palettes;
     uint32_t lights, sprites, strips, pink; /* the CPU's, and sets whose texture is lacking */
-    uint32_t runs, sorted, pieces;
+    uint32_t runs, sorted, pieces, cut;
     unsigned long long reading, swapping;
 } told;
 
@@ -509,9 +510,11 @@ struct run {
 static struct run runs[RUNS];
 static uint32_t run_count;
 /* the blend list's triangles, sorted as they are drawn: from the farthest, the screen's own last, and as given where two
- * are as far. what is a meshset of later, whose triangle starts at index first, or RUN and one of runs. SCREEN is the
+ * are as far. what is a meshset of later, whose triangle starts at index first, or of cuts under CUT, or RUN and one of
+ * runs. SCREEN is the
  * highest bit, so it orders what it marks behind the rest */
 #define RUN 0x10000U
+#define CUT 0x20000U
 #define SCREEN 0x80000000U
 #define ITEMS 24000
 static struct item {
@@ -519,6 +522,10 @@ static struct item {
     uint32_t what, first;
 } items[ITEMS];
 static uint32_t item_count, item_indices;
+/* the pieces of triangles too deep to sort whole */
+#define CUTS 9000
+static struct scene_vertex cuts[CUTS];
+static uint32_t cut_count;
 
 static void item_put(float z, uint32_t what, uint32_t first)
 {
@@ -577,7 +584,7 @@ static void on_picture(const sa_cap_picture *p)
     uint8_t *table;
 
     frame_used = 0;
-    later_count = run_count = item_count = item_indices = points_count = 0;
+    later_count = run_count = item_count = item_indices = cut_count = points_count = 0;
     program_now = -1;
     palettes_new = 1;
     vita2d_set_clear_color(0xff000000U | (p->clear & 0xff) << 16 | (p->clear & 0xff00) | (p->clear >> 16 & 0xff));
@@ -639,7 +646,7 @@ static int state_put(const sa_cap_material *m, int under, uint32_t fog, uint32_t
     return 1;
 }
 
-static void set_put(const struct set_draw *s, const uint16_t *indices, uint32_t count)
+static void set_put(const struct set_draw *s, const struct scene_vertex *vertices, const uint16_t *indices, uint32_t count)
 {
     SceGxmContext *c = vita2d_get_context();
     void *buffer = NULL;
@@ -655,7 +662,7 @@ static void set_put(const struct set_draw *s, const uint16_t *indices, uint32_t 
         }
     }
     sceGxmSetVertexUniformBuffer(c, 1, s->palettes);
-    sceGxmSetVertexStream(c, 0, s->mesh->vertices);
+    sceGxmSetVertexStream(c, 0, vertices);
     if (sceGxmDraw(c, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, indices, count) < 0) {
         told.errors++;
     }
@@ -774,6 +781,11 @@ static void the_rest(void)
     }
     items_sort();
     uint16_t *index = item_indices ? frame_room(item_indices * 2) : NULL;
+    struct scene_vertex *cut = cut_count ? frame_room(cut_count * sizeof *cut) : NULL;
+
+    if (cut) {
+        memcpy(cut, cuts, cut_count * sizeof *cut);
+    }
 
     for (uint32_t i = 0; i < item_count;) {
         uint32_t what = items[i].what & ~SCREEN, count = 0;
@@ -787,13 +799,22 @@ static void the_rest(void)
         }
         gathered_put();
         for (; i < item_count && items[i].what == what; i++) {
-            if (index) {
-                memcpy(index + count, &later[what].indices[items[i].first], 6);
+            uint32_t first = items[i].first;
+
+            if (index && what & CUT && cut) {
+                const uint16_t own[3] = {(uint16_t)first, (uint16_t)(first + 1), (uint16_t)(first + 2)};
+
+                memcpy(index + count, own, 6);
+                count += 3;
+            } else if (index && !(what & CUT)) {
+                memcpy(index + count, &later[what].indices[first], 6);
                 count += 3;
             }
         }
         if (count) {
-            set_put(&later[what], index, count);
+            const struct set_draw *s = &later[what & ~CUT];
+
+            set_put(s, what & CUT ? cut : s->mesh->vertices, index, count);
             index += count;
             told.pieces++;
         }
@@ -809,7 +830,6 @@ static void background(uint32_t color)
     const float away = 1e6F;
     struct scene_vertex *corner = frame_room(4 * sizeof *corner);
     uint16_t *indices = frame_room(sizeof order);
-    struct scene_mesh mesh;
     struct set_draw s;
 
     if (!corner || !indices) {
@@ -821,18 +841,14 @@ static void background(uint32_t color)
         corner[i].at[1] = i & 2 ? 1.0F : -1.0F;
     }
     memcpy(indices, order, sizeof order);
-    memset(&mesh, 0, sizeof mesh);
-    mesh.vertices = corner;
-    mesh.indices = indices;
     palettes_ready();
     memset(&s, 0, sizeof s);
-    s.mesh = &mesh;
     s.palettes = palette_table;
     s.mode_fog = 2;
     s.depth = 7;
     s.u[RX][0] = s.u[RY][1] = s.u[RZ][3] = away;
     color_of(s.u[PAL_ADD], color | 0xff000000U);
-    set_put(&s, indices, 6);
+    set_put(&s, corner, indices, 6);
 }
 
 static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scene_list *list, const struct scene_shade *shade,
@@ -929,7 +945,7 @@ static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scen
         }
         s.material = *m;
         if (!blend) {
-            set_put(&s, mesh->indices + mesh->sets[i].first, mesh->sets[i].count);
+            set_put(&s, mesh->vertices, mesh->indices + mesh->sets[i].first, mesh->sets[i].count);
         } else if (later_count < LATER) {
             const struct mesh_copy *copy = copy_of(mesh);
 
@@ -938,10 +954,31 @@ static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scen
                 const float *a = copy->vertices[copy->indices[k]].at, *b = copy->vertices[copy->indices[k + 1]].at;
                 const float *c = copy->vertices[copy->indices[k + 2]].at;
 
-                item_put((view[2][0] * (a[0] + b[0] + c[0]) + view[2][1] * (a[1] + b[1] + c[1]) +
-                          view[2][2] * (a[2] + b[2] + c[2])) / 3.0F + view[2][3], later_count, k);
+                const float deep[3] = {view[2][0] * a[0] + view[2][1] * a[1] + view[2][2] * a[2] + view[2][3],
+                                       view[2][0] * b[0] + view[2][1] * b[1] + view[2][2] * b[2] + view[2][3],
+                                       view[2][0] * c[0] + view[2][1] * c[1] + view[2][2] * c[2] + view[2][3]};
+                float low = fminf(deep[0], fminf(deep[1], deep[2])), high = fmaxf(deep[0], fmaxf(deep[1], deep[2]));
+
+                if (high <= 1.0F) {
+                    continue;
+                }
+                item_indices += 3;
+                if (cut_wanted(low, high)) {
+                    static float zs[CUTS / 3];
+                    const struct scene_vertex corner[3] = {copy->vertices[copy->indices[k]], copy->vertices[copy->indices[k + 1]],
+                                                           copy->vertices[copy->indices[k + 2]]};
+                    uint32_t pieces = cut_triangle(corner, deep, &cuts[cut_count], zs, (CUTS - cut_count) / 3);
+
+                    for (uint32_t piece = 0; piece < pieces; piece++) {
+                        item_put(zs[piece], CUT | later_count, cut_count + piece * 3);
+                    }
+                    cut_count += pieces * 3;
+                    item_indices += pieces * 3;
+                    told.cut++;
+                    continue;
+                }
+                item_put((deep[0] + deep[1] + deep[2]) / 3.0F, later_count, k);
             }
-            item_indices += mesh->sets[i].count;
             later[later_count++] = s;
         } else {
             told.errors++;
@@ -1187,7 +1224,7 @@ void gxm_report(void)
     fprintf(stderr, "picture: %u textures, %u KB, %u refused; %u meshes, at most %u, %u KB at most; %u shaders; %u palettes; %u errors\n",
             count, kilobytes, refused, scene_counts.meshes, scene_counts.meshes_most, (unsigned)(pool.peak_in_use / 1024),
             told.shaders, told.palettes, told.errors);
-    fprintf(stderr, "picture: a picture sorted %u triangles, in %u pieces of models\n", told.sorted / told.pictures,
+    fprintf(stderr, "picture: a picture sorted %u triangles, %u cut, in %u pieces of models\n", told.sorted / told.pictures, told.cut / told.pictures,
             told.pieces / told.pictures);
     fprintf(stderr, "picture: the game's core waited %.2f ms a picture\n", (double)gxm_waited / 1000 / told.pictures);
 }
