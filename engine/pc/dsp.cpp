@@ -34,38 +34,57 @@ int32_t clamp24(int32_t x)
     return x > 0x7fffff ? 0x7fffff : x < -0x800000 ? -0x800000 : x;
 }
 
+/* the low 24 bits, sign-extended */
+inline int32_t sign24(int32_t x)
+{
+    return static_cast<int32_t>(static_cast<uint32_t>(x) << 8) >> 8;
+}
+
 /* 24 bits to the ring's float. the shift counts the bits below the sign
  * that repeat it, at most 12. the bit that ends a shorter run is implied
  * and left out. the mantissa is the next 11 bits */
-uint16_t pack(int32_t x)
+inline uint16_t pack(int32_t x)
 {
-    uint32_t v = static_cast<uint32_t>(x) & 0xffffff;
-    uint32_t s = v >> 23;
-    uint32_t shift = 0;
+    x = sign24(x);
+    uint32_t v = static_cast<uint32_t>(x);
+    /* the bits that differ from the sign, below it */
+    uint32_t unlike = (v ^ static_cast<uint32_t>(x >> 31)) & 0x7fffff;
+    uint32_t shift =
+        unlike < 1U << 11 ? 12
+                          : static_cast<uint32_t>(__builtin_clz(unlike)) - 9;
+    uint32_t mantissa = v >> (shift < 12 ? 11 - shift : 0) & 0x7ff;
 
-    while (shift < 12 && (v >> (22 - shift) & 1) == s) {
-        shift++;
-    }
-    uint32_t mantissa = shift < 12 ? v >> (11 - shift) & 0x7ff : v & 0x7ff;
-
-    return static_cast<uint16_t>(s << 15 | shift << 11 | mantissa);
+    return static_cast<uint16_t>((v >> 31) << 15 | shift << 11 | mantissa);
 }
 
-int32_t unpack(uint16_t w)
+/* under 12, the implied bit below the sign is its opposite. from 12, that bit
+ * repeats the sign, and a shift of 11 brings the mantissa down */
+inline int32_t unpack(uint16_t w)
 {
-    uint32_t s = w >> 15, shift = w >> 11 & 15, mantissa = w & 0x7ff;
-    uint32_t v = s << 23 | mantissa << 11;
+    uint32_t shift = w >> 11 & 15;
+    uint32_t v = static_cast<uint32_t>(w >> 15) << 31 |
+                 static_cast<uint32_t>(w & 0x7ff) << 19;
+    uint32_t below = shift < 12 ? ~v : v;
 
-    /* under 12, the implied bit below the sign is its opposite. from 12,
-     * that bit repeats the sign, and a shift of 11 brings the mantissa down */
-    if (shift < 12) {
-        v |= (s ^ 1) << 22;
-    } else {
-        v |= s << 22;
-        shift = 11;
-    }
-    return sign(static_cast<int32_t>(v), 24) >> shift;
+    v |= (below & 1U << 31) >> 1;
+    return static_cast<int32_t>(v) >> (8 + (shift < 12 ? shift : 11));
 }
+
+/* a step's multiply and add */
+inline int32_t sum(int32_t x, int32_t y, int32_t b)
+{
+    y = static_cast<int32_t>(static_cast<uint32_t>(y) << 19) >> 19;
+    uint32_t all =
+        static_cast<uint32_t>(static_cast<int64_t>(x) * y >> 12) +
+        static_cast<uint32_t>(b);
+
+    return static_cast<int32_t>(all << 6) >> 6;
+}
+
+/* the disc's own program as straight code, where the build made it */
+#ifdef PC_DSP_PROGRAM
+#include PC_DSP_PROGRAM
+#endif
 
 } // namespace
 
@@ -123,6 +142,10 @@ void Dsp::load(const uint8_t *image, uint32_t words)
         w = pack(0);
     }
     dec_ = 0;
+    plan();
+#ifdef PC_DSP_PROGRAM
+    known_ = memcmp(image + 0x400, KNOWN_STEPS, sizeof KNOWN_STEPS) == 0;
+#endif
     running_ = true;
 }
 
@@ -139,6 +162,45 @@ void Dsp::send(uint32_t input, int32_t sample)
     }
 }
 
+/* the steps that leave a trace. each step writes the accumulator, which only
+ * the next can read: so a step that does nothing else, and whose sum the
+ * next leaves unread, is left out */
+void Dsp::plan()
+{
+    bool wanted = false; /* the next step reads the accumulator */
+    Op back[128];
+    uint32_t count = 0;
+
+    for (uint32_t i = 128; i-- != 0;) {
+        const Step &s = steps_[i];
+        Op op{};
+
+        op.s = s;
+        op.at = static_cast<uint8_t>(i);
+        op.sums = wanted;
+        op.shifts =
+            s.twt || s.frcl || s.mwt || s.ewt || (s.adrl && s.shift == 3);
+        op.reads = s.yrl || (s.adrl && s.shift != 3) || (wanted && s.xsel);
+        wanted = op.shifts || (op.sums && !s.zero && s.bsel);
+        if (op.sums || op.shifts || op.reads || s.iwt || s.mrd || s.adrl) {
+            back[count++] = op;
+        }
+    }
+    op_count_ = count;
+    for (uint32_t i = 0; i < count; i++) {
+        ops_[i] = back[count - 1 - i];
+    }
+}
+
+void Dsp::send_all(const int32_t samples[16])
+{
+    if (running_) {
+        for (uint32_t i = 0; i < 16; i++) {
+            mixs_[i] += samples[i] * 16;
+        }
+    }
+}
+
 void Dsp::run(int32_t outputs[16])
 {
     int32_t acc = 0, frc = 0, yreg = 0, memval = 0;
@@ -148,11 +210,19 @@ void Dsp::run(int32_t outputs[16])
     if (!running_) {
         return;
     }
-    for (uint32_t i = 0; i < 128; i++) {
-        const Step &s = steps_[i];
-        int32_t inputs = 0;
+#ifdef PC_DSP_PROGRAM
+    if (known_) {
+        run_known(outputs);
+        return;
+    }
+#endif
+    for (uint32_t n = 0; n < op_count_; n++) {
+        const Op &op = ops_[n];
+        const Step &s = op.s;
+        int32_t inputs = 0, shifted = 0;
 
-        if (s.ira < 0x20) {
+        if (!op.reads) {
+        } else if (s.ira < 0x20) {
             inputs = mems_[s.ira];
         } else if (s.ira < 0x30) {
             int32_t m = mixs_[s.ira - 0x20];
@@ -166,39 +236,43 @@ void Dsp::run(int32_t outputs[16])
                 inputs = memval;
             }
         }
-        int32_t temp = temp_[(s.tra + dec_) & 127];
-        int32_t b = s.zero ? 0 : s.bsel ? acc : temp;
-        int32_t x = s.xsel ? inputs : temp;
-        int32_t y;
+        /* the accumulator the step before left, doubled under SHIFT 1 and 2
+         * but not 3. SHIFT 0 and 1 hold it to 24 bits, and 2 and 3 wrap it */
+        if (op.shifts) {
+            shifted = s.shift == 1 || s.shift == 2 ? acc * 2 : acc;
+            shifted = s.shift < 2 ? clamp24(shifted) : sign(shifted, 24);
+        }
+        if (op.sums) {
+            int32_t temp = temp_[(s.tra + dec_) & 127];
+            int32_t b = s.zero ? 0 : s.bsel ? acc : temp;
+            int32_t x = s.xsel ? inputs : temp;
+            int32_t y;
 
-        if (s.negb) {
-            b = -b;
+            if (s.negb) {
+                b = -b;
+            }
+            switch (s.ysel) {
+            case 0:
+                y = frc;
+                break;
+            case 1:
+                y = coef_[op.at] >> 3;
+                break;
+            case 2:
+                y = yreg >> 11 & 0x1fff;
+                break;
+            default:
+                y = yreg >> 4 & 0xfff;
+                break;
+            }
+            y = sign(y, 13);
+            acc = sign(
+                static_cast<int32_t>(static_cast<int64_t>(x) * y >> 12) + b,
+                26);
         }
-        switch (s.ysel) {
-        case 0:
-            y = frc;
-            break;
-        case 1:
-            y = coef_[i] >> 3;
-            break;
-        case 2:
-            y = yreg >> 11 & 0x1fff;
-            break;
-        default:
-            y = yreg >> 4 & 0xfff;
-            break;
-        }
-        y = sign(y, 13);
         if (s.yrl) {
             yreg = inputs;
         }
-        /* the accumulator the step before left, doubled under SHIFT 1 and 2
-         * but not 3. SHIFT 0 and 1 hold it to 24 bits, and 2 and 3 wrap it */
-        int32_t shifted = s.shift == 1 || s.shift == 2 ? acc * 2 : acc;
-
-        shifted = s.shift < 2 ? clamp24(shifted) : sign(shifted, 24);
-        acc = sign(static_cast<int32_t>(static_cast<int64_t>(x) * y >> 12) + b,
-                   26);
         if (s.twt) {
             temp_[(s.twa + dec_) & 127] = shifted;
         }

@@ -1,0 +1,14 @@
+/* the sound, mixed on core 2 by engine/pc/sound.cpp and played as it is made */
+#ifndef VITA_AUDIO_H
+#define VITA_AUDIO_H
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* start the mixer, with the game's echo or without, whose sound also goes to the WAV file wav unless it is empty. it returns 0 where it can't */
+int audio_open(const char *wav, int echo);
+/* stop, and say what it cost */
+void audio_close(void);
+#ifdef __cplusplus
+}
+#endif
+#endif

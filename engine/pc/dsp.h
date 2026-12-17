@@ -30,6 +30,8 @@ public:
     int16_t coefficient(uint32_t step) const { return coef_[step & 127]; }
     /* add a channel's sample, in 16-bit units, to the program's input */
     void send(uint32_t input, int32_t sample);
+    /* all its inputs at once, summed as sends would be */
+    void send_all(const int32_t samples[16]);
     /* run the program over what was sent since the last run. it writes its 16
      * outputs in 16-bit units, or 0s where it isn't running */
     void run(int32_t outputs[16]);
@@ -41,7 +43,21 @@ private:
         uint8_t zero, bsel, nofl, masa, adreb, nxadr;
     };
 
+    /* a step the run carries out, and what of it counts */
+    struct Op {
+        Step s;
+        uint8_t at; /* the step's number */
+        bool reads; /* its inputs are used */
+        bool shifts; /* the shifted accumulator is used */
+        bool sums; /* the accumulator it leaves is used */
+    };
+
+    void plan();
+    void run_known(int32_t outputs[16]); /* only with PC_DSP_PROGRAM */
+
     Step steps_[128] = {};
+    Op ops_[128] = {};
+    uint32_t op_count_ = 0;
     int16_t coef_[128] = {};
     uint16_t madrs_[64] = {};
     int32_t temp_[128] = {};
@@ -51,6 +67,7 @@ private:
     uint32_t ring_mask_ = RING - 1;
     uint32_t dec_ = 0;
     bool running_ = false;
+    bool known_ = false; /* its steps are PC_DSP_PROGRAM's */
 };
 
 } // namespace pc
