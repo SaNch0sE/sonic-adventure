@@ -13,6 +13,14 @@
 #define NATIVE_DOMAIN 0ULL
 #endif
 
+/* where the console's registers from 0xa05f0000 on lie. the Vita has no page
+ * there, and holds them past main RAM (engine/tools/vita.py) */
+#ifdef __vita__
+#define NATIVE_REGISTERS 0x8d410000UL
+#else
+#define NATIVE_REGISTERS (NATIVE_DOMAIN + 0xa05f0000UL)
+#endif
+
 /* a reference as the host's pointer, null staying null */
 static inline void *native_widen(uint32_t reference)
 {
@@ -139,6 +147,22 @@ static inline uint32_t native_fpu_host(void)
 static inline void native_fpu_game(uint32_t game)
 {
     __builtin_ia32_ldmxcsr(game);
+}
+#elif defined(__arm__)
+/* the Vita's threads start with FPSCR at 0x03000000: to nearest, with tiny
+ * numbers as zero and one NaN */
+static inline uint32_t native_fpu_host(void)
+{
+    uint32_t game;
+
+    __asm__ volatile("vmrs %0, fpscr" : "=r"(game));
+    __asm__ volatile("vmsr fpscr, %0" : : "r"(0x03000000U));
+    return game;
+}
+
+static inline void native_fpu_game(uint32_t game)
+{
+    __asm__ volatile("vmsr fpscr, %0" : : "r"(game));
 }
 #endif
 /* a frame's lists are over, and njkm.c's write pointers start again */

@@ -69,9 +69,11 @@ void native_hook_stage_step(void)
 {
 }
 
+#ifndef __vita__ /* the Vita's runner times the frames by it */
 void native_hook_frame_end(void)
 {
 }
+#endif
 
 void native_hook_frame_waited(void)
 {

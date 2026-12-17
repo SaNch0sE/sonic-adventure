@@ -39,10 +39,10 @@ extern float _nj_far_clip_;
 #define FLIP_V 0x00020000U
 
 /* the PVR registers a picture's fog reads, which Ninja's setters write */
-#define FOG_COLOR 0xa05f80b0UL
-#define FOG_DENSITY 0xa05f80b8UL
-#define FOG_TABLE 0xa05f8200UL
-#define REGISTER(address) (*(volatile uint32_t *)(NATIVE_DOMAIN + (address)))
+#define FOG_COLOR 0x80b0UL
+#define FOG_DENSITY 0x80b8UL
+#define FOG_TABLE 0x8200UL
+#define REGISTER(address) (*(volatile uint32_t *)(NATIVE_REGISTERS + (address)))
 
 /* the records of a picture and of what its draws first name, in order.
  * records_refused counts the records left out as larger than a record may be.

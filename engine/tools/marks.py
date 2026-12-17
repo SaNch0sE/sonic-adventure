@@ -67,6 +67,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
 import tables  # noqa: E402
 from images import elsewhere, home  # noqa: E402
 from regions import number, run  # noqa: E402
+from vita import hardware  # noqa: E402
 
 ROOTS = 'src', 'modules', 'events'
 # what the game's C reaches by a path from its own directory outside the
@@ -691,6 +692,8 @@ def preprocessed(dest, path):
     text = POINTED.sub(VIEW, text)
     text = addresses(text)
     text = rewritten(path, text, HOOKS)
+    if VITA:
+        text = hardware(text)
     # SHC's long float is a double. a string that spells the type or a
     # constant is the program's data, and keeps its text
     text = in_code(text, lambda code: UNSUFFIXED.sub(r'\1F', LONG_FLOAT.sub('double', code)))

@@ -1,0 +1,421 @@
+/* the native slice on the PlayStation Vita, as engine/native/runner.c runs it on a PC. DIRECTORY/run.txt gives the run,
+ * a line to each setting, and DIRECTORY/log.txt takes what the run says:
+ *
+ *   disc=FILE      the disc's data track, raw, whose first sector is the disc's 45000
+ *   vsyncs=N       how many vsyncs to run, 0 for no end
+ *   stage=N act=N character=N   where the run begins after the opening
+ *   keys=FILE      a script of pads, as play's --keys
+ *   cpu=N          the processor's clock in MHz, 444 unless given
+ *   math=1         first count the results that differ from play math's library
+ *
+ * nothing waits for a vsync and nothing is drawn, so the time between two frames' ends is the game's own work on its
+ * core, less the disc's reads, which are told apart */
+#include <psp2/ctrl.h>
+#include <psp2/io/fcntl.h>
+#include <psp2/kernel/clib.h>
+#include <psp2/kernel/modulemgr.h>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/threadmgr.h>
+#include <psp2/power.h>
+#include <kubridge.h>
+#include <stdarg.h>
+#include <string.h>
+
+#include "image.h"
+#include "native.h"
+#include "play_math.h"
+
+#define DIRECTORY "ux0:data/sonicnative"
+#define RAM 0x8c000000U
+/* main RAM, then the window engine/tools/vita.py gives the console's hardware */
+#define RAM_SIZE 0x01000000U
+#define WINDOW_SIZE 0x00420000U
+
+unsigned int _newlib_heap_size_user = 128 * 1024 * 1024;
+/* the game runs on one thread of the Vita's, whose stack holds the stacks of the game's own threads (threads.c), then
+ * its main's, then the runner's */
+#define THREADS_STACKS 0x861000U
+#define GAME_STACK 0x100000U
+#define RUNNER_STACK 0x40000U
+char *vita_stacks;
+
+const char *native_disc = "";
+int native_target_stage = -1, native_target_act;
+int native_target_character = -1;
+struct sa_engine *native_engine;
+unsigned long native_vsyncs;
+void (*native_pace)(void);
+static unsigned long frames_wanted;
+static void (*vsync_function)(void);
+static int cpu = 444, check_math;
+static char disc[256], keys[256];
+
+/* main RAM at its own address, taken before the C library's heap, which would lie there */
+static int ram = -1;
+void __real__init_vita_heap(void);
+void __wrap__init_vita_heap(void);
+void __wrap__init_vita_heap(void)
+{
+    SceKernelAllocMemBlockKernelOpt at = {.size = sizeof at, .attr = 1, .field_C = RAM};
+
+    ram = kuKernelAllocMemBlock("game ram", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, RAM_SIZE + WINDOW_SIZE, &at);
+    __real__init_vita_heap();
+}
+
+/* ---- the log: each line is on the card before the next, so a run that dies leaves what it said ---- */
+static int log_to = -1;
+
+static int log_write(void *cookie, const char *from, int size)
+{
+    (void)cookie;
+    sceIoWrite(log_to, from, (SceSize)size);
+    sceIoSyncByFd(log_to, 0);
+    return size;
+}
+
+static void log_open(void)
+{
+    static char line[1024];
+
+    log_to = sceIoOpen(DIRECTORY "/log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
+    stderr = funopen(NULL, NULL, log_write, NULL, NULL);
+    setvbuf(stderr, line, _IOLBF, sizeof line);
+}
+
+/* ---- the frames' times ---- */
+#define FRAMES 40000
+static struct {
+    uint32_t work, read;
+} times[FRAMES];
+static int frame_count;
+static unsigned long long frame_began, frame_read;
+
+static unsigned long long now(void)
+{
+    return sceKernelGetSystemTimeWide();
+}
+
+void native_hook_frame_end(void)
+{
+    unsigned long long at = now();
+
+    if (frame_began && frame_count < FRAMES) {
+        uint32_t read = (uint32_t)(image_spent - frame_read);
+
+        times[frame_count].work = (uint32_t)(at - frame_began) - read;
+        times[frame_count++].read = read;
+    }
+    frame_read = image_spent;
+    frame_began = now();
+}
+
+/* a line for each 180 frames, six seconds of the game's, and the frames past 25 ms */
+static void tell_times(void)
+{
+    double all = 0;
+
+    for (int i = 0; i < frame_count; i += 180) {
+        double sum = 0;
+        uint32_t most = 0;
+        int count = 0, late = 0;
+
+        for (; count < 180 && i + count < frame_count; count++) {
+            uint32_t work = times[i + count].work;
+
+            sum += work;
+            most = work > most ? work : most;
+            late += work > 25000;
+        }
+        all += sum;
+        fprintf(stderr, "time: frames %5d-%5d mean %7.3f ms, most %8.3f ms, %d past 25 ms\n", i, i + count - 1,
+                sum / count / 1000, most / 1000.0, late);
+    }
+    if (frame_count) {
+        fprintf(stderr, "time: %d frames, mean %.3f ms\n", frame_count, all / frame_count / 1000);
+    }
+}
+
+/* ---- the run's end ---- */
+void native_report(const char *why)
+{
+    fprintf(stderr, "sa1: %s after %lu vsyncs: ", why, native_vsyncs);
+    native_report_state(stderr);
+    fflush(stderr);
+}
+
+static void end_run(const char *why, int status) __attribute__((noreturn));
+static void end_run(const char *why, int status)
+{
+    native_fpu_host();
+    native_report(why);
+    tell_times();
+    fprintf(stderr, "end: %d\n", status);
+    fflush(stderr);
+    fclose(stderr);
+    sceKernelExitProcess(status);
+    for (;;) {
+    }
+}
+
+extern int loader_error_flag;
+void syBtExit(void) __attribute__((noreturn));
+void syBtExit(void)
+{
+    end_run(loader_error_flag ? "the game left at a disc error" : "the game left", loader_error_flag ? 2 : 0);
+}
+
+void port_stop(const char *what, const char *name, uint32_t number)
+{
+    fprintf(stderr, "sa1: the game stopped: %s %s 0x%x\n", what, name ? name : "", (unsigned)number);
+    end_run("the game stopped", 2);
+}
+
+void syCacheICI_P2_(void)
+{
+}
+
+void native_vsync(void)
+{
+    native_vsyncs++;
+    if (vsync_function) {
+        vsync_function();
+    }
+    if (native_vsyncs % 600 == 0) {
+        uint32_t game = native_fpu_host();
+
+        native_report("at ten seconds");
+        native_fpu_game(game);
+    }
+    if (frames_wanted && native_vsyncs >= frames_wanted) {
+        end_run("done", 0);
+    }
+}
+
+void njSetVSyncFunction(void (*function)(void))
+{
+    vsync_function = function;
+}
+
+void native_map(void *at, size_t size, const char *what)
+{
+    fprintf(stderr, "sa1: no map of %u bytes for %s at %p\n", (unsigned)size, what, at);
+    end_run("a map asked for", 2);
+}
+
+uint32_t native_narrow(void *pointer)
+{
+    return (uint32_t)(uintptr_t)pointer;
+}
+
+void native_survey_open(const void *at)
+{
+    (void)at;
+}
+
+void native_survey_close(void)
+{
+}
+
+/* ---- a fault, told with where it was ---- */
+static uint32_t code_at, code_size;
+
+static void fault(KuKernelExceptionContext *c)
+{
+    static int again;
+    static const char *const kinds[] = {"data abort", "prefetch abort", "undefined instruction"};
+    const uint32_t *stack = (const uint32_t *)c->sp;
+
+    if (!again++) {
+        native_fpu_host();
+        fprintf(stderr, "fault: %s at %08x, status %08x, from pc %08x lr %08x sp %08x; code %08x\n",
+                kinds[c->exceptionType % 3], (unsigned)c->FAR, (unsigned)c->FSR, (unsigned)c->pc, (unsigned)c->lr,
+                (unsigned)c->sp, (unsigned)code_at);
+        fprintf(stderr, "fault: r0-r12 %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x\n",
+                (unsigned)c->r0, (unsigned)c->r1, (unsigned)c->r2, (unsigned)c->r3, (unsigned)c->r4, (unsigned)c->r5,
+                (unsigned)c->r6, (unsigned)c->r7, (unsigned)c->r8, (unsigned)c->r9, (unsigned)c->r10,
+                (unsigned)c->r11, (unsigned)c->r12);
+        /* the words on the stack that lie in the code, odd as Thumb's return addresses are */
+        fprintf(stderr, "fault: calls");
+        for (int i = 0, told = 0; c->exceptionType != 0 || i < 400; i++) {
+            if (i >= 400 || told >= 24) {
+                break;
+            }
+            if (stack[i] - code_at < code_size && stack[i] & 1) {
+                fprintf(stderr, " %08x", (unsigned)stack[i]);
+                told++;
+            }
+        }
+        fprintf(stderr, "\n");
+    }
+    end_run("a fault", 3);
+}
+
+/* ---- the symbols, which tools/vita/pack.sh writes from the link: kind, address, size, name ---- */
+#include "names.h"
+
+int native_read_symbols(void)
+{
+    static int done;
+    static char *text;
+    SceKernelModuleInfo info = {.size = sizeof info};
+    long size;
+    FILE *file;
+
+    if (done) {
+        return 0;
+    }
+    if (!(file = fopen("app0:names.txt", "rb"))) {
+        return -1;
+    }
+    fseek(file, 0, SEEK_END);
+    size = ftell(file);
+    rewind(file);
+    text = native_memory(malloc((size_t)size + 1), "the program's names");
+    text[fread(text, 1, (size_t)size, file)] = 0;
+    fclose(file);
+    sceKernelGetModuleInfo(sceKernelGetModuleIdByAddr(native_read_symbols), &info);
+    code_at = (uint32_t)(uintptr_t)info.segments[0].vaddr;
+    code_size = info.segments[0].memsz;
+    for (char *line = text, *next; line && *line; line = next) {
+        char *at;
+        uint32_t address, bytes;
+        int code = *line == 'T';
+
+        if ((next = strchr(line, '\n'))) {
+            *next++ = 0;
+        }
+        address = strtoul(line + 2, &at, 16) + (uint32_t)(uintptr_t)info.segments[code ? 0 : 1].vaddr;
+        bytes = strtoul(at + 1, &at, 16);
+        names_symbol_add(address, bytes, code, at + 1);
+    }
+    names_symbols_ready();
+    done = 1;
+    return 0;
+}
+
+uint32_t native_name_id(void *function)
+{
+    return names_name_id((uint32_t)(uintptr_t)function & ~1U);
+}
+
+char *native_symbol(const char *name)
+{
+    native_read_symbols();
+    return (char *)(uintptr_t)names_symbol(name);
+}
+
+/* ---- the start ---- */
+static void settings(void)
+{
+    char line[320];
+    FILE *file = fopen(DIRECTORY "/run.txt", "r");
+
+    while (file && fgets(line, sizeof line, file)) {
+        char *value = strchr(line, '=');
+
+        line[strcspn(line, "\r\n")] = 0;
+        if (!value) {
+            continue;
+        }
+        *value++ = 0;
+        if (!strcmp(line, "disc")) snprintf(disc, sizeof disc, "%s", value);
+        else if (!strcmp(line, "keys")) snprintf(keys, sizeof keys, "%s", value);
+        else if (!strcmp(line, "vsyncs")) frames_wanted = strtoul(value, NULL, 0);
+        else if (!strcmp(line, "stage")) native_target_stage = atoi(value);
+        else if (!strcmp(line, "act")) native_target_act = atoi(value);
+        else if (!strcmp(line, "character")) native_target_character = atoi(value);
+        else if (!strcmp(line, "cpu")) cpu = atoi(value);
+        else if (!strcmp(line, "math")) check_math = atoi(value);
+        else if (!strcmp(line, "run")) fprintf(stderr, "run: %s\n", value);
+        else fprintf(stderr, "run.txt: no setting %s\n", line);
+    }
+    if (file) {
+        fclose(file);
+    }
+}
+
+void vita_math_check(void);
+
+static void told_memory(const char *when)
+{
+    SceKernelFreeMemorySizeInfo left = {.size = sizeof left};
+
+    sceKernelGetFreeMemorySize(&left);
+    fprintf(stderr, "memory: free %s: %d KB of main, %d KB of video, %d KB of the phone's\n", when,
+            left.size_user / 1024, left.size_cdram / 1024, left.size_phycont / 1024);
+}
+
+static int run(SceSize size, void *unused)
+{
+    SceKernelThreadInfo self = {.size = sizeof self};
+    const char *lacking;
+
+    (void)size, (void)unused;
+    sceKernelGetThreadInfo(sceKernelGetThreadId(), &self);
+    vita_stacks = (char *)(((uintptr_t)self.stack + 0xfff) & ~(uintptr_t)0xfff);
+
+    log_open();
+    fprintf(stderr, "thread: stack %p, %u KB\n", self.stack, (unsigned)self.stackSize / 1024);
+    settings();
+    scePowerSetArmClockFrequency(cpu);
+    scePowerSetBusClockFrequency(222);
+    scePowerSetGpuClockFrequency(222);
+    fprintf(stderr, "clocks: cpu %d bus %d gpu %d MHz (asked %d)\n", scePowerGetArmClockFrequency(),
+            scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(), cpu);
+    if (ram < 0) {
+        fprintf(stderr, "sa1: main RAM isn't at its address, %#x: is kubridge.skprx there?\n", ram);
+        end_run("no memory", 2);
+    }
+    memset((void *)RAM, 0, RAM_SIZE + WINDOW_SIZE);
+    fprintf(stderr, "start: memory is there\n");
+    for (SceUInt32 i = 0; i < 3; i++) {
+        int held = kuKernelRegisterExceptionHandler(i, fault, NULL, NULL);
+
+        if (held < 0) {
+            fprintf(stderr, "start: no handler for fault %u: %#x\n", (unsigned)i, held);
+        }
+    }
+    fprintf(stderr, "start: names %d\n", native_read_symbols());
+    told_memory("at the start");
+    image_clock = now;
+    fprintf(stderr, "start: code at %08x\n", (unsigned)code_at);
+    if (!image_open(disc, 45000)) {
+        fprintf(stderr, "sa1: no disc at %s\n", disc);
+        end_run("no disc", 2);
+    }
+    if (keys[0]) {
+        native_keys_open(keys);
+    }
+    native_threads_reserve();
+    if ((lacking = sa1_statics_find())) {
+        fprintf(stderr, "sa1: no name %s\n", lacking);
+        end_run("no names", 2);
+    }
+    /* toward zero, tiny numbers as zero; a NaN keeps its form */
+    __asm__ volatile("vmsr fpscr, %0" : : "r"(0x01c00000U));
+    if (check_math) {
+        vita_math_check();
+    }
+    native_asm_init();
+    native_programs_keep();
+    told_memory("as the game starts");
+    native_run_main(vita_stacks + THREADS_STACKS, GAME_STACK);
+    end_run("main returned", 1);
+}
+
+int main(void)
+{
+    int thread = sceKernelCreateThread("game", run, 0x10000100, THREADS_STACKS + GAME_STACK + RUNNER_STACK, 0, 0x10000,
+                                       NULL);
+
+    if (thread < 0 || sceKernelStartThread(thread, 0, NULL) < 0) {
+        FILE *log = fopen(DIRECTORY "/log.txt", "w");
+
+        fprintf(log, "sa1: no thread for the game: %#x\nend: 2\n", thread);
+        fclose(log);
+        return 2;
+    }
+    sceKernelWaitThreadEnd(thread, NULL, NULL);
+    return 0;
+}

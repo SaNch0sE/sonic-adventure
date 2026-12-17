@@ -877,12 +877,24 @@ def write(path, program):
     # there. a register widens as a pointer, whose low half a number keeps,
     # and the float result is read where those calls leave it. Windows and
     # every other processor pass them another way, so there such a JSR ends
-    # the run
+    # the run, but for the Vita
     out += ['#if defined(__x86_64__) && !defined(_WIN32)',
             '    uintptr_t r_ = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, float, float, float, float))'
             'widened(target))(widened(R[4]), widened(R[5]), widened(R[6]), widened(R[7]), F.f[4], F.f[5], F.f[6], '
             'F.f[7]);',
             '    __asm__ volatile("movss %%xmm0, %0" : "=m"(F.f[0]));', '    R[0] = (uint32_t)r_;',
+            # the Vita's hard-float calls take r0 to r3 and s0 to s3 the same way, each class in order
+            '#elif defined(__arm__)',
+            '    register uint32_t r0_ __asm__("r0") = R[4], r1_ __asm__("r1") = R[5];',
+            '    register uint32_t r2_ __asm__("r2") = R[6], r3_ __asm__("r3") = R[7];',
+            '    register float s0_ __asm__("s0") = F.f[4], s1_ __asm__("s1") = F.f[5];',
+            '    register float s2_ __asm__("s2") = F.f[6], s3_ __asm__("s3") = F.f[7];',
+            '    __asm__ volatile("blx %8" : "+r"(r0_), "+r"(r1_), "+r"(r2_), "+r"(r3_), "+t"(s0_), "+t"(s1_), '
+            '"+t"(s2_), "+t"(s3_) : "r"(target) : "r12", "lr", "cc", "memory", "s4", "s5", "s6", "s7", "s8", "s9", '
+            '"s10", "s11", "s12", "s13", "s14", "s15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", '
+            '"d25", "d26", "d27", "d28", "d29", "d30", "d31");',
+            '    R[0] = r0_;',
+            '    F.f[0] = s0_;',
             '#else',
             '    fprintf(stderr, "sa1: a JSR reached %#x, the game\'s C, which asm2c.py\'s C calls by x86-64\'s '
             'System V convention alone: run it on such a host, or lift the function the JSR calls\\n", '

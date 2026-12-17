@@ -68,7 +68,7 @@ int32_t kmResetPointer(void)
 /* the domain is the host's 4 GB that hold the game's addresses. the PVR's
  * registers lie at their console address in it, where records.c reads a
  * picture's fog */
-#define PVR_REGISTERS (NATIVE_DOMAIN + 0xa05f8000UL)
+#define PVR_REGISTERS (NATIVE_REGISTERS + 0x8000UL)
 
 int32_t kmiWriteRegister(uint32_t reg, uint32_t value)
 {

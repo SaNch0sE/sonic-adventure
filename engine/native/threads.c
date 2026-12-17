@@ -15,7 +15,7 @@
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
-#else
+#elif !defined(__vita__)
 #include <sys/mman.h>
 #include <ucontext.h>
 #endif
@@ -27,11 +27,25 @@
  * access, with a stack over it. a thread that runs off its stack's end
  * faults in the guard, and the stack below stays whole. a frame of
  * GUARD_SIZE or more can pass over the guard without touching it */
+#ifdef __vita__
+/* any address is in the domain there, but the kernel ends a program whose
+ * thread makes a call from a stack that isn't the thread's. so the stacks lie
+ * in the one thread's own, where engine/vita/runner.c places them. no page
+ * takes a guard: a word at each one's end is looked at as its thread yields */
+extern char *vita_stacks;
+#define STACKS ((uintptr_t)vita_stacks)
+#define STACK_SIZE 0x20000UL
+#define GUARD_SIZE 0x1000UL
+#else
 #define STACKS (NATIVE_DOMAIN + 0x42000000UL)
 #define STACK_SIZE 0x40000UL
 #define GUARD_SIZE 0x10000UL
+#endif
 #define SLOT_SIZE (GUARD_SIZE + STACK_SIZE)
 #define CONTEXTS 64
+#ifdef __vita__
+_Static_assert((CONTEXTS + 1) * SLOT_SIZE == 0x861000, "the room engine/vita/runner.c leaves the stacks");
+#endif
 
 extern void *thread_current;
 void thread_next(void);
@@ -160,6 +174,66 @@ static int guard(void *at, size_t size)
 {
     return VirtualFree(at, size, MEM_DECOMMIT) != 0;
 }
+#elif defined(__vita__)
+/* native_switch(from, to) keeps what a call keeps on the Vita, r4 to r11 and
+ * d8 to d15, on the running stack, writes that stack's pointer to *from, and
+ * goes on from the stack at to. FPSCR is the game's on every one of them */
+void native_switch(void **from, void *to);
+__asm__(".syntax unified\n"
+        ".text\n"
+        ".arm\n"
+        ".globl native_switch\n"
+        ".type native_switch, %function\n"
+        "native_switch:\n"
+        "    push {r4-r11, lr}\n"
+        "    sub sp, sp, #4\n"
+        "    vpush {d8-d15}\n"
+        "    str sp, [r0]\n"
+        "    mov sp, r1\n"
+        "    vpop {d8-d15}\n"
+        "    add sp, sp, #4\n"
+        "    pop {r4-r11, pc}\n"
+        ".thumb\n");
+
+typedef void *saved;
+
+#define WATCHED 0x5a1a5a1aU
+/* d8 to d15, the spare word, and r4 to r11, below the address to go on from */
+#define FRAME_WORDS (16 + 1 + 8 + 1)
+
+static void make(saved *self, char *stack, size_t size, void (*entry)(void))
+{
+    uint32_t *sp = (uint32_t *)(stack + size) - FRAME_WORDS - 2;
+
+    memset(sp, 0, FRAME_WORDS * sizeof *sp);
+    sp[FRAME_WORDS - 1] = (uint32_t)(uintptr_t)entry;
+    *self = sp;
+}
+
+static void swap(saved *from, saved *to)
+{
+    native_switch(from, *to);
+}
+
+static void jump(saved *to)
+{
+    void *left;
+
+    native_switch(&left, *to);
+}
+
+static int place(void *stack, size_t size)
+{
+    memset(stack, 0, size);
+    *(uint32_t *)stack = WATCHED;
+    return 1;
+}
+
+static int guard(void *at, size_t size)
+{
+    (void)at, (void)size;
+    return 1;
+}
 #else
 typedef ucontext_t saved;
 
@@ -232,8 +306,10 @@ static int stands_on(size_t slot)
 
 void native_threads_reserve(void)
 {
+#ifndef __vita__
     native_map((void *)STACKS, (CONTEXTS + 1) * SLOT_SIZE,
                "the threads' stacks");
+#endif
     for (size_t slot = 0; slot <= CONTEXTS; slot++) {
         if (!guard(stack_at(slot) - GUARD_SIZE, GUARD_SIZE)) {
             stop("guard a thread's stack");
@@ -324,6 +400,12 @@ void thread_yield(void)
     struct context *self = context_of(thread_current);
     struct context *next;
 
+#ifdef __vita__
+    if (*(uint32_t *)stack_at((size_t)(self - contexts)) != WATCHED &&
+        self->entry) {
+        stop("go on: a thread ran off its stack");
+    }
+#endif
     thread_next();
     next = context_of(thread_current);
     if (next != self) {

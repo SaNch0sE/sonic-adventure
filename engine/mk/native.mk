@@ -70,7 +70,7 @@ NATIVE_PROGRAMS := $(filter-out 1st_read advertise movie loader,$(sort $(foreach
 	config/$r/*/splits.txt)))))
 NATIVE_IMAGES := 1st_read advertise $(NATIVE_PROGRAMS)
 NATIVE_GEN_C  := $(foreach i,$(NATIVE_IMAGES),$(if $(wildcard $(call image_dir,$i)/data.txt),build/gen/$i/content.c))
-ifneq ($(filter native pc play vita-% $(NATIVE)/%,$(MAKECMDGOALS)),)
+ifneq ($(filter native pc play vita vita-% $(NATIVE)/%,$(MAKECMDGOALS)),)
 $(call check_host,$(NATIVE_CC) readelf $(if $(NATIVE_WINDOWS),,nm))
 endif
 ifneq ($(filter native play $(NATIVE)/%,$(MAKECMDGOALS)),)
@@ -94,7 +94,7 @@ endif
 # and build an older copy
 NATIVE_TREE := $(NATIVE)/src
 NATIVE_SOURCES := $(call here,$(filter src/% modules/% events/%,$(C_FILES)))
-ifneq ($(filter native pc play vita-% $(NATIVE)/%,$(MAKECMDGOALS)),)
+ifneq ($(filter native pc play vita vita-% $(NATIVE)/%,$(MAKECMDGOALS)),)
 $(call record,$(NATIVE)/sources.txt,$(sort $(NATIVE_SOURCES)))
 $(NATIVE)/marked.mk: engine/tools/marks.py engine/dc/dreamcast.h $(NATIVE_SOURCES) $(NATIVE)/sources.txt \
 		$(NATIVE_MK) $(NATIVE)/request.txt $(C_TOOLS) $(IMAGE_TOOLS)
@@ -135,7 +135,7 @@ NATIVE_REFS := --base $(NATIVE_DOMAIN) $(NATIVE_CHECK)
 NATIVE_EXPLORE ?=
 NATIVE_EXPLORING := $(if $(filter 1,$(NATIVE_EXPLORE)),--explore)
 NATIVE_EXPLORED := $(NATIVE)/explore.id
-ifneq ($(filter native pc play vita-% $(NATIVE)/%,$(MAKECMDGOALS)),)
+ifneq ($(filter native pc play vita vita-% $(NATIVE)/%,$(MAKECMDGOALS)),)
 $(call record,$(NATIVE_EXPLORED),$(if $(NATIVE_EXPLORING),explore,fail))
 endif
 # The non-matching code takes the compiler's own stddef.h and stdint.h, as
@@ -152,7 +152,11 @@ NATIVE_CFLAGS := $(NATIVE_ARCH) -std=gnu89 -ffreestanding -nostdinc -isystem $(N
 # a float, and so does R10's -double=float. marks.py then marks what the pass
 # has read, and refs.py lowers what the front end made of the marks, so the
 # optimizer runs on its IR
-NATIVE_PASS_CFLAGS := $(filter-out -ffp-contract=off,$(NATIVE_CFLAGS)) $(if $(NATIVE_VITA),,-mfma) -frounding-math
+# clang ignores -frounding-math for ARM, which has no FMA here either, unless
+# its strict mode is asked for, and vita.py gives that mode one instruction
+# where it takes a detour
+NATIVE_ROUNDING := $(if $(NATIVE_VITA),-Xclang -fexperimental-strict-floating-point) -frounding-math
+NATIVE_PASS_CFLAGS := $(filter-out -ffp-contract=off,$(NATIVE_CFLAGS)) $(if $(NATIVE_VITA),,-mfma) $(NATIVE_ROUNDING)
 # $(call native_pass,INCLUDES,RELEASE,SHC'S FLAGS) compiles $< to $@ through
 # both passes, under $(call native_pass_flags,RELEASE,SHC'S FLAGS). A source
 # whose double is a float calls the runtime's frexp, which takes a float, as
@@ -187,7 +191,8 @@ native_pass = $(NATIVE_CC) $(call native_pass_flags,$2,$3) $1 -E -MD -MP -MT $@ 
 	$(python_cmd) tools/floats.py --shc $2 $(filter -fpu=single -double=float -aggressive=2,$3) $(@:.o=.i) && \
 	$(python_cmd) engine/tools/marks.py mark $(NATIVE_TREE) $(@:.o=.i) && \
 	$(NATIVE_CC) $(call native_pass_flags,$2,$3) -S -emit-llvm -Xclang -disable-llvm-passes -o $(@:.o=.ll) $(@:.o=.i) && \
-	$(if $(NATIVE_VITA),,$(python_cmd) engine/tools/refs.py $(@:.o=.ll) $(NATIVE_REFS) &&) \
+	$(if $(NATIVE_VITA),$(python_cmd) engine/tools/vita.py convert $(@:.o=.ll),$(python_cmd) engine/tools/refs.py \
+		$(@:.o=.ll) $(NATIVE_REFS)) && \
 	$(NATIVE_CC) $(call native_pass_flags,$2,$3) -c -o $@ $(@:.o=.ll)
 NATIVE_GAME_INC := sdk/include $(addprefix $(NATIVE_TREE)/,src modules events) build/gen/src build/gen/modules \
 	build/gen/events build/gen/sdk
@@ -199,7 +204,10 @@ NATIVE_GEN_INC  := sdk/include $(addprefix $(NATIVE_TREE)/,src modules)
 # under engine/native/
 NATIVE_GAME_C := $(sort $(filter src/%.c modules/%.c events/%.c,$(shell awk '!/^#/ && NF { print $$1 }' \
 	$(foreach i,$(NATIVE_IMAGES),$(call image_dir,$i)/splits.txt))) $(NONMATCHING_C))
-NATIVE_SHIM_C := $(wildcard engine/native/*.c)
+# The Vita has a runner of its own, with its symbols and its disc, under
+# engine/vita/, and no survey
+NATIVE_SHIM_C := $(if $(NATIVE_VITA),$(filter-out engine/native/runner.c engine/native/symbols.c engine/native/mirrors.c,\
+	$(wildcard engine/native/*.c)) $(wildcard engine/vita/*.c),$(wildcard engine/native/*.c))
 # The game adapter, which turns the game's draws into the contracts' records.
 # It reads Ninja's state by the game's own headers, as the slice compiles
 # them. play.c is the front end's, which play's link names itself
@@ -295,18 +303,29 @@ $(NATIVE)/obj/gen/%.o: build/gen/%.c $(NATIVE_PASSES)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(call native_pass,$(addprefix -I,$(NATIVE_GEN_INC)),$(call native_release,$<,GAME),$(GAME))
 # The runner and the shim are the host's C, against the host's headers
-NATIVE_SYSTEM := $(if $(NATIVE_WINDOWS),--sysroot=$(LLVM_MINGW))
-NATIVE_HOST_CFLAGS := $(REGION_CPP) $(NATIVE_ARCH) $(NATIVE_SYSTEM) -std=gnu17 -O1 -g -fms-extensions -fno-strict-aliasing -ffp-contract=off -frounding-math \
+# The Vita's C library is VitaSDK's newlib, where no header of this machine's
+# may be read in its place
+NATIVE_SYSTEM := $(if $(NATIVE_WINDOWS),--sysroot=$(LLVM_MINGW))$(if $(NATIVE_VITA),-nostdlibinc -D__vita__ \
+	-isystem $(VITASDK)/arm-vita-eabi/include)
+# The Vita's play math is a header of its own, which hides the library's
+NATIVE_VITA_MATH := $(if $(NATIVE_VITA),-include engine/vita/play_math.h)
+NATIVE_HOST_CFLAGS := $(REGION_CPP) $(NATIVE_ARCH) $(NATIVE_SYSTEM) -std=gnu17 -O1 -g -fms-extensions -fno-strict-aliasing -ffp-contract=off $(NATIVE_ROUNDING) \
 	-DNATIVE_DOMAIN=$(NATIVE_DOMAIN)ULL -Iengine/native -Iengine/sa1 -I$(ENGINE_INCLUDE) $(PLAY_MATH_INCLUDE)
 # Each object's .d file names the headers its compile read, as an object of
 # the game's C does
 $(NATIVE)/obj/engine/native/%.o: engine/native/%.c engine/tools/refs.py $(NATIVE_NEEDS) $(NATIVE_HEADERS)
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(NATIVE_CC) $(NATIVE_HOST_CFLAGS) -Wall -Wextra -Werror -Wno-microsoft-anon-tag -MD -MP -MT $@ \
+	$(Q)$(NATIVE_CC) $(NATIVE_HOST_CFLAGS) $(NATIVE_VITA_MATH) -Wall -Wextra -Werror -Wno-microsoft-anon-tag -MD -MP -MT $@ \
 		-MF $(@:.o=.d) -S -emit-llvm -Xclang -disable-llvm-passes -o $(@:.o=.ll) $<
-	$(Q)$(python_cmd) engine/tools/refs.py $(@:.o=.ll) --base $(NATIVE_DOMAIN) --host
+	$(Q)$(if $(NATIVE_VITA),$(python_cmd) engine/tools/vita.py convert $(@:.o=.ll),$(python_cmd) engine/tools/refs.py \
+		$(@:.o=.ll) --base $(NATIVE_DOMAIN) --host)
 	$(Q)$(NATIVE_CC) $(NATIVE_HOST_CFLAGS) -w -c -o $@ $(@:.o=.ll)
+$(NATIVE)/obj/engine/vita/%.o: engine/vita/%.c engine/tools/vita.py $(wildcard engine/vita/*.h) $(PLAY_MATH_SINE) \
+		$(NATIVE_NEEDS) $(NATIVE_HEADERS)
+	@$(call status,native,$<)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) $(filter-out $(PLAY_MATH_INCLUDE),$(NATIVE_HOST_CFLAGS)) $(if $(filter %/math_check.o,$@),,$(NATIVE_VITA_MATH)) -O2 -Iengine/vita -I$(dir $(PLAY_MATH_SINE)) -Wall -c -o $@ $<
 # The movies' MPEG-1 decoder, pl_mpeg's one header, fetched at the commit
 # tools/SHA256SUMS sums, under the MIT licence the header gives. It keeps the
 # receipt of its pin, as engine.mk says, which the movie's object waits on
@@ -325,7 +344,7 @@ $(NATIVE)/obj/engine/sa1/movie.o: $(PL_MPEG_FETCHED)
 # old names, as mingw's string.h declares strupr, and ninja.h Ninja's own
 NATIVE_SA1_CFLAGS := $(NATIVE_ARCH) $(NATIVE_SYSTEM) $(if $(NATIVE_WINDOWS),-DNO_OLDNAMES) \
 	-DNATIVE_DOMAIN=$(NATIVE_DOMAIN)ULL -std=gnu17 -O2 -g -fms-extensions \
-	-fno-strict-aliasing -ffp-contract=off -frounding-math \
+	-fno-strict-aliasing -ffp-contract=off $(NATIVE_ROUNDING) $(if $(NATIVE_VITA),-D_XOPEN_SOURCE=700 $(NATIVE_VITA_MATH)) \
 	-DNONMATCHING $(REGION_CPP) -include engine/native/prelude.h -idirafter sdk/include -Isdk -Isrc -Iengine/native -Iengine/sa1 \
 	-I$(ENGINE_INCLUDE) $(PLAY_MATH_INCLUDE) \
 	-I$(dir $(PL_MPEG))
@@ -337,7 +356,8 @@ native_ninja = $(NATIVE_CC) $(NATIVE_SA1_CFLAGS) -E -MD -MP -MT $@ -MF $(@:.o=.d
 	$(python_cmd) engine/tools/marks.py ninja $(@:.o=.i) && \
 	$(NATIVE_CC) $(NATIVE_SA1_CFLAGS) $1 -Wno-unused-command-line-argument -S -emit-llvm -Xclang -disable-llvm-passes \
 		-o $(@:.o=.ll) $(@:.o=.i) && \
-	$(python_cmd) engine/tools/refs.py $(@:.o=.ll) --base $(NATIVE_DOMAIN) --host && \
+	$(if $(NATIVE_VITA),$(python_cmd) engine/tools/vita.py convert $(@:.o=.ll),$(python_cmd) engine/tools/refs.py \
+		$(@:.o=.ll) --base $(NATIVE_DOMAIN) --host) && \
 	$(NATIVE_CC) $(NATIVE_SA1_CFLAGS) -w -Wno-unused-command-line-argument -c -o $@ $(@:.o=.ll)
 $(NATIVE)/obj/engine/sa1/%.o: engine/sa1/%.c $(NATIVE_PRELUDE) engine/tools/marks.py engine/tools/refs.py \
 		$(NATIVE_NEEDS) $(NATIVE_HEADERS)
@@ -359,7 +379,8 @@ $(NATIVE)/asm.c: engine/tools/asm2c.py $(foreach f,$(NATIVE_ASM),$(firstword $(s
 native_reads = $(NATIVE_CC) $1 -M -MP -MT $@ -MF $(@:.o=.d) $<
 $(NATIVE)/asm.o: $(NATIVE)/asm.c $(NATIVE_NEEDS) $(NATIVE_HEADERS)
 	@$(call status,native,$<)
-	$(Q)$(call native_reads,$(NATIVE_HOST_CFLAGS)) && $(NATIVE_CC) $(NATIVE_HOST_CFLAGS) -w -c -o $@ $<
+	$(Q)$(call native_reads,$(NATIVE_HOST_CFLAGS) $(NATIVE_VITA_MATH)) && $(NATIVE_CC) $(NATIVE_HOST_CFLAGS) $(NATIVE_VITA_MATH) \
+		$(if $(NATIVE_VITA),-O2) -w -c -o $@ $<
 # Ninja's system source runs but for what waits on the hardware, whose names
 # the shim takes
 $(NATIVE)/obj/sdk/ninja/njSystem.o: private NATIVE_DEFS := -Ibuild/gen/sdk -DnjInitSystem=ninja_init_system \
@@ -422,7 +443,7 @@ NATIVE_LINKED := $(NATIVE)/objects.txt $(NATIVE_NEEDS)
 # MEMORY_TOOLS lists them, and the sources it reads, as its SOURCES lists
 # them, which the anchors and the stubs read beside the tables
 NATIVE_MEMORY := $(MEMORY_TOOLS) \
-	$(if $(filter native pc play vita-% $(NATIVE)/%,$(MAKECMDGOALS)),$(call from_tools,__import__("memory").SOURCES))
+	$(if $(filter native pc play vita vita-% $(NATIVE)/%,$(MAKECMDGOALS)),$(call from_tools,__import__("memory").SOURCES))
 # An anchor of the memory contract, a name make dc's link binds to the
 # address its image's tables give, binds there in the domain, in the program
 # that reads it: a field's message file holds pointers into itself at its
@@ -438,6 +459,10 @@ native_anchors = $$(awk -v p=$1 '$$1 == p { print $$2, $$3 }' $(NATIVE_ANCHORS) 
 	while read name at; do printf ' $(NATIVE_DEFSYM)%s=0x%x' $$name $$(($(NATIVE_DOMAIN) + at)); done)
 NATIVE_PARTIAL := $(if $(NATIVE_WINDOWS),$(python_cmd) engine/tools/coff.py -r,$(NATIVE_CC) $(NATIVE_ARCH) -r -nostdlib \
 	-Wl$(comma)-d)
+ifneq ($(NATIVE_VITA),)
+NATIVE_PARTIAL := arm-vita-eabi-ld -r -d --no-warn-mismatch
+NATIVE_DEFSYM := --defsym$(space)
+endif
 $(NATIVE_PROGRAMS:%=$(NATIVE)/program-%.r): $(NATIVE)/program-%.r: $(NATIVE_OBJ) $(NATIVE_ANCHORS) $(NATIVE_COFF) \
 		$(NATIVE_LINKED)
 	@$(call status,link,$@)
@@ -450,7 +475,7 @@ $(NATIVE)/programs.c: engine/tools/programs.py config/imports.txt $(call image_d
 # PE gives no section's bounds by name: there a program's section sorts
 # between programs.c's two marks of it, by the name after its $
 native_section = $(if $(NATIVE_WINDOWS),'.$1$$sa1_$2$$m',sa1_$1_$2)
-NATIVE_OBJCOPY := $(if $(NATIVE_WINDOWS),$(python_cmd) engine/tools/coff.py,objcopy)
+NATIVE_OBJCOPY := $(if $(NATIVE_WINDOWS),$(python_cmd) engine/tools/coff.py,$(if $(NATIVE_VITA),arm-vita-eabi-)objcopy)
 $(NATIVE_PROGRAMS:%=$(NATIVE)/program-%.o): $(NATIVE)/program-%.o: $(NATIVE)/program-%.r $(NATIVE)/programs.c \
 		$(NATIVE_COFF)
 	$(Q)$(NATIVE_OBJCOPY) --redefine-syms=$(NATIVE)/rename-$*.txt --keep-global-symbols=$(NATIVE)/keep-$*.txt \
@@ -483,10 +508,15 @@ $(NATIVE)/stubs.c: $(NATIVE_LINK_OBJ) engine/tools/stubs.py engine/native/stubs.
 		$(foreach i,advertise b_robo b_e101_r loader,$(wildcard $(call image_dir,$i)/splits.txt)) $(NATIVE_LINKED) $(NATIVE_EXPLORED)
 	@$(call status,stubs,$@)
 	$(Q)NM=$(NATIVE_NM) $(python_cmd) engine/tools/stubs.py $@ $(NATIVE_LINK_OBJ) --aliases $(NATIVE)/aliases.txt \
-		--base $(NATIVE_DOMAIN) $(if $(NATIVE_WINDOWS),--libraries $(NATIVE_LIBRARIES)) $(NATIVE_EXPLORING)
+		--base $(NATIVE_DOMAIN) $(if $(NATIVE_WINDOWS)$(NATIVE_VITA),--libraries $(NATIVE_LIBRARIES)) $(NATIVE_EXPLORING)
 # Windows' C library: the UCRT's, mingw's, its POSIX clocks' and compiler-rt's
 NATIVE_LIBRARIES = $(addprefix $(LLVM_MINGW)/x86_64-w64-mingw32/lib/,libucrt.a libmingwex.a libmingw32.a \
 	libwinpthread.a libkernel32.a) $(wildcard $(LLVM_MINGW)/lib/clang/*/lib/windows/libclang_rt.builtins-x86_64.a)
+ifneq ($(NATIVE_VITA),)
+NATIVE_LIBRARIES = $(addprefix $(VITASDK)/arm-vita-eabi/lib/,libc.a libm.a libkubridge_stub.a libSceLibKernel_stub.a \
+	libSceKernelModulemgr_stub.a libSceProcessmgr_stub.a libSceSysmem_stub.a libSceKernelThreadMgr_stub.a \
+	libScePower_stub.a libSceIofilemgr_stub.a) $(shell arm-vita-eabi-gcc -print-libgcc-file-name)
+endif
 # The calls the pads and the adapter hang on
 NATIVE_WRAPS := pad_scan frame_wait njDrawTriangle3D njDrawPolygon2D njDrawLine3D njDrawTexture njDrawPolygon kmRender
 $(NATIVE)/stubs.o: $(NATIVE)/stubs.c $(NATIVE_NEEDS)
@@ -716,7 +746,21 @@ engine-native-tools: $(call play_math_reference,$(PLAY_MATH_HOST))
 	@$(call status,native,the slice's passes$(comma) its textures$(comma) its reads of the disc$(comma) the memory card$(comma) the threads and its symbols)
 .PHONY: engine-native-tools
 
-# The slice's C as the Vita's objects, short of the host's own: NATIVE_HOST=vita
-NATIVE_VITA_OBJ := $(filter-out $(NATIVE)/obj/engine/%,$(filter $(NATIVE)/obj/%,$(NATIVE_OBJ)))
-.PHONY: vita-objects
-vita-objects: $(NATIVE_VITA_OBJ)
+# The Vita's program: make vita, under NATIVE_HOST=vita. VitaSDK's ld links clang's objects, and -q keeps the relocations
+# vita-elf-create reads. The app is sonicnative.vpk, with the program's names beside it
+.PHONY: vita vita-objects
+vita-objects: $(NATIVE_OBJ)
+$(NATIVE)/sa1.elf: $(NATIVE_LINK_OBJ) $(NATIVE)/stubs.o $(NATIVE_LINKED)
+	@$(call status,link,$@)
+	$(Q)arm-vita-eabi-gcc -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb -Wl,-q -Wl,--no-warn-mismatch \
+		-Wl,--no-enum-size-warning -Wl,-Map=$(NATIVE)/sa1.map -Wl,--wrap=_init_vita_heap $(NATIVE_WRAPS:%=-Wl$(comma)--wrap=%) \
+		$$(awk '{ printf " -Wl,--defsym,%s=%s", $$1, $$2 }' $(NATIVE)/aliases.txt) -o $@ $(filter %.o,$^) \
+		-lkubridge_stub -lScePower_stub -lm
+$(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py
+	@$(call status,pack,$@)
+	$(Q)$(python_cmd) engine/tools/vita.py names $< > $(NATIVE)/names.txt
+	$(Q)vita-elf-create $< $(NATIVE)/sa1.velf > $(NATIVE)/velf.txt 2>&1 || { tail -5 $(NATIVE)/velf.txt; exit 1; }
+	$(Q)vita-make-fself -c $(NATIVE)/sa1.velf $(NATIVE)/eboot.bin
+	$(Q)vita-mksfoex -s TITLE_ID=SADV00002 "Sonic Adventure (native)" $(NATIVE)/param.sfo
+	$(Q)vita-pack-vpk -s $(NATIVE)/param.sfo -b $(NATIVE)/eboot.bin -a $(NATIVE)/names.txt=names.txt $@
+vita: $(NATIVE)/sonicnative.vpk

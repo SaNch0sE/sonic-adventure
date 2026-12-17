@@ -107,6 +107,9 @@ LINKER = {'__executable_start', 'etext', 'edata', 'end', '__data_start', '_end',
           '_GLOBAL_OFFSET_TABLE_', 'syCacheICI_P2_'}
 
 
+VITA = os.environ.get('NATIVE_HOST') == 'vita'
+
+
 def rows(path, host):
     """The rows of the table at path that speak for host, as {NAME: Row}.
     Fails, naming the row's path:line, on a row out of the form the module
@@ -209,7 +212,7 @@ def main(out, *args):
     else:
         for obj in objects:
             run = subprocess.run(['readelf', '-rW', obj], capture_output=True, text=True, check=True)
-            called.update(m[1] for m in re.finditer(r'R_(?:X86_64_PLT32|386_PLT32|386_PC32)\s+\S+\s+(\w+)',
+            called.update(m[1] for m in re.finditer(r'R_(?:X86_64_PLT32|386_PLT32|386_PC32|ARM_(?:THM_)?(?:CALL|JUMP24))\s+\S+\s+(\w+)',
                                                     run.stdout))
     ends = {WORK[image][0]: Config(image).span()[1] for image in WORK}
     # a name the slice reads where COFF's library gives code is the game's
@@ -237,13 +240,20 @@ def main(out, *args):
         fail(*problems)
     lines = ['/* the native slice\'s stubs, as engine/tools/stubs.py writes them */',
              'void native_stub(const char *name);',
-             '#define ZERO_FLOAT __asm__ volatile("xorps %%xmm0, %%xmm0" ::: "xmm0")', '']
+             '#ifdef __arm__',
+             '#define ZERO_FLOAT __asm__ volatile("vmov.i32 d0, #0" ::: "d0")',
+             '#else',
+             '#define ZERO_FLOAT __asm__ volatile("xorps %%xmm0, %%xmm0" ::: "xmm0")',
+             '#endif', '']
     written = dict.fromkeys(KINDS, 0)
     for name in missing:
         # a row whose kind doesn't fit its name's use is one of problems, and the use decides what --explore writes
         kind = allowed[name].kind if name in allowed and use[name] in FITS[allowed[name].kind] else use[name]
         written[kind] += 1
         if kind == ENGINE:
+            # the Vita's build has no engine yet, and its runner opens none: each call answers 0
+            if VITA and name in called:
+                lines.append(f'long {name}(void) {{ ZERO_FLOAT; return 0; }}')
             continue
         if name in ends:
             # in the cached view, as marks.py's VIEW
@@ -251,7 +261,7 @@ def main(out, *args):
         elif name in placed:
             at, room = placed[name]
             # COFF types and sizes no symbol
-            typed = '' if coff else f'.type {name}, @object\\n.size {name}, {room:#x}\\n'
+            typed = '' if coff else f'.type {name}, %object\\n.size {name}, {room:#x}\\n'
             lines.append(f'__asm__(".globl {name}\\n{typed}.set {name}, {base + at:#x}");')
         elif use[name] == FUNCTION:
             lines.append(f'long {name}(void) {{ native_stub("{name}"); ZERO_FLOAT; return 0; }}')
