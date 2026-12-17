@@ -856,7 +856,14 @@ void e102_shoot(struct task *task, struct player *record, struct e102 *e102)
 #if REGION > REGION_JAPAN
             if (extra->target->placement != NULL) {
                 placement_stop(extra->target);
+#ifdef NONMATCHING
+                /* a boss's task has no parent. the console reads the field
+                 * from the boot ROM, at 0, where a host faults */
+            } else if (extra->target->parent != NULL &&
+                       extra->target->parent->placement != NULL) {
+#else
             } else if (extra->target->parent->placement != NULL) {
+#endif
                 placement_stop(extra->target->parent);
             }
 #endif
