@@ -322,9 +322,9 @@ MARKED_SITES = {
     ],
     # Sky Chase's path file's first word, which points at its scenes
     'modules/shooting/shooting.c': [
-        ('static struct shooting_scene **shooting_scene_file =\n    (struct shooting_scene **)0x0cb80000;',
+        ('static struct shooting_scene **shooting_scene_file =\n    (struct shooting_scene **)0x8cb80000;',
          f'static struct shooting_scene *{MARK} *shooting_scene_file =\n'
-         f'    (struct shooting_scene *{MARK} *)0x0cb80000;'),
+         f'    (struct shooting_scene *{MARK} *)0x8cb80000;'),
     ],
 }
 # the adapter's hooks, on any host: Ninja's drawers take these names, and
@@ -370,6 +370,12 @@ DREAMCAST_HEADER = re.compile(r'\bsa_dc\.h\b')
 # a source a unit's preprocessed C holds, as the compiler's line marker
 # names it
 MARKER = re.compile(r'^# \d+ "([^"]+)"', re.M)
+# an address of main RAM in the view the hardware alone reads it by, which the
+# game's fixed areas are written in, and the view the game's own code takes. a
+# host that maps one view, as a Vita does, can map the latter alone
+PHYSICAL = re.compile(r'\b0x0c([0-9a-f]{6})\b')
+POINTED = re.compile(r'(?<=\*\))0x0c([0-9a-f]{6})\b')
+VIEW = r'0x8c\1'
 # a struct's definition, by its head
 DEFINED = re.compile(r'\bstruct (\w+)\s*\{')
 # the SH-4's bytes of the records the pass marks by name, by the source that
@@ -588,7 +594,7 @@ def tree(dest):
             text = pattern.sub(replacement, text)
         if DREAMCAST_HEADER.search(COMMENT.sub('', text)):
             sys.exit(f"{path}: names the Dreamcast backend's header, sa_dc.h, in a spelling BACKEND doesn't rewrite")
-        written += put(dest / path, text)
+        written += put(dest / path, PHYSICAL.sub(VIEW, text))
     for path in REACHED:
         written += put(dest / path, Path(path).read_text())
     # a copy of a source the tree holds no longer, which an include would
@@ -663,6 +669,8 @@ def preprocessed(dest, path):
     text = path.read_text(errors='surrogateescape')
     text = mark(text, set((dest / 'overlaid.txt').read_text().split()))
     text = rewritten(path, text, MARKED_SITES)
+    # the disc's tables hold the areas' addresses as pointers
+    text = POINTED.sub(VIEW, text)
     text = addresses(text)
     text = rewritten(path, text, HOOKS)
     # SHC's long float is a double. a string that spells the type or a
