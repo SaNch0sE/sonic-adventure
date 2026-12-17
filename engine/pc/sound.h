@@ -200,7 +200,10 @@ private:
     void start_stream(uint32_t index, uint8_t *data, uint32_t bytes);
     int32_t sample(Voice &voice, uint32_t at);
     int32_t loop_first(Voice &voice);
-    bool voice_frame(Voice &voice, float &left, float &right, int32_t *sends);
+    bool voice_frame(Voice &voice, float &out);
+    template <bool LFO, bool FILTER>
+    uint32_t voice_run(Voice &voice, float *out, uint32_t most);
+    uint32_t voice_frames(Voice &voice, float *out, uint32_t count);
     void mix_voices();
     void stream_frame(Stream &stream, float &left, float &right);
     bool stream_take(Stream &stream, int16_t *out);
@@ -216,7 +219,7 @@ private:
      * first mixes them up to there, so a voice's frames run together */
     static constexpr uint32_t BLOCK = 128;
     float left_[BLOCK] = {}, right_[BLOCK] = {};
-    int32_t sends_[BLOCK][16] = {};
+    int32_t sends_[16][BLOCK] = {}; /* the DSP's inputs */
     uint32_t mixed_ = 0, at_ = 0;
 
     uint8_t *memory_ = nullptr;

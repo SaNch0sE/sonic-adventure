@@ -1075,9 +1075,9 @@ float Sound::filter_frame(Voice &v, float x)
     return static_cast<float>(y);
 }
 
-/* a frame of a voice. it returns whether the voice is still on */
-inline bool Sound::voice_frame(Voice &v, float &left, float &right,
-                               int32_t *sends)
+/* a frame of a voice, before its sends. it returns whether the voice is
+ * still on */
+bool Sound::voice_frame(Voice &v, float &heard)
 {
     if (v.position >= v.loop_end) {
         if (!v.loops || v.loop_end <= v.loop_start) {
@@ -1147,16 +1147,170 @@ inline bool Sound::voice_frame(Voice &v, float &left, float &right,
     if (v.filtered) {
         x = filter_frame(v, x);
     }
-    float out =
-        x * v.gain * static_cast<float>(envelope_gain(v.level) * lfo_gain);
-
-    left += out * v.direct_left;
-    right += out * v.direct_right;
-    if (v.send > 0) {
-        sends[v.input] += static_cast<int32_t>(out * v.send * 32768.0F);
-    }
+    heard = x * v.gain * static_cast<float>(envelope_gain(v.level) * lfo_gain);
     v.position += v.step * pitch;
     return true;
+}
+
+/* 2 to the x, for an x of under half an octave either way. it strays by
+ * under a millionth, 0.002 cents */
+inline float small_exp2(float x)
+{
+    float t = x * 0.69314718F;
+
+    return 1 + t * (1 + t * (1 / 2.0F +
+                             t * (1 / 6.0F + t * (1 / 24.0F + t / 120.0F))));
+}
+
+/* at most as many frames of a voice, up to one that voice_frame must take:
+ * where the voice wraps or ends, or its envelope moves. here its level
+ * stands, so its gain is one number. its position and its LFO's are counted
+ * in integers, and the samples around it are fetched only as they change.
+ * what it gives is voice_frame's to within the float's last bits. it returns
+ * the frames it gave */
+template <bool LFO, bool FILTER>
+uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most)
+{
+    constexpr double ONE = 4294967296.0; /* a sample, or a period */
+    const uint32_t over = v.loop_end - 1; /* the first that needs the wrap */
+    uint64_t position = static_cast<uint64_t>(v.position * ONE);
+    const uint64_t step = static_cast<uint64_t>(v.step * ONE + 0.5);
+    const float gain = v.gain * envelope_gain(v.level);
+    /* a step under LFO, in 2^-28ths: voice_frames keeps it under 16 */
+    const float step28 = static_cast<float>(v.step * 268435456.0);
+    uint32_t lfo = static_cast<uint32_t>(v.lfo * ONE);
+    const uint32_t lfo_step = static_cast<uint32_t>(v.lfo_step * ONE + 0.5);
+    const float pitch_depth = static_cast<float>(v.pitch_depth / 1200.0);
+    /* the level's depth in the envelope's levels, of 3/32 dB */
+    const float level_depth = static_cast<float>(v.level_depth * 32.0 / 3.0);
+    const double b1 = v.filter_b1, b2 = v.filter_b2, g = v.filter_gain;
+    double y1 = v.filter_y1, y2 = v.filter_y2;
+    uint32_t have = ~0U, n = 0;
+    float a = 0, rise = 0;
+
+    for (; n < most; n++) {
+        uint32_t at = static_cast<uint32_t>(position >> 32);
+
+        if (at >= over) {
+            break;
+        }
+        if (at != have) {
+            int32_t next = sample(v, at + 1);
+            int32_t here =
+                v.format == FORMAT_ADPCM ? v.previous : sample(v, at);
+
+            a = static_cast<float>(here) * (1 / 32768.0F);
+            rise =
+                static_cast<float>(next - here) * (1 / 32768.0F / 4294967296.0F);
+            have = at;
+        }
+        float x = a + rise * static_cast<float>(static_cast<uint32_t>(position));
+
+        if (FILTER) {
+            double y = g * x + b1 * y1 - b2 * y2;
+
+            y = y > 1 ? 1 : y < -1 ? -1 : y;
+            y2 = y1;
+            y1 = y;
+            x = static_cast<float>(y);
+        }
+        if (LFO) {
+            float swing = 0, fall = 0;
+
+            if (lfo >> 24 != v.noise_step) {
+                v.noise = v.noise * 1103515245U + 12345U;
+                v.noise_value = (v.noise >> 8 & 0xffff) / 32768.0 - 1.0;
+                v.noise_step = lfo >> 24;
+            }
+            /* a triangle from 0 up, down through 0 and back, in turns of the
+             * phase: its fold is the size of a signed number */
+            auto wave = [&](int kind, bool both) {
+                const float whole = 1 / 4294967296.0F;
+
+                switch (kind) {
+                case WAVE_SAW:
+                    return both ? static_cast<float>(
+                                      static_cast<int32_t>(lfo - (1U << 31))) *
+                                      (2 * whole)
+                                : 1 - static_cast<float>(lfo) * whole;
+                case WAVE_SQUARE:
+                    return lfo < 1U << 31 ? 1.0F : both ? -1.0F : 0.0F;
+                case WAVE_TRIANGLE: {
+                    uint32_t turned = both ? lfo + (1U << 30) : lfo + (1U << 31);
+                    uint32_t size =
+                        turned < 1U << 31 ? turned : 0U - turned;
+
+                    return both ? static_cast<float>(size) * (4 * whole) - 1
+                                : static_cast<float>(size) * (2 * whole);
+                }
+                default:
+                    return static_cast<float>(
+                        both ? v.noise_value : (v.noise_value + 1) / 2);
+                }
+            };
+            if (v.pitch_depth != 0) {
+                swing = wave(v.pitch_wave, true);
+            }
+            if (v.level_depth != 0) {
+                fall = wave(v.level_wave, false);
+                x *= envelope_gain(fall * level_depth);
+            }
+            position += static_cast<uint64_t>(static_cast<uint32_t>(
+                            step28 * small_exp2(swing * pitch_depth)))
+                        << 4;
+            lfo += lfo_step;
+        } else {
+            position += step;
+        }
+        out[n] = x * gain;
+    }
+    v.position = static_cast<double>(position) / ONE;
+    if (LFO) {
+        v.lfo = lfo / ONE;
+    }
+    if (FILTER) {
+        v.filter_y1 = y1;
+        v.filter_y2 = y2;
+    }
+    return n;
+}
+
+/* as many frames of a voice, or up to its end. it returns those it gave */
+uint32_t Sound::voice_frames(Voice &v, float *out, uint32_t count)
+{
+    uint32_t done = 0;
+
+    while (done < count) {
+        int phase =
+            v.filter_phase > PHASE_RELEASE ? PHASE_RELEASE : v.filter_phase;
+        bool level_stands = v.phase == PHASE_DECAY2 && v.decay2 == 0 &&
+                            v.level < LEVELS - 1;
+        bool filter_stands = !v.filtered ||
+                             (phase >= PHASE_DECAY2 &&
+                              v.cutoff == v.cutoffs[phase + 1] &&
+                              v.filter_at == static_cast<int>(v.cutoff));
+
+        bool lfo = v.pitch_depth != 0 || v.level_depth != 0;
+
+        if (level_stands && filter_stands && v.loop_end != 0 &&
+            !(lfo && v.step >= 8)) {
+            done += v.filtered ? lfo ? voice_run<true, true>(v, out + done,
+                                                             count - done)
+                                     : voice_run<false, true>(v, out + done,
+                                                              count - done)
+                    : lfo ? voice_run<true, false>(v, out + done, count - done)
+                          : voice_run<false, false>(v, out + done,
+                                                    count - done);
+            if (done == count) {
+                break;
+            }
+        }
+        if (!voice_frame(v, out[done])) {
+            break;
+        }
+        done++;
+    }
+    return done;
 }
 
 void Sound::mix_voices()
@@ -1170,13 +1324,21 @@ void Sound::mix_voices()
         if (!each.on) {
             continue;
         }
-        /* a copy of its own, which nothing written in the loop can touch */
+        /* a copy of its own, which nothing written in the loops can touch */
         Voice v = each;
+        float heard[BLOCK];
+        uint32_t count = voice_frames(v, heard, at_ - mixed_);
+        float *left = left_ + mixed_, *right = right_ + mixed_;
+        int32_t *sends = sends_[v.input] + mixed_;
+        const float to_left = v.direct_left, to_right = v.direct_right;
+        const float send = v.send;
 
-        for (uint32_t f = mixed_; f < at_; f++) {
-            if (!voice_frame(v, left_[f], right_[f], sends_[f])) {
-                break;
-            }
+        for (uint32_t f = 0; f < count; f++) {
+            left[f] += heard[f] * to_left;
+            right[f] += heard[f] * to_right;
+        }
+        for (uint32_t f = 0; send > 0 && f < count; f++) {
+            sends[f] += static_cast<int32_t>(heard[f] * send * 32768.0F);
         }
         each = v;
     }
@@ -1552,7 +1714,7 @@ void Sound::render(int16_t *out, uint32_t frames)
 
         memset(left_, 0, count * sizeof left_[0]);
         memset(right_, 0, count * sizeof right_[0]);
-        memset(sends_, 0, count * sizeof sends_[0]);
+        memset(sends_, 0, sizeof sends_);
         mixed_ = 0;
         for (at_ = 0; at_ < count; at_++) {
             for (uint32_t port = 0; port < PORTS; port++) {
@@ -1576,7 +1738,12 @@ void Sound::render(int16_t *out, uint32_t frames)
         for (uint32_t f = 0; heard && f < count; f++) {
             int32_t fx[FX_OUTPUTS];
 
-            dsp_.send_all(sends_[f]);
+            int32_t inputs[16];
+
+            for (uint32_t i = 0; i < 16; i++) {
+                inputs[i] = sends_[i][f];
+            }
+            dsp_.send_all(inputs);
             dsp_.run(fx);
             for (uint32_t i = 0; i < FX_OUTPUTS; i++) {
                 left_[f] += fx[i] / 32768.0F * fx_left_[i];

@@ -771,7 +771,7 @@ $(NATIVE)/sound/sound.o $(NATIVE)/sound/dsp.o: $(NATIVE)/sound/%.o: engine/pc/%.
 $(NATIVE_VITA_SOUND): engine/vita/audio.h engine/pc/sound.h engine/pc/dsp.h $(wildcard engine/include/*.h) $(NATIVE_MK)
 	@$(call status,cc,$@)
 	$(Q)mkdir -p $(@D)
-	$(Q)arm-vita-eabi-g++ -std=gnu++17 -O3 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb -fno-exceptions -fno-rtti \
+	$(Q)arm-vita-eabi-g++ -std=gnu++17 -O3 -funsafe-math-optimizations -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb -fno-exceptions -fno-rtti \
 		-fno-threadsafe-statics -Wall -Wextra $(NATIVE_VITA_PROGRAM) -I$(ENGINE_INCLUDE) -Iengine/pc -Iengine/vita -c -o $@ $(filter %.cpp,$^)
 $(NATIVE)/sa1.elf: $(NATIVE_LINK_OBJ) $(NATIVE)/stubs.o $(NATIVE_LINKED) $(NATIVE_VITA_SOUND)
 	@$(call status,link,$@)
