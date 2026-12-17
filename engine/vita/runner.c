@@ -8,6 +8,7 @@
  *   cpu=N          the processor's clock in MHz, 444 unless given
  *   card=FILE      the memory card's image, made where none lies
  *   trace=N        play's place and seed each N vsyncs
+ *   say=N          the run's state each N vsyncs. it takes tens of ms, so a run that is timed goes without
  *   draw=1         make each picture's records, which a renderer would take, and drop them
  *   draw=2         draw them
  *   hold=N         keep the last picture on the screen for N seconds
@@ -52,7 +53,7 @@ int native_target_character = -1;
 struct sa_engine *native_engine;
 unsigned long native_vsyncs;
 void (*native_pace)(void);
-static unsigned long frames_wanted, trace_every;
+static unsigned long frames_wanted, trace_every, say_every;
 static void (*vsync_function)(void);
 static int cpu = 444, check_math, draw, hold;
 static char disc[256], keys[256], card[256];
@@ -144,6 +145,12 @@ static void tell_times(void)
         fprintf(stderr, "time: frames %5d-%5d mean %7.3f ms, most %8.3f ms, %d past 25 ms\n", i, i + count - 1,
                 sum / count / 1000, most / 1000.0, late);
     }
+    for (int i = 0, told = 0; i < frame_count && told < 40; i++) {
+        if (times[i].work > 33333) {
+            fprintf(stderr, "time: frame %d took %.1f ms and %.1f of the disc's\n", i, times[i].work / 1000.0, times[i].read / 1000.0);
+            told++;
+        }
+    }
     if (frame_count) {
         fprintf(stderr, "time: %d frames, mean %.3f ms; %.1f KB of records a frame\n", frame_count,
                 all / frame_count / 1000, (double)drawn_bytes / 1024 / frame_count);
@@ -208,10 +215,10 @@ void native_vsync(void)
         sa1_trace(stderr);
         native_fpu_game(game);
     }
-    if (native_vsyncs % 600 == 0) {
+    if (say_every && native_vsyncs % say_every == 0) {
         uint32_t game = native_fpu_host();
 
-        native_report("at ten seconds");
+        native_report("so far");
         native_fpu_game(game);
     }
     if (frames_wanted && native_vsyncs >= frames_wanted) {
@@ -355,6 +362,7 @@ static void settings(void)
         else if (!strcmp(line, "cpu")) cpu = atoi(value);
         else if (!strcmp(line, "card")) snprintf(card, sizeof card, "%s", value);
         else if (!strcmp(line, "trace")) trace_every = strtoul(value, NULL, 0);
+        else if (!strcmp(line, "say")) say_every = strtoul(value, NULL, 0);
         else if (!strcmp(line, "draw")) draw = atoi(value);
         else if (!strcmp(line, "hold")) hold = atoi(value);
         else if (!strcmp(line, "math")) check_math = atoi(value);
