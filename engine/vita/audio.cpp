@@ -80,6 +80,7 @@ int play(SceSize, void *)
 extern "C" int audio_open(const char *wav, int echo)
 {
     sound.echo = echo != 0;
+    sound.master = 0.25F;
     sound.clock = clock_us;
     /* only this kind of port takes the sound chip's rate */
     port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, GRAIN, SA_PC_SOUND_RATE, SCE_AUDIO_OUT_MODE_STEREO);

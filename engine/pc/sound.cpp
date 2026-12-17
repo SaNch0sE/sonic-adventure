@@ -24,9 +24,6 @@ constexpr uint32_t QUEUE = SA_PC_SOUND_QUEUE;
 constexpr double RATE = SA_PC_SOUND_RATE;
 constexpr double LEVELS = 1024.0;
 constexpr double TL_DB = 0.375; /* a total level's step, in dB */
-/* the mix's scale: a voice or a stream at its loudest takes full scale, and
- * the sum clamps */
-constexpr float MASTER = 1.0F;
 
 /* the time in ms an envelope's rate of 0 to 63 takes over the whole range.
  * ATTACK_MS serves attack, and DECAY_MS decay and release. a time of 0
@@ -1754,11 +1751,13 @@ void Sound::render(int16_t *out, uint32_t frames)
             streams_took += streamed - began;
             echo_took += clock() - streamed;
         }
+        const float scale = master * 32768.0F;
+
         for (uint32_t f = 0; f < count; f++) {
             out[2 * f] = static_cast<int16_t>(
-                clamp16(static_cast<int32_t>(left_[f] * MASTER * 32768.0F)));
+                clamp16(static_cast<int32_t>(left_[f] * scale)));
             out[2 * f + 1] = static_cast<int16_t>(
-                clamp16(static_cast<int32_t>(right_[f] * MASTER * 32768.0F)));
+                clamp16(static_cast<int32_t>(right_[f] * scale)));
         }
         out += 2 * count;
         frames -= count;

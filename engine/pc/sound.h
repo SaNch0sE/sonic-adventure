@@ -177,6 +177,10 @@ public:
     /* set before the first render: whether the DSP's program is heard, and a
      * clock by which the render counts what its parts take */
     bool echo = true;
+    /* the mix's scale. at 1 a voice at its loudest takes full scale. the
+     * AICA adds its slots in 18 bits and plays the top 16, so at 0.25 the
+     * mix has its 12 dB of room */
+    float master = 1.0F;
     uint64_t (*clock)() = nullptr;
     uint64_t voices_took = 0, streams_took = 0, echo_took = 0;
 
