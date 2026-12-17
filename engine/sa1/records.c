@@ -333,6 +333,37 @@ static void table_release(struct table *table, uint64_t key)
     }
 }
 
+/* a block of 64 bytes goes into 16 lanes of 32 bits, each stepped as xxHash32
+ * steps its own. a step takes a lane's words one to one, so a block that
+ * changed in one word of a lane never leaves the lane as it was. the lanes go
+ * into hash at the end */
+#define MIX_LANES 64
+static uint64_t mix_lanes(uint64_t hash, const uint8_t *at, size_t blocks)
+{
+    words4 lanes[4] = {{1, 2, 3, 4}, {5, 6, 7, 8}, {9, 10, 11, 12},
+                       {13, 14, 15, 16}};
+    uint64_t pairs[8];
+
+    for (; blocks > 0; blocks--, at += MIX_LANES) {
+        words4 block[4];
+
+        __builtin_prefetch(at + 4 * MIX_LANES);
+        __builtin_prefetch(at + 4 * MIX_LANES + 32);
+        memcpy(block, at, sizeof block);
+        for (int i = 0; i < 4; i++) {
+            words4 lane = lanes[i] + block[i] * 0x85ebca77U;
+
+            lanes[i] = (lane << 13 | lane >> 19) * 0x9e3779b1U;
+        }
+    }
+    memcpy(pairs, lanes, sizeof pairs);
+    for (int i = 0; i < 8; i++) {
+        hash = (hash ^ pairs[i]) * 0x9e3779b97f4a7c15ULL;
+        hash ^= hash >> 29;
+    }
+    return hash;
+}
+
 /* hash moves off small numbers first, since seeds, ids and counts are small. a
  * word equal to hash would zero it */
 static inline uint64_t mix(uint64_t hash, const void *data, size_t bytes)
@@ -340,18 +371,31 @@ static inline uint64_t mix(uint64_t hash, const void *data, size_t bytes)
     const uint8_t *at = data;
 
     hash ^= 0x9ae16a3b2f90404fULL;
-
-    while (bytes >= 8) {
+    if (bytes >= MIX_LANES) {
+        hash = mix_lanes(hash, at, bytes / MIX_LANES);
+        at += bytes / MIX_LANES * MIX_LANES;
+        bytes %= MIX_LANES;
+    }
+    for (; bytes >= 8; at += 8, bytes -= 8) {
         uint64_t word;
 
         memcpy(&word, at, 8);
         hash = (hash ^ word) * 0x9e3779b97f4a7c15ULL;
         hash ^= hash >> 29;
-        at += 8;
-        bytes -= 8;
     }
-    while (bytes-- > 0) {
-        hash = (hash ^ *at++) * 0x9e3779b97f4a7c15ULL;
+    if (bytes > 0) {
+        uint64_t word = 0;
+
+        /* the caller's sizes follow from what it mixed before, so a short
+         * end needs no length of its own */
+        if (bytes & 4) {
+            memcpy(&word, at, 4);
+            at += 4;
+        }
+        for (uint32_t i = 0; i < (bytes & 3); i++) {
+            word = word << 8 | at[i];
+        }
+        hash = (hash ^ word) * 0x9e3779b97f4a7c15ULL;
     }
     return hash ^ hash >> 29;
 }
