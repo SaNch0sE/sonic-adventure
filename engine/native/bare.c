@@ -161,7 +161,13 @@ int loader_read_file(char *name, void *dest)
 
     /* a field's message file, as SS_MES_S_E.BIN */
     if (result != -1 && (strstr(name, "mes_") || strstr(name, "MES_"))) {
-        native_file_moved(dest, loader_file_size(name));
+        int size = loader_file_size(name);
+
+        if (size < 0) {
+            fprintf(stderr, "sa1: %s: no size, so its pointers stay\n", name);
+        } else {
+            native_file_moved(dest, size);
+        }
     }
     return result;
 }
