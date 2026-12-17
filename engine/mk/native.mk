@@ -507,11 +507,12 @@ $(NATIVE)/disc.o: $(NATIVE)/disc.c engine/native/native.h $(NATIVE_NEEDS)
 # and a read finds zeros. The tables give what stubs.py places in the domain,
 # and play's link gives the engine's calls. A name with no row fails the
 # build, and so does a row no object needs
-$(NATIVE)/stubs.c: $(NATIVE_LINK_OBJ) engine/tools/stubs.py engine/native/stubs.txt engine/tools/coff.py \
+NATIVE_VITA_SOUND := $(if $(NATIVE_VITA),$(addprefix $(NATIVE)/sound/,audio.o sound.o dsp.o))
+$(NATIVE)/stubs.c: $(NATIVE_LINK_OBJ) $(NATIVE_VITA_SOUND) engine/tools/stubs.py engine/native/stubs.txt engine/tools/coff.py \
 		$(NATIVE_MEMORY) $(call image_dir,1st_read)/symbols.txt $(call image_dir,1st_read)/imports.txt \
 		$(foreach i,advertise b_robo b_e101_r loader,$(wildcard $(call image_dir,$i)/splits.txt)) $(NATIVE_LINKED) $(NATIVE_EXPLORED)
 	@$(call status,stubs,$@)
-	$(Q)NM=$(NATIVE_NM) $(python_cmd) engine/tools/stubs.py $@ $(NATIVE_LINK_OBJ) --aliases $(NATIVE)/aliases.txt \
+	$(Q)NM=$(NATIVE_NM) $(python_cmd) engine/tools/stubs.py $@ $(NATIVE_LINK_OBJ) $(NATIVE_VITA_SOUND) --aliases $(NATIVE)/aliases.txt \
 		--base $(NATIVE_DOMAIN) $(if $(NATIVE_WINDOWS)$(NATIVE_VITA),--libraries $(NATIVE_LIBRARIES)) $(NATIVE_EXPLORING)
 # Windows' C library: the UCRT's, mingw's, its POSIX clocks' and compiler-rt's
 NATIVE_LIBRARIES = $(addprefix $(LLVM_MINGW)/x86_64-w64-mingw32/lib/,libucrt.a libmingwex.a libmingw32.a \
@@ -519,7 +520,7 @@ NATIVE_LIBRARIES = $(addprefix $(LLVM_MINGW)/x86_64-w64-mingw32/lib/,libucrt.a l
 ifneq ($(NATIVE_VITA),)
 NATIVE_LIBRARIES = $(addprefix $(VITASDK)/arm-vita-eabi/lib/,libc.a libm.a libkubridge_stub.a libSceLibKernel_stub.a \
 	libSceKernelModulemgr_stub.a libSceProcessmgr_stub.a libSceSysmem_stub.a libSceKernelThreadMgr_stub.a \
-	libScePower_stub.a libSceIofilemgr_stub.a libSceGxm_stub.a libSceDisplay_stub.a libSceCommonDialog_stub.a \
+	libScePower_stub.a libSceIofilemgr_stub.a libSceGxm_stub.a libSceDisplay_stub.a libSceAudio_stub.a libSceCommonDialog_stub.a \
 	libSceSysmodule_stub.a libSceShaccCg_stub.a libSceShaccCgExt.a libtaihen_stub.a libvita2d.a libvitashark.a) $(shell arm-vita-eabi-gcc -print-libgcc-file-name)
 endif
 # The calls the pads and the adapter hang on
@@ -755,13 +756,31 @@ engine-native-tools: $(call play_math_reference,$(PLAY_MATH_HOST))
 # vita-elf-create reads. The app is sonicnative.vpk, with the program's names beside it
 .PHONY: vita vita-objects
 vita-objects: $(NATIVE_OBJ)
-$(NATIVE)/sa1.elf: $(NATIVE_LINK_OBJ) $(NATIVE)/stubs.o $(NATIVE_LINKED)
+# The sound: the PC backend's mixer and the thread that runs it, by VitaSDK's own compiler. The stubs name the engine's
+# calls, so the link wraps the three the sound takes
+$(NATIVE)/sound/audio.o: engine/vita/audio.cpp
+# The DSP's program, which the disc's banks hold, as straight code
+NATIVE_VITA_BANKS := $(wildcard orig/SONICAD/*.MLT)
+$(NATIVE)/sound/dsp_program.inc: engine/tools/dsp_program.py $(NATIVE_VITA_BANKS)
+	@$(call status,dsp,$@)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(python_cmd) engine/tools/dsp_program.py $@ $(NATIVE_VITA_BANKS)
+$(NATIVE)/sound/dsp.o: $(NATIVE)/sound/dsp_program.inc
+$(NATIVE)/sound/dsp.o: private NATIVE_VITA_PROGRAM := -DPC_DSP_PROGRAM='"$(abspath $(NATIVE)/sound/dsp_program.inc)"'
+$(NATIVE)/sound/sound.o $(NATIVE)/sound/dsp.o: $(NATIVE)/sound/%.o: engine/pc/%.cpp
+$(NATIVE_VITA_SOUND): engine/vita/audio.h engine/pc/sound.h engine/pc/dsp.h $(wildcard engine/include/*.h) $(NATIVE_MK)
+	@$(call status,cc,$@)
+	$(Q)mkdir -p $(@D)
+	$(Q)arm-vita-eabi-g++ -std=gnu++17 -O3 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb -fno-exceptions -fno-rtti \
+		-fno-threadsafe-statics -Wall -Wextra $(NATIVE_VITA_PROGRAM) -I$(ENGINE_INCLUDE) -Iengine/pc -Iengine/vita -c -o $@ $(filter %.cpp,$^)
+$(NATIVE)/sa1.elf: $(NATIVE_LINK_OBJ) $(NATIVE)/stubs.o $(NATIVE_LINKED) $(NATIVE_VITA_SOUND)
 	@$(call status,link,$@)
 	$(Q)arm-vita-eabi-gcc -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb -Wl,-q -Wl,--no-warn-mismatch \
 		-Wl,--no-enum-size-warning -Wl,-Map=$(NATIVE)/sa1.map -Wl,--wrap=_init_vita_heap $(NATIVE_WRAPS:%=-Wl$(comma)--wrap=%) \
+		$(patsubst %,-Wl$(comma)--wrap=%,sa_audio_submit sa_audio_load sa_audio_stream) \
 		$$(awk '{ printf " -Wl,--defsym,%s=%s", $$1, $$2 }' $(NATIVE)/aliases.txt) -o $@ $(filter %.o,$^) \
 		-Wl,--defsym=__sce_headroom=0x1000 -lvita2d -lvitashark -lSceShaccCgExt -ltaihen_stub -lSceShaccCg_stub -lSceGxm_stub \
-		-lSceDisplay_stub -lSceCommonDialog_stub -lSceSysmodule_stub -lSceAppMgr_stub -lkubridge_stub -lScePower_stub -lm
+		-lSceDisplay_stub -lSceCommonDialog_stub -lSceSysmodule_stub -lSceAppMgr_stub -lkubridge_stub -lScePower_stub -lSceAudio_stub -lm
 $(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py
 	@$(call status,pack,$@)
 	$(Q)$(python_cmd) engine/tools/vita.py names $< > $(NATIVE)/names.txt

@@ -12,6 +12,10 @@
  *   draw=1         make each picture's records, which a renderer would take, and drop them
  *   draw=2         draw them
  *   hold=N         keep the last picture on the screen for N seconds
+ *   sound=1        mix the sound and play it
+ *   echo=0         without what the sound chip's DSP adds
+ *   wav=FILE       keep the sound played in FILE
+ *   pace=1         each vsync waits for its time, as the console's: 59.94 a second
  *   math=1         first count the results that differ from play math's library
  *
  * nothing waits for a vsync and nothing is drawn, so the time between two frames' ends is the game's own work on its
@@ -28,6 +32,7 @@
 #include <stdarg.h>
 #include <string.h>
 
+#include "audio.h"
 #include "gxm.h"
 #include "image.h"
 #include "native.h"
@@ -55,8 +60,10 @@ unsigned long native_vsyncs;
 void (*native_pace)(void);
 static unsigned long frames_wanted, trace_every, say_every;
 static void (*vsync_function)(void);
-static int cpu = 444, check_math, draw, hold;
-static char disc[256], keys[256], card[256];
+static int cpu = 444, check_math, draw, hold, audible, echo = 1, pace;
+static char disc[256], keys[256], card[256], wav[256];
+static unsigned long long waited, vsync_due;
+static unsigned long vsyncs_late;
 static unsigned long long drawn_bytes;
 
 static void drop_picture(const uint8_t *records, size_t bytes)
@@ -103,7 +110,7 @@ static struct {
     uint32_t work, read;
 } times[FRAMES];
 static int frame_count;
-static unsigned long long frame_began, frame_read;
+static unsigned long long frame_began, frame_read, frame_waited;
 
 static unsigned long long now(void)
 {
@@ -117,10 +124,11 @@ void native_hook_frame_end(void)
     if (frame_began && frame_count < FRAMES) {
         uint32_t read = (uint32_t)(image_spent - frame_read);
 
-        times[frame_count].work = (uint32_t)(at - frame_began) - read;
+        times[frame_count].work = (uint32_t)(at - frame_began) - read - (uint32_t)(waited - frame_waited);
         times[frame_count++].read = read;
     }
     frame_read = image_spent;
+    frame_waited = waited;
     frame_began = now();
 }
 
@@ -176,8 +184,12 @@ static void end_run(const char *why, int status)
         gxm_wait();
         sceKernelDelayThread((SceUInt)hold * 1000000U);
     }
+    audio_close();
     native_report(why);
     tell_times();
+    if (pace) {
+        fprintf(stderr, "pace: %lu of %lu vsyncs came late\n", vsyncs_late, native_vsyncs);
+    }
     fprintf(stderr, "end: %d\n", status);
     fflush(stderr);
     fclose(stderr);
@@ -203,9 +215,27 @@ void syCacheICI_P2_(void)
 {
 }
 
+/* a vsync that comes late moves those after it, as the game has no way to skip one */
+static void wait_vsync(void)
+{
+    unsigned long long at = now();
+
+    if (vsync_due && at < vsync_due) {
+        sceKernelDelayThread((SceUInt)(vsync_due - at));
+        waited += now() - at;
+        at = vsync_due;
+    } else {
+        vsyncs_late += vsync_due && at > vsync_due + 1000;
+    }
+    vsync_due = at + 16683;
+}
+
 void native_vsync(void)
 {
     native_vsyncs++;
+    if (pace) {
+        wait_vsync();
+    }
     if (vsync_function) {
         vsync_function();
     }
@@ -365,6 +395,10 @@ static void settings(void)
         else if (!strcmp(line, "say")) say_every = strtoul(value, NULL, 0);
         else if (!strcmp(line, "draw")) draw = atoi(value);
         else if (!strcmp(line, "hold")) hold = atoi(value);
+        else if (!strcmp(line, "sound")) audible = atoi(value);
+        else if (!strcmp(line, "echo")) echo = atoi(value);
+        else if (!strcmp(line, "wav")) snprintf(wav, sizeof wav, "%s", value);
+        else if (!strcmp(line, "pace")) pace = atoi(value);
         else if (!strcmp(line, "math")) check_math = atoi(value);
         else if (!strcmp(line, "run")) fprintf(stderr, "run: %s\n", value);
         else fprintf(stderr, "run.txt: no setting %s\n", line);
@@ -433,6 +467,12 @@ static int run(SceSize size, void *unused)
         native_records_plain = 1;
         native_picture_sink = draw > 1 && gxm_open() ? gxm_picture : drop_picture;
         told_memory("with the picture");
+    }
+    if (audible) {
+        static char any;
+
+        native_sound_engine = audio_open(wav, echo) ? (struct sa_engine *)&any : NULL;
+        told_memory("with the sound");
     }
     native_threads_reserve();
     if ((lacking = sa1_statics_find())) {
