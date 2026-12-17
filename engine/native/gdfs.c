@@ -19,6 +19,11 @@
 
 #include "native.h"
 #include "sa_engine.h"
+#ifdef __vita__
+/* the Vita reads the disc's image, under the names the host's C library has */
+#define IMAGE_IN_PLACE
+#include "../vita/image.h"
+#endif
 
 #define GDD_ERR_OK 0
 #define GDD_ERR_NOTFOUND (-8)
