@@ -850,7 +850,10 @@ sa_pc_client *sa_pc_client_create(sa_engine *engine, const char *const *roots)
     for (; roots != nullptr && *roots != nullptr; roots++) {
         made->disc.add_root(*roots);
     }
-    made->pvrs.index(made->disc, "SONICADV");
+    /* the European disc names its directory SONICAD, and a disc holds one */
+    for (const char *dir : {"SONICADV", "SONICAD"}) {
+        made->pvrs.index(made->disc, dir);
+    }
     return reinterpret_cast<sa_pc_client *>(made);
 }
 
