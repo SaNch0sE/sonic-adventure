@@ -781,11 +781,17 @@ $(NATIVE)/sa1.elf: $(NATIVE_LINK_OBJ) $(NATIVE)/stubs.o $(NATIVE_LINKED) $(NATIV
 		$$(awk '{ printf " -Wl,--defsym,%s=%s", $$1, $$2 }' $(NATIVE)/aliases.txt) -o $@ $(filter %.o,$^) \
 		-Wl,--defsym=__sce_headroom=0x1000 -lvita2d -lvitashark -lSceShaccCgExt -ltaihen_stub -lSceShaccCg_stub -lSceGxm_stub \
 		-lSceDisplay_stub -lSceCommonDialog_stub -lSceSysmodule_stub -lSceAppMgr_stub -lkubridge_stub -lScePower_stub -lSceAudio_stub -lSceCtrl_stub -lm
-$(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py
+# the home screen's pictures, from a folder of one's own that is never committed (they are the publisher's art): 8-bit
+# palette PNGs, icon0.png 128x128, bg0.png 840x500 and startup.png 280x158, and template.xml. with none the app has
+# the system's own
+NATIVE_LIVEAREA ?= build/livearea
+NATIVE_LIVEAREA_FILES = $(if $(wildcard $(NATIVE_LIVEAREA)/template.xml),-a $(NATIVE_LIVEAREA)/icon0.png=sce_sys/icon0.png \
+	$(foreach f,bg0.png startup.png template.xml,-a $(NATIVE_LIVEAREA)/$(f)=sce_sys/livearea/contents/$(f)))
+$(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py $(wildcard $(NATIVE_LIVEAREA)/*)
 	@$(call status,pack,$@)
 	$(Q)$(python_cmd) engine/tools/vita.py names $< > $(NATIVE)/names.txt
 	$(Q)vita-elf-create $< $(NATIVE)/sa1.velf > $(NATIVE)/velf.txt 2>&1 || { tail -5 $(NATIVE)/velf.txt; exit 1; }
 	$(Q)vita-make-fself -c $(NATIVE)/sa1.velf $(NATIVE)/eboot.bin
 	$(Q)vita-mksfoex -s TITLE_ID=SADV00002 "Sonic Adventure (native)" $(NATIVE)/param.sfo
-	$(Q)vita-pack-vpk -s $(NATIVE)/param.sfo -b $(NATIVE)/eboot.bin -a $(NATIVE)/names.txt=names.txt $@
+	$(Q)vita-pack-vpk -s $(NATIVE)/param.sfo -b $(NATIVE)/eboot.bin -a $(NATIVE)/names.txt=names.txt $(NATIVE_LIVEAREA_FILES) $@
 vita: $(NATIVE)/sonicnative.vpk
