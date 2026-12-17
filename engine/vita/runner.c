@@ -412,6 +412,7 @@ static int run(SceSize size, void *unused)
     }
     if (draw) {
         native_picture_sink = drop_picture;
+        native_records_plain = 1;
     }
     native_threads_reserve();
     if ((lacking = sa1_statics_find())) {

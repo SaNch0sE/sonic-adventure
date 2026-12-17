@@ -53,6 +53,7 @@ static size_t records_used, records_room, records_most;
 static uint32_t records_refused;
 static FILE *capture;
 static int recording;
+int native_records_plain;
 
 /* four words a vector unit takes at once: NEON's on ARM, SSE's on a PC */
 typedef uint32_t words4 __attribute__((vector_size(16)));
@@ -987,7 +988,7 @@ static void snap_palettes(void)
 
 /* whether count words at a and b differ. they seldom do, so it reads them all
  * and asks once */
-static int words_differ(const uint32_t *a, const uint32_t *b, size_t count)
+static int words_differ(const uint32_t *a, const Uint32 *b, size_t count)
 {
     words4 apart = {0};
     uint32_t rest = 0;
@@ -1291,7 +1292,7 @@ void native_task_draw(struct task *task, void (*draw)(struct task *task))
 {
     struct task *outer = sa1_step_task;
 
-    if (recording) {
+    if (recording && !native_records_plain) {
         (void)serial_of(task);
     }
     sa1_step_task = task;
@@ -1310,6 +1311,9 @@ void native_draw_level(int level)
 
 static uint32_t instance(void)
 {
+    if (native_records_plain) {
+        return 0;
+    }
     if (sa1_step_task) {
         return serial_of(sa1_step_task);
     }
@@ -1809,7 +1813,7 @@ void sa1_record_model(const NJS_MODEL *model, uint8_t mode,
      * other draw is its drawer's nth of the model's shape */
     if (part) {
         draw.instance = part->instance;
-    } else {
+    } else if (!native_records_plain) {
         draw.thing = shape_of(model);
         if (!nth_of(draw.instance, draw.thing, &draw.nth)) {
             picture_lost++;
@@ -2111,7 +2115,7 @@ void native_land_loaded(const struct land_table *land, unsigned int name,
     sa_cap_scene_end end = {.scene = name};
     uint32_t number = (uint32_t)land->count;
 
-    if (scene_stays || !recorded()) {
+    if (scene_stays || native_records_plain || !recorded()) {
         return;
     }
     attrs = sa1_attrs_now();

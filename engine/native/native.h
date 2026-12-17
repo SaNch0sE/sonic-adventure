@@ -187,6 +187,11 @@ const char *sa1_statics_find(void);
 /* hand port_chord the first pad's record after each sample a live pad or a
  * script gives */
 void sa1_chord(void *pad);
+/* TRUE leaves out of the records what names a draw across pictures, and the
+ * act's scene, for a reader that shows each picture as it is: a draw's
+ * instance, thing and nth are 0. it is set before the game starts. on a PC,
+ * SA_RECORDS_PLAIN in the environment sets it */
+extern int native_records_plain;
 /* play's place, speed and rand's seed on stream, in a line. SA_TRACE=N in the
  * environment gives one each N vsyncs, as the Vita's run.txt does */
 void sa1_trace(FILE *stream);

@@ -575,6 +575,7 @@ int main(int argc, char **argv)
     if (engine_opens && (later_count || native_play_open)) {
         native_play_open(native_disc, recorded);
     }
+    native_records_plain = getenv("SA_RECORDS_PLAIN") != NULL;
     if (getenv("SA_TRACE")) {
         trace_every = strtoul(getenv("SA_TRACE"), NULL, 0);
     }
