@@ -1160,19 +1160,27 @@ inline float small_exp2(float x)
 }
 
 /* at most as many frames of a voice, up to one that voice_frame must take:
- * where the voice wraps or ends, or its envelope moves. here its level
- * stands, so its gain is one number. its position and its LFO's are counted
+ * where the voice wraps or ends, or its envelope changes phase. with MOVES
+ * its level moves by rate a frame, as voice_frame moves it, and the run
+ * stops short of the frame that reaches limit. else the level stands, so
+ * its gain is one number. its position and its LFO's are counted
  * in integers, and the samples around it are fetched only as they change.
  * what it gives is voice_frame's to within the float's last bits. it returns
  * the frames it gave */
-template <bool LFO, bool FILTER>
-uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most)
+template <bool LFO, bool FILTER, bool MOVES>
+uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most, double rate,
+                          double limit)
 {
     constexpr double ONE = 4294967296.0; /* a sample, or a period */
     const uint32_t over = v.loop_end - 1; /* the first that needs the wrap */
     uint64_t position = static_cast<uint64_t>(v.position * ONE);
     const uint64_t step = static_cast<uint64_t>(v.step * ONE + 0.5);
     const float gain = v.gain * envelope_gain(v.level);
+    double level = v.level;
+    /* the level's gain falls by one factor a frame, as each level is 3/32
+     * dB. the run starts from the table's gain, so it does not stray */
+    float moving = gain;
+    const float factor = MOVES ? static_cast<float>(decibels(-rate * 3.0 / 32.0)) : 1;
     /* a step under LFO, in 2^-28ths: voice_frames keeps it under 16 */
     const float step28 = static_cast<float>(v.step * 268435456.0);
     uint32_t lfo = static_cast<uint32_t>(v.lfo * ONE);
@@ -1190,6 +1198,14 @@ uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most)
 
         if (at >= over) {
             break;
+        }
+        if (MOVES) {
+            double next = level + rate;
+
+            if (rate > 0 ? next >= limit : next <= limit) {
+                break;
+            }
+            level = next;
         }
         if (at != have) {
             int32_t next = sample(v, at + 1);
@@ -1259,9 +1275,15 @@ uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most)
         } else {
             position += step;
         }
-        out[n] = x * gain;
+        if (MOVES) {
+            moving *= factor;
+            out[n] = x * moving;
+        } else {
+            out[n] = x * gain;
+        }
     }
     v.position = static_cast<double>(position) / ONE;
+    v.level = level;
     if (LFO) {
         v.lfo = lfo / ONE;
     }
@@ -1280,24 +1302,54 @@ uint32_t Sound::voice_frames(Voice &v, float *out, uint32_t count)
     while (done < count) {
         int phase =
             v.filter_phase > PHASE_RELEASE ? PHASE_RELEASE : v.filter_phase;
-        bool level_stands = v.phase == PHASE_DECAY2 && v.decay2 == 0 &&
-                            v.level < LEVELS - 1;
         bool filter_stands = !v.filtered ||
                              (phase >= PHASE_DECAY2 &&
                               v.cutoff == v.cutoffs[phase + 1] &&
                               v.filter_at == static_cast<int>(v.cutoff));
-
         bool lfo = v.pitch_depth != 0 || v.level_depth != 0;
+        /* the envelope's move a frame, and the level where its phase ends
+         * or the voice does. a rate past 1024 is a phase of one frame */
+        double rate = 0, limit = 0;
 
-        if (level_stands && filter_stands && v.loop_end != 0 &&
-            !(lfo && v.step >= 8)) {
-            done += v.filtered ? lfo ? voice_run<true, true>(v, out + done,
-                                                             count - done)
-                                     : voice_run<false, true>(v, out + done,
-                                                              count - done)
-                    : lfo ? voice_run<true, false>(v, out + done, count - done)
-                          : voice_run<false, false>(v, out + done,
-                                                    count - done);
+        switch (v.phase) {
+        case PHASE_ATTACK:
+            rate = -v.attack;
+            limit = 0;
+            break;
+        case PHASE_DECAY1:
+            rate = v.decay1;
+            limit = v.decay_level;
+            break;
+        case PHASE_DECAY2:
+            rate = v.decay2;
+            limit = LEVELS - 1;
+            break;
+        default:
+            rate = v.release;
+            limit = LEVELS - 1;
+            break;
+        }
+        bool stands = rate == 0 && v.phase == PHASE_DECAY2;
+        bool moves = rate != 0 && rate < LEVELS;
+
+        if ((stands || moves) && v.level < LEVELS - 1 && filter_stands &&
+            v.loop_end != 0 && !(lfo && v.step >= 8)) {
+            uint32_t ran;
+
+#define SA_RUN(a, b, c) voice_run<a, b, c>(v, out + done, count - done, rate, limit)
+            if (moves) {
+                ran = v.filtered ? lfo ? SA_RUN(true, true, true)
+                                       : SA_RUN(false, true, true)
+                      : lfo      ? SA_RUN(true, false, true)
+                                 : SA_RUN(false, false, true);
+            } else {
+                ran = v.filtered ? lfo ? SA_RUN(true, true, false)
+                                       : SA_RUN(false, true, false)
+                      : lfo      ? SA_RUN(true, false, false)
+                                 : SA_RUN(false, false, false);
+            }
+#undef SA_RUN
+            done += ran;
             if (done == count) {
                 break;
             }
