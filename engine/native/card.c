@@ -453,8 +453,11 @@ static uint32_t game_room(uint8_t *image)
     return count;
 }
 
+static int32_t last_error;
+
 static int32_t done(int32_t drive, int32_t op, int32_t result)
 {
+    last_error = result;
     if (complete) {
         complete(drive, op, result, 0);
     }
@@ -497,6 +500,22 @@ void buSetCompleteCallback(int (*function)(int32_t drive, int32_t op,
 void buSetProgressCallback(void *function)
 {
     (void)function;
+}
+
+/* the result of the last operation done, which the releases after Japan's read
+ * once a save is over */
+int32_t buGetLastError(int32_t drive)
+{
+    return drive == 0 && mounted ? last_error : BUD_ERR_NO_DISK;
+}
+
+/* those releases have a card whose free blocks lie apart put in order for an
+ * executable file, which needs them in one run. the shim moves no blocks, and
+ * says so, and the game then reports the card full */
+int32_t buDefragDisk(int32_t drive, void *work)
+{
+    (void)work;
+    return drive == 0 && mounted ? BUD_ERR_WRITE_ERROR : BUD_ERR_NO_DISK;
 }
 
 int32_t buStat(int32_t drive)

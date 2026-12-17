@@ -5,7 +5,8 @@
 # stub the game runs on is one a row here allows.
 #
 # A row is NAME KIND HOST REASON. HOST is linux or windows, the host whose
-# objects need the name, or * for both. KIND is one of:
+# objects need the name, or * for both, with :japan or :later after it where
+# only Japan's release needs it, or only those after. KIND is one of:
 #   function     a function that reports its first call and answers 0, where the PC needs none of
 #                what the console's does
 #   zeros        64 KB of zeros, where the PC needs no more
@@ -22,6 +23,7 @@
 # name                               kind         host     reason
 # SHC's intrinsic and its runtime's words
 _builtin_set_imask                   function     *        sets the SH-4's interrupt mask. sbInitSystem and sbExitSystem hold interrupts off by it (src/system/sbinit.c). The slice has none to hold off: a vsync's work runs where the game waits for one (engine/native/runner.c)
+_builtin_get_imask                   function     *:later  reads that mask, for the G2 bus's stop in the later releases. A host masks nothing
 _BSG_END                             zeros        *        the word the start code keeps the end of bss in. sbInitSystem takes main memory's view from it, for the megabyte it hands syMallocInit, a stub too (src/system/sbinit.c)
 _ctype                               unsupported  *        SHC's table of character classes, whose source engine/mk/native.mk leaves out of the slice's runtime. Only sscanf's scanner reads it, for the events' path editor (events/shared/sdk/_fmtin.c, events/shared/path_editor.c), and takes no character for a space or a digit
 _errno                               zeros        linux    SHC's error word, which its float math and its scanner set (sdk/runtime/, events/shared/sdk/). The slice compiles no source that defines it, so it lies here
@@ -46,8 +48,8 @@ gdFsEntryErrFuncAll                  function     *        has the disc's file s
 njInitVertexBuffer                   function     *        gives Kamui's lists their vertex buffers. Ninja's own is ninja_init_vertex_buffer here, and the lists reach no hardware (engine/sa1/ninja.c)
 njInitTexture                        function     *        gives Ninja its list of texture memory. Ninja's own is ninja_init_texture here, and the shim keeps each texture's record itself (engine/native/shim.c)
 # The hand-off to Dream Passport, where main leaves the game (src/main.c)
-loader_buffer                        address      *        the loader's first byte, where main reads LOADER.BIN (config/1st_read/imports.txt). The slice links no loader, and the file lands in the domain's RAM where the console reads it
-loader_entry                         function     *        the loader's entry, which main calls once it has read the file. The PC has no Dream Passport to start: the call returns, and main after it
+loader_buffer                        address      *:japan  the loader's first byte, where main reads LOADER.BIN (config/1st_read/imports.txt). The slice links no loader, and the file lands in the domain's RAM where the console reads it
+loader_entry                         function     *:japan  the loader's entry, which main calls once it has read the file. The PC has no Dream Passport to start: the call returns, and main after it
 # The heap, and the words that hold an image's end
 heap_arena                           address      *        the game's heap. marks.py takes its definition out of src/system/task.c, and it lies below MODULE_AREA with twice its room, as a host's tasks and block headers take twice the SH-4's bytes
 advertise_module_end                 address      *        the menus' end, past which card_init places the backup library's work (modules/advertise/card.c). modules/advertise/bounds.src defines it, in the SH-4's assembly
@@ -74,6 +76,14 @@ kmiQueryFinishDMA                    function     *        asks whether a textur
 # What only Ninja's system source needs (sdk/ninja/njSystem.c). The slice compiles the functions that wait on the hardware under ninja_ names, which nothing calls: the adapter's njInitSystem and the runner's njSetVSyncFunction take the game's calls (engine/mk/native.mk, engine/sa1/ninja.c, engine/native/runner.c)
 kmInitDevice                         function     *        opens Kamui's device, for njInitSystem, ninja_init_system here
 kmSetDisplayMode                     function     *        sets the display's mode, for njInitSystem and njChangeSystem, ninja_init_system and ninja_change_system here
+ntUtlSetJumpNumber                   function     *:later  hands it to the browser
+ntUtlGetJumpNumber                   function     *:later  reads the display's mode the browser hands back. 0 is none
+ntLDBrowser                          function     *:later  loads the disc's network browser in the later releases. The slice doesn't link it, and the game starts again
+syG2Write                            function     *:later  writes it
+syG2Read                             function     *:later  reads the sound chip's video cable register, for njSetVideoModeChange. A host has no such cable
+kmfGetInternalSystemMetrics          function     *:later  reads Kamui's counts, for njGetSystemInfo, which nothing in the game calls
+njChangeSystem                       function     *:later  changes the display's mode there. The host's window keeps its own
+njExitPrint                          function     *:later  frees the print's font as the later releases change the display. The shim's text loads none
 kmSetEndOfVertexCallback             function     *        has Kamui call Ninja as a list's vertices end, for the same two
 kmfSetFatalErrorCallback             function     *        has Kamui call Ninja at a fatal error, for the same two
 kmSetSystemConfiguration             function     *        gives Kamui its buffers and texture memory, for njInitVertexBuffer, ninja_init_vertex_buffer here, and for njChangeTextureMemorySize, which nothing of the game's calls
@@ -87,6 +97,8 @@ kmAdjustDisplayCenter                function     *        moves the picture on 
 kmSetUserClipping                    unsupported  *        sets Kamui's user clipping rectangle, for njUserClipping, by which the game clips its inset, the box that draws the stage again from above (src/draw/inset.c). The stub sets none
 _nj_cnk_easy_multilight_buffer_      zeros        *        Ninja's easy chunk lights, 16 Floats that njInitGlobal fills by name. njGlobal.c reserves it in the SH-4's assembly, which no host compiles, so it lies here
 _nj_cnk_easy_multilight_buffer_dst_  zeros        *        the 32 Floats after them on the console, which njInitGlobal fills by this name here. It lies here as they do
+_nj_cnk_simple_multilight_buffer_    zeros        *:later  the same lights for the simple chunk drawers, in the later releases
+_nj_cnk_simple_multilight_buffer_dst_ zeros        *:later  the 32 Floats after those on the console
 # Ninja's view and lights. njGlobal.c reserves each in the SH-4's assembly, which no host compiles, so Ninja's C and the adapter keep and read them here (sdk/ninja/njGlobal.c)
 _nj_view_                            zeros        *        the view Ninja draws by, which the split frame keeps and puts back (src/system/present.c)
 _nj_view_matrix_                     zeros        *        that view's matrix, which Ninja's simple drawer and the adapter read (sdk/ninja/njModelS.c, engine/sa1/records.c)
@@ -118,11 +130,11 @@ fmMngRead                            function     *        asks for a packet of 
 fmMngExecServer                      function     *        runs that read, which the same holds off
 fmMngFinish                          function     *        closes the partition, which the same holds off
 kbCfgIni                             function     *        a call into the boot ROM that readies the console's own record. The mail's and the download's readers call it (src/save/mail.c, src/object/download.c). The record the shim's kbCfgGetId gives is ready from the start (engine/native/shim.c)
-ufInitSystem                         function     *        starts the library that keeps a title's play history in the flash, as the game starts and before each read (src/system/history.c)
-ufAutoSynch                          function     *        has that library write the history by itself
-ufPlayTime                           function     *        counts play in the history
-ufSynch                              function     *        writes the history to the flash
-ufReadAllHead                        unsupported  *        reads the history's head, which the mail carries (src/save/mail.c). The stub fills none of it
+ufInitSystem                         function     *:japan  starts the library that keeps a title's play history in the flash, as the game starts and before each read (src/system/history.c)
+ufAutoSynch                          function     *:japan  has that library write the history by itself
+ufPlayTime                           function     *:japan  counts play in the history
+ufSynch                              function     *:japan  writes the history to the flash
+ufReadAllHead                        unsupported  *:japan  reads the history's head, which the mail carries (src/save/mail.c). The stub fills none of it
 # The debug host's screen capture (src/debug/host.c), which nothing of the game's calls
 njFrameBufferBmp                     function     *        reads the shown frame as a BMP
 kmfSetTimeOutCount                   function     *        sets Kamui's time-out past the capture

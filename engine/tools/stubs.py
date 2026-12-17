@@ -12,7 +12,8 @@ engine/native/stubs.txt allows each such name. A row is
     NAME  KIND  HOST  REASON
 
 HOST is linux or windows, the host whose objects need the name, or * for
-both. REASON says what the name is on the console, what of the game needs
+both. Either takes :japan or :later after it where only Japan's release needs
+the name, or only the releases after it. REASON says what the name is on the console, what of the game needs
 it, and what the game makes of the stub. KIND is what stubs.py writes, and
 whether the PC needs more:
 
@@ -61,6 +62,7 @@ import re
 import subprocess
 import sys
 from collections import namedtuple
+from itertools import product
 from pathlib import Path
 
 from coff import calls
@@ -69,6 +71,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
 from config import Config, imports  # noqa: E402
 from images import FIRST, home, images  # noqa: E402
 from memory import LOADER_H, WORK, contract, macros, physical  # noqa: E402
+from regions import number  # noqa: E402
 from tables import NAME, named  # noqa: E402
 from tables import rows as table_rows  # noqa: E402
 from tool import fail  # noqa: E402
@@ -81,11 +84,17 @@ FUNCTION, ZEROS, ADDRESS, ENGINE, UNSUPPORTED = KINDS = ('function', 'zeros', 'a
 FITS = {FUNCTION: {FUNCTION}, ZEROS: {ZEROS}, ADDRESS: {ADDRESS}, ENGINE: {FUNCTION}, UNSUPPORTED: {FUNCTION, ZEROS}}
 HOSTS = ('linux', 'windows')
 EVERY = '*'
+# the releases a row speaks for, as it names them, by whether they come after
+# Japan's, and whether the build's does
+RELEASES = {'': (False, True), 'japan': (False,), 'later': (True,)}
+LATER = number() > 0
 # a row's kind and host, and its path:line
 Row = namedtuple('Row', 'kind host where')
 # the host's C library, whose definitions the slice links to by name
-LIBC = '/lib/x86_64-linux-gnu/libc.so.6'
-LIBM = '/lib/x86_64-linux-gnu/libm.so.6'
+# Debian's directory for the host's libraries, or the one Fedora and others take
+LIBRARIES = next((at for at in ('/lib/x86_64-linux-gnu', '/lib64') if Path(at, 'libc.so.6').exists()), '/lib64')
+LIBC = f'{LIBRARIES}/libc.so.6'
+LIBM = f'{LIBRARIES}/libm.so.6'
 DATA_BYTES = 0x10000
 HEAP = 'heap_arena'
 # the alignment src/system/task.c gives heap_arena
@@ -108,13 +117,16 @@ def rows(path, host):
         name, kind, given = fields[:3]
         if kind not in KINDS:
             fail(f'{where}: {kind}: not a kind, one of {", ".join(KINDS)}')
+        given, _, release = given.partition(':')
         if given != EVERY and given not in HOSTS:
             fail(f'{where}: {given}: not a host, {EVERY} or one of {", ".join(HOSTS)}')
-        for other in HOSTS if given == EVERY else (given,):
+        if release not in RELEASES:
+            fail(f'{where}: {release}: not a release, japan or later')
+        for other in product(HOSTS if given == EVERY else (given,), RELEASES[release]):
             if (name, other) in seen:
                 fail(f'{where}: {name} has a row already, at {seen[name, other]}')
             seen[name, other] = where
-        if given in (EVERY, host):
+        if given in (EVERY, host) and LATER in RELEASES[release]:
             found[name] = Row(kind, given, where)
     return found
 

@@ -233,6 +233,27 @@ int32_t syCfgSetSoundMode(int32_t mode)
     return 0;
 }
 
+/* the language the console is set to, which the releases after Japan's start
+ * their texts in: SYD_CFG_ENGLISH, or the one SA_LANGUAGE names by
+ * shinobi.h's number, 0 for Japanese to 5 for Italian */
+int32_t syCfgGetLanguage(int32_t *language)
+{
+    const char *named = getenv("SA_LANGUAGE");
+
+    *language = named && named[0] >= '0' && named[0] <= '5' && !named[1]
+                    ? named[0] - '0'
+                    : 1;
+    return 0;
+}
+
+/* the display those releases ask for: SYE_CBL_VGA, a progressive picture at
+ * 60 Hz, as the host's is. so they ask for no 50 or 60 Hz, and take no extra
+ * step for 50 */
+int32_t syCblCheck(void)
+{
+    return 1;
+}
+
 int32_t syCfgGetSoundMode(int32_t *mode)
 {
     *mode = sound_mode;

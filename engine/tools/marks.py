@@ -75,6 +75,10 @@ MARK = '__ptr32 __uptr'
 OVERLAY = re.compile(r'#define\s+\w+\(\w+\)\s+\(\(struct (\w+)\s*\*\)\s*&?\(\w+\)->(?:work|vars|motion|force|extra)\)')
 # a struct a cast lays over a task's records in place
 CAST = re.compile(r'\(\s*struct (\w+)\s*\*\s*\)\s*&?\s*\(?\s*\w+\)?\s*->\s*(?:work|vars|motion|force|extra)\b')
+# a struct a task's extra points at, which a cast of the later releases names
+# as it names one laid over the record: the garden's entry, whose own block of
+# the heap holds it as wide as the host's
+BEHIND = {'alife_entry'}
 # a struct's definition, whose body holds no brace at a line's start: a
 # typedef's ends at one, and its match goes no further
 STRUCT = re.compile(r'(struct (\w+)\s*\{)((?:(?!\n\}).)*?)(\n\};)', re.S)
@@ -121,7 +125,11 @@ SITES = {
     # a hook stands at each task's flags, parent, alloc and destroy, and at
     # each free, which a thread's record hears of too. the heap lies where
     # stubs.py places heap_arena, make dc's address in the domain
+    # the heap's fill starts from a pointer the optimizer can't see through:
+    # it would address the heap by the 32-bit signed displacement that
+    # heap_arena's address, past 2 GB, doesn't fit
     'src/system/task.c': [
+        ('    fill = heap_arena;\n', '    fill = heap_arena;\n    __asm__("" : "+r"(fill));\n'),
         ('Uint8 heap_arena[HEAP_SIZE + sizeof(struct heap_block)]\n    __attribute__((aligned(HEAP_BOUNDARY)));\n',
          ''),
         ('void task_destroy(struct task *task)\n{\n    struct task *next;\n    struct task *prev;\n\n',
@@ -377,7 +385,7 @@ LAYOUTS = {
     'modules/adv02/crowd.c': {'struct walk_path': 8},
     'sdk/include/njtypes.h': {'NJS_OBJECT': 52, 'NJS_MODEL': 40, 'NJS_MESHSET': 24, 'NJS_MOTION': 12, 'NJS_ACTION': 8,
                               'NJS_MDATA1': 8, 'NJS_MDATA2': 16, 'NJS_MDATA3': 24, 'NJS_MDATA4': 32, 'NJS_MKEY_P': 8},
-    'sdk/ninja/njCameraMotion.c': {'struct motion_data5': 40},
+    'sdk/ninja/njCameraMotion.c': {'NJS_MDATA5' if LATER else 'struct motion_data5': 40},
 }
 # a static initializer's address in a 32-bit word, and the mark that stands in
 ADDRESS32 = re.compile(r'\(Sint32\)\s*')
@@ -567,7 +575,7 @@ def tree(dest):
     if lost:
         sys.exit(f'struct {min(lost)}: RECORDS or FILES marks it, and no source of the tree defines it')
     names = nested(RECORDS | FILES | {m[1] for text in sources.values()
-                                      for m in (*OVERLAY.finditer(text), *CAST.finditer(text))}, sources)
+                                      for m in (*OVERLAY.finditer(text), *CAST.finditer(text))}, sources) - BEHIND
     written = 0
     for path, text in sources.items():
         for old, replacement, *count in SITES.get(path.as_posix(), ()):

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import regions
 from support import MAKE, ROOT, cwd
@@ -42,6 +43,25 @@ class Tree(unittest.TestCase):
                                  r'if \(stage_playing\(\)\) \{\n\s*native_land_released\(\);')
                 for name in ('set_volume', 'set_pan', 'set_pitch', 'mute', 'unmute'):
                     self.assertIn(f'int native_real_sound_{name}(', read['src/sound/sound.c'])
+
+
+class Rows(unittest.TestCase):
+    def test_takes_a_row_in_the_releases_it_names(self):
+        sys.path.insert(0, str(ROOT / 'engine/tools'))
+        import stubs
+        text = ('a function * both\nb function *:japan first\nc function linux:later then\n'
+                'b zeros *:later a name may have a row on each side\n')
+        with tempfile.TemporaryDirectory() as at:
+            table = Path(at) / 'stubs.txt'
+            table.write_text(text)
+            for later, names in ((False, {'a': 'function', 'b': 'function'}),
+                                 (True, {'a': 'function', 'b': 'zeros', 'c': 'function'})):
+                with mock.patch.object(stubs, 'LATER', later, create=True):
+                    self.assertEqual({n: r.kind for n, r in stubs.rows(table, 'linux').items()}, names)
+            for bad in ('a function *:europe x\n', 'a function * x\na function *:later y\n'):
+                table.write_text(bad)
+                with self.assertRaises(SystemExit):
+                    stubs.rows(table, 'linux')
 
 
 class Programs(unittest.TestCase):

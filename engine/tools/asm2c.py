@@ -301,6 +301,10 @@ def instruction(unit, program, op, args):
         return ';'
     if op == 'MOV' or op in ('MOV.B', 'MOV.W', 'MOV.L'):
         return move(unit, program, op, args)
+    if op == 'MOVCA.L':
+        # a store that takes its cache line without reading memory. the rest
+        # of the line is undefined until the code writes it
+        return move(unit, program, 'MOV.L', args)
     if op in ('FMOV', 'FMOV.S'):
         return fmove(unit, program, op, args)
     if op in BINARY:

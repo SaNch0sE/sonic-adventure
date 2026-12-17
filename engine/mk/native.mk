@@ -135,7 +135,7 @@ NATIVE_RESOURCE := $(shell $(NATIVE_CC) -print-resource-dir 2>/dev/null)
 NATIVE_CFLAGS := $(NATIVE_ARCH) -std=gnu89 -ffreestanding -nostdinc -isystem $(NATIVE_RESOURCE)/include -DNONMATCHING $(REGION_CPP) \
 	-include engine/native/prelude.h $(NATIVE_OPT) -g -fcommon \
 	-fno-strict-aliasing -fno-delete-null-pointer-checks -fwrapv -ffp-contract=off -fno-builtin -fms-extensions \
-	-Wno-error=return-mismatch -w $(if $(NATIVE_WINDOWS),-D_errno=sa1_errno)
+	-Wno-error=return-mismatch -Wno-error=incompatible-pointer-types -w $(if $(NATIVE_WINDOWS),-D_errno=sa1_errno)
 # The game's C, its data and the SDK's pass through the float pass,
 # which gives each constant and static initializer SHC's value and wraps each
 # product SHC wouldn't fuse, so -ffp-contract=on fuses as R26 and R32 do and FMA
@@ -348,7 +348,7 @@ $(NATIVE)/asm.o: $(NATIVE)/asm.c $(NATIVE_NEEDS) $(NATIVE_HEADERS)
 	$(Q)$(call native_reads,$(NATIVE_HOST_CFLAGS)) && $(NATIVE_CC) $(NATIVE_HOST_CFLAGS) -w -c -o $@ $<
 # Ninja's system source runs but for what waits on the hardware, whose names
 # the shim takes
-$(NATIVE)/obj/sdk/ninja/njSystem.o: private NATIVE_DEFS := -DnjInitSystem=ninja_init_system \
+$(NATIVE)/obj/sdk/ninja/njSystem.o: private NATIVE_DEFS := -Ibuild/gen/sdk -DnjInitSystem=ninja_init_system \
 	-DnjChangeSystem=ninja_change_system -DnjInitVertexBuffer=ninja_init_vertex_buffer \
 	-DnjWaitVSync=ninja_wait_vsync -DnjSetVSyncFunction=ninja_set_vsync_function -DnjExitSystem=ninja_exit_system
 $(NATIVE)/obj/sdk/ninja/njTexture.o: private NATIVE_DEFS := -DnjLoadTexture=ninja_load_texture \
@@ -390,6 +390,12 @@ native_program_obj = $(filter $(addprefix $(NATIVE)/obj/,$(patsubst %.c,%.o,$(fi
 # NATIVE_PROGRAM_OBJ is each program's name, with a colon, then its objects
 NATIVE_PROGRAM_OBJ := $(foreach s,$(NATIVE_PROGRAMS),$s: $(call native_program_obj,$s))
 NATIVE_REST_OBJ := $(filter-out $(NATIVE_PROGRAM_OBJ),$(NATIVE_OBJ))
+# The menus share their dialogs and font with the summary, whose copy they
+# read. The releases after Japan's share them with the boot screens too, so
+# there the menus link a copy of their own, as their image holds one
+ifneq ($(filter alertwnd,$(NATIVE_PROGRAMS)),)
+NATIVE_REST_OBJ += $(filter $(NATIVE_PROGRAM_OBJ),$(call native_program_obj,advertise))
+endif
 NATIVE_LINK_OBJ := $(NATIVE_REST_OBJ) $(NATIVE_PROGRAMS:%=$(NATIVE)/program-%.o) $(NATIVE)/programs.o \
 	$(NATIVE)/disc.o
 # A link names its objects by make's lists, which the tables and the host
