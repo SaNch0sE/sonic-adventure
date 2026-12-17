@@ -1707,7 +1707,8 @@ class Stubs(unittest.TestCase):
             Path(d, 'stubs.txt').write_text(table)
             Path(d, 'a.o').write_bytes(b'MZ' if coff else b'\x7fELF')
             stubs.main(str(Path(d, 'stubs.c')), str(Path(d, 'a.o')), *options)
-            return Path(d, 'stubs.c').read_text().splitlines()[4:], said.getvalue()
+            lines = Path(d, 'stubs.c').read_text().splitlines()
+            return lines[lines.index('#endif') + 2:], said.getvalue()
 
     def test_each_needed_name_takes_what_its_row_gives(self):
         # by the tree's own tables and memory contract
@@ -1715,10 +1716,10 @@ class Stubs(unittest.TestCase):
         self.assertEqual(lines, [
             'char _errno[65536] __attribute__((aligned(64)));',
             'void *advertise_module_end = (void *)0x8c9c5b30ULL;',
-            '__asm__(".globl heap_arena\\n.type heap_arena, @object\\n.size heap_arena, 0x120040\\n'
+            '__asm__(".globl heap_arena\\n.type heap_arena, %object\\n.size heap_arena, 0x120040\\n'
             '.set heap_arena, 0x8c7dffc0");',
             # the loader's buffer lies where the console reads the loader's file, with its whole room
-            '__asm__(".globl loader_buffer\\n.type loader_buffer, @object\\n.size loader_buffer, 0x100000\\n'
+            '__asm__(".globl loader_buffer\\n.type loader_buffer, %object\\n.size loader_buffer, 0x100000\\n'
             '.set loader_buffer, 0x8ce00000");',
             # and its entry, which main calls, is a function all the same
             'long loader_entry(void) { native_stub("loader_entry"); ZERO_FLOAT; return 0; }',
@@ -5287,6 +5288,11 @@ int main(int argc, char **argv)
 }
 """
 
+# the trace native_vsync writes when asked to, which these runs don't
+EXIT_TRACE = """
+static unsigned trace_every;
+static void sa1_trace(FILE *to) { (void)to; }
+"""
 
 class Exit(unittest.TestCase):
     def test_the_games_exit_ends_the_run_inside_its_call_and_closes_play_once(self):
@@ -5304,7 +5310,7 @@ class Exit(unittest.TestCase):
         compiler = os.environ.get('CC') or shutil.which('clang') or 'cc'
         with tempfile.TemporaryDirectory() as built:
             source, tool = Path(built, 'driver.c'), Path(built, 'exit')
-            source.write_text(EXIT_DRIVER + ''.join(body[0] for body in bodies) + EXIT_MAIN)
+            source.write_text(EXIT_DRIVER + EXIT_TRACE + ''.join(body[0] for body in bodies) + EXIT_MAIN)
             subprocess.run([compiler, '-std=gnu17', '-O1', '-w', '-o', tool, source], check=True)
             for words, status, said in (
                     (('0', '0', 'step'), 0, f'leaving\n{left} after 0 vsyncs\n{end}'),
