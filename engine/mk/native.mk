@@ -60,10 +60,10 @@ NATIVE_NEEDS := $(NATIVE_MK) $(NATIVE)/request.txt $(NATIVE_TOOLCHAIN)
 # each event and each character's motions. The movie player and the hand-off
 # to Dream Passport are the shim's. An image's content comes from build/gen/
 # where its data.txt says it has one
-NATIVE_PROGRAMS := $(filter-out 1st_read advertise movie loader,$(patsubst $(CONFIG)/%/splits.txt,%,$(wildcard \
-	$(CONFIG)/*/splits.txt)))
+NATIVE_PROGRAMS := $(filter-out 1st_read advertise movie loader,$(sort $(foreach r,$(CHAIN),$(patsubst config/$r/%/splits.txt,%,$(wildcard \
+	config/$r/*/splits.txt)))))
 NATIVE_IMAGES := 1st_read advertise $(NATIVE_PROGRAMS)
-NATIVE_GEN_C  := $(patsubst $(CONFIG)/%/data.txt,build/gen/%/content.c,$(wildcard $(NATIVE_IMAGES:%=$(CONFIG)/%/data.txt)))
+NATIVE_GEN_C  := $(foreach i,$(NATIVE_IMAGES),$(if $(wildcard $(call image_dir,$i)/data.txt),build/gen/$i/content.c))
 ifneq ($(filter native pc play $(NATIVE)/%,$(MAKECMDGOALS)),)
 $(call check_host,$(NATIVE_CC) readelf $(if $(NATIVE_WINDOWS),,nm))
 endif
@@ -166,7 +166,7 @@ native_r32 = $(filter $(KAMUI_C),$1)
 # a Dreamcast object adds it here for the slice's object of that source, so
 # the pass reads the source as SHC builds it
 NATIVE_DOUBLE_FLOAT := $(shell awk '/SDK \+= .*-double=float/ { for (i = 1; i <= NF; i++) \
-	if (sub(/^build\/dc\//, "", $$i) && sub(/\.o:?$$/, "", $$i)) print $$i }' $(CONFIG)/compilers.mk)
+	if (sub(/^build\/dc\//, "", $$i) && sub(/\.o:?$$/, "", $$i)) print $$i }' $(COMPILERS_MK))
 $(foreach s,$(NATIVE_DOUBLE_FLOAT),$(eval $(NATIVE)/obj/$s.o: private SDK += -double=float))
 native_pass = $(NATIVE_CC) $(call native_pass_flags,$2,$3) $1 -E -MD -MP -MT $@ -MF $(@:.o=.d) \
 	-o $(@:.o=.i) $< && \
@@ -184,7 +184,7 @@ NATIVE_GEN_INC  := sdk/include $(addprefix $(NATIVE_TREE)/,src modules)
 # content in place of their gen/ ranges; and the runner and the SDK's shim
 # under engine/native/
 NATIVE_GAME_C := $(sort $(filter src/%.c modules/%.c events/%.c,$(shell awk '!/^#/ && NF { print $$1 }' \
-	$(NATIVE_IMAGES:%=$(CONFIG)/%/splits.txt))) $(NONMATCHING_C))
+	$(foreach i,$(NATIVE_IMAGES),$(call image_dir,$i)/splits.txt))) $(NONMATCHING_C))
 NATIVE_SHIM_C := $(wildcard engine/native/*.c)
 # The game adapter, which turns the game's draws into the contracts' records.
 # It reads Ninja's state by the game's own headers, as the slice compiles
@@ -260,7 +260,7 @@ $(NATIVE)/obj/sdk/ninja/debug.o: private NATIVE_DEFS := -Ibuild/gen/sdk
 NATIVE_HEADERS := $(NATIVE)/headers.txt
 $(call record,$(NATIVE_HEADERS),$(sort $(filter %.h,$(C_FILES)) $(wildcard $(addsuffix /*.h,engine/native engine/sa1 \
 	$(ENGINE_INCLUDE) engine/numeric))))
-NATIVE_PASSES := $(NATIVE_PRELUDE) $(CONFIG)/compilers.mk $(FLOATS) engine/tools/marks.py engine/tools/refs.py \
+NATIVE_PASSES := $(NATIVE_PRELUDE) $(COMPILERS_MK) $(FLOATS) engine/tools/marks.py engine/tools/refs.py \
 	$(NATIVE_NEEDS) $(NATIVE_HEADERS) $(NATIVE_TREE)/overlaid.txt
 $(NATIVE_GAME_C:%.c=$(NATIVE)/obj/%.o): $(NATIVE)/obj/%.o: $(NATIVE_TREE)/%.c $(NATIVE_PASSES)
 	@$(call status,native,$*.c)
@@ -282,7 +282,7 @@ $(NATIVE)/obj/gen/%.o: build/gen/%.c $(NATIVE_PASSES)
 	$(Q)$(call native_pass,$(addprefix -I,$(NATIVE_GEN_INC)),r32,$(GAME))
 # The runner and the shim are the host's C, against the host's headers
 NATIVE_SYSTEM := $(if $(NATIVE_WINDOWS),--sysroot=$(LLVM_MINGW))
-NATIVE_HOST_CFLAGS := $(NATIVE_ARCH) $(NATIVE_SYSTEM) -std=gnu17 -O1 -g -fms-extensions -fno-strict-aliasing -ffp-contract=off -frounding-math \
+NATIVE_HOST_CFLAGS := $(REGION_CPP) $(NATIVE_ARCH) $(NATIVE_SYSTEM) -std=gnu17 -O1 -g -fms-extensions -fno-strict-aliasing -ffp-contract=off -frounding-math \
 	-DNATIVE_DOMAIN=$(NATIVE_DOMAIN)ULL -Iengine/native -Iengine/sa1 -I$(ENGINE_INCLUDE) $(PLAY_MATH_INCLUDE)
 # Each object's .d file names the headers its compile read, as an object of
 # the game's C does
@@ -386,7 +386,7 @@ endif
 # loads.c gives back as the loader reads the program's file again, by
 # programs.c's table
 native_program_obj = $(filter $(addprefix $(NATIVE)/obj/,$(patsubst %.c,%.o,$(filter-out src/%,$(filter %.c,$(shell \
-	awk '!/^#/ && NF { print $$1 }' $(CONFIG)/$1/splits.txt))))) $(NATIVE)/obj/gen/$1/%,$(NATIVE_OBJ))
+	awk '!/^#/ && NF { print $$1 }' $(call image_dir,$1)/splits.txt))))) $(NATIVE)/obj/gen/$1/%,$(NATIVE_OBJ))
 # NATIVE_PROGRAM_OBJ is each program's name, with a colon, then its objects
 NATIVE_PROGRAM_OBJ := $(foreach s,$(NATIVE_PROGRAMS),$s: $(call native_program_obj,$s))
 NATIVE_REST_OBJ := $(filter-out $(NATIVE_PROGRAM_OBJ),$(NATIVE_OBJ))
@@ -422,7 +422,7 @@ $(NATIVE_PROGRAMS:%=$(NATIVE)/program-%.r): $(NATIVE)/program-%.r: $(NATIVE_OBJ)
 		$(NATIVE_LINKED)
 	@$(call status,link,$@)
 	$(Q)$(NATIVE_PARTIAL) $(call native_anchors,$*) -o $@ $(call native_program_obj,$*)
-$(NATIVE)/programs.c: engine/tools/programs.py config/imports.txt $(CONFIG)/1st_read/imports.txt $(NATIVE_MEMORY) \
+$(NATIVE)/programs.c: engine/tools/programs.py config/imports.txt $(call image_dir,1st_read)/imports.txt $(NATIVE_MEMORY) \
 		$(NATIVE_REST_OBJ) $(NATIVE_PROGRAMS:%=$(NATIVE)/program-%.r) $(NATIVE_LINKED) $(NATIVE_EXPLORED)
 	@$(call status,programs,$@)
 	$(Q)NM=$(NATIVE_NM) $(python_cmd) engine/tools/programs.py $(NATIVE_EXPLORING) $(NATIVE) $(NATIVE_PROGRAMS) -- \
@@ -459,8 +459,8 @@ $(NATIVE)/disc.o: $(NATIVE)/disc.c engine/native/native.h $(NATIVE_NEEDS)
 # and play's link gives the engine's calls. A name with no row fails the
 # build, and so does a row no object needs
 $(NATIVE)/stubs.c: $(NATIVE_LINK_OBJ) engine/tools/stubs.py engine/native/stubs.txt engine/tools/coff.py \
-		$(NATIVE_MEMORY) $(CONFIG)/1st_read/symbols.txt $(CONFIG)/1st_read/imports.txt \
-		$(foreach i,advertise b_robo b_e101_r loader,$(CONFIG)/$i/splits.txt) $(NATIVE_LINKED) $(NATIVE_EXPLORED)
+		$(NATIVE_MEMORY) $(call image_dir,1st_read)/symbols.txt $(call image_dir,1st_read)/imports.txt \
+		$(foreach i,advertise b_robo b_e101_r loader,$(wildcard $(call image_dir,$i)/splits.txt)) $(NATIVE_LINKED) $(NATIVE_EXPLORED)
 	@$(call status,stubs,$@)
 	$(Q)NM=$(NATIVE_NM) $(python_cmd) engine/tools/stubs.py $@ $(NATIVE_LINK_OBJ) --aliases $(NATIVE)/aliases.txt \
 		--base $(NATIVE_DOMAIN) $(if $(NATIVE_WINDOWS),--libraries $(NATIVE_LIBRARIES)) $(NATIVE_EXPLORING)

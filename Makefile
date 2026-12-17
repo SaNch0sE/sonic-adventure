@@ -240,7 +240,7 @@ ENGINE_GOALS := $(filter native play engine-% build/engine/%,$(MAKECMDGOALS))
 # The PC and native engine ports are of Japan's game: their goals stop for
 # another region. Dreamcast GCC builds (DC_GOALS) support Japan, US and Europe
 ENGINE_PORT_GOALS := $(strip $(ENGINE_GOALS) $(filter pc,$(MAKECMDGOALS)))
-ifneq ($(and $(ENGINE_PORT_GOALS),$(filter-out jp,$(REGION))),)
+ifneq ($(and $(ENGINE_PORT_GOALS),$(filter-out jp eu,$(REGION))),)
 $(error make $(firstword $(ENGINE_PORT_GOALS)): the ports build Japan's game, and REGION is $(REGION))
 endif
 # Whole-image relink and shift proofs (and config/jp/kept.txt's fixed-address

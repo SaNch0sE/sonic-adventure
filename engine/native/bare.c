@@ -132,11 +132,20 @@ int native_real_sound_play_around(int, int, int, int, float, float, float,
                                   float, int);
 void native_real_sound_stop(int);
 void native_real_sound_stop_id(int);
-void native_real_sound_set_volume(int, int);
-void native_real_sound_set_pan(int, int);
-void native_real_sound_set_pitch(int, int);
-void native_real_sound_mute(void);
-void native_real_sound_unmute(void);
+/* the releases after Japan's answer from these five whether the driver took
+ * them. the game's C compiles to either kind, so the wrapper's follows it */
+#if REGION > REGION_JAPAN
+#define SOUND_ANSWER int
+#define ANSWER return
+#else
+#define SOUND_ANSWER void
+#define ANSWER
+#endif
+SOUND_ANSWER native_real_sound_set_volume(int, int);
+SOUND_ANSWER native_real_sound_set_pan(int, int);
+SOUND_ANSWER native_real_sound_set_pitch(int, int);
+SOUND_ANSWER native_real_sound_mute(void);
+SOUND_ANSWER native_real_sound_unmute(void);
 
 int loader_read_prs(char *name, void *dest)
 {
@@ -193,27 +202,27 @@ void sound_stop_id(int id)
     native_real_sound_stop_id(id);
 }
 
-void sound_set_volume(int id, int volume)
+SOUND_ANSWER sound_set_volume(int id, int volume)
 {
-    native_real_sound_set_volume(id, volume);
+    ANSWER native_real_sound_set_volume(id, volume);
 }
 
-void sound_set_pan(int id, int pan)
+SOUND_ANSWER sound_set_pan(int id, int pan)
 {
-    native_real_sound_set_pan(id, pan);
+    ANSWER native_real_sound_set_pan(id, pan);
 }
 
-void sound_set_pitch(int id, int pitch)
+SOUND_ANSWER sound_set_pitch(int id, int pitch)
 {
-    native_real_sound_set_pitch(id, pitch);
+    ANSWER native_real_sound_set_pitch(id, pitch);
 }
 
-void sound_mute(void)
+SOUND_ANSWER sound_mute(void)
 {
-    native_real_sound_mute();
+    ANSWER native_real_sound_mute();
 }
 
-void sound_unmute(void)
+SOUND_ANSWER sound_unmute(void)
 {
-    native_real_sound_unmute();
+    ANSWER native_real_sound_unmute();
 }

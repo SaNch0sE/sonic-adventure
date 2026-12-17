@@ -64,7 +64,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
 from images import elsewhere  # noqa: E402
-from regions import run  # noqa: E402
+from regions import number, run  # noqa: E402
 
 ROOTS = 'src', 'modules', 'events'
 # what the game's C reaches by a path from its own directory outside the
@@ -100,10 +100,14 @@ TYPEDEF = re.compile(r'(typedef struct\s*\w*\s*\{)((?:(?!\n\}).)*?)(\n\}\s*(\w+)
 
 # a rewrite is (the text, what stands in its place), and a third field where
 # the text stands another count of times than once
+# whether the build's release comes after Japan's, whose sources hold other
+# lines at some sites. the tables below give those sites by it
+LATER = number() > 0
 SITES = {
     # clang's backend can't select a conditional that mixes the widths
     'src/player/e102_shot.c': [
-        ('shot->player != NULL ? shot->player :', 'shot->player != NULL ? (struct task_work *)shot->player :'),
+        ('shot->player != NULL ? shot->player :', 'shot->player != NULL ? (struct task_work *)shot->player :',
+         2 if LATER else 1),
     ],
     # a repair's INFINITY, which make dc's finds through mathf.h's SH4ZAM
     'src/path/path.c': [('best = INFINITY;', 'best = __builtin_inff();')],
@@ -160,6 +164,9 @@ SITES = {
         ('    sound_end_act();\n    world_load_act(world_stage, world_act);\n}\n',
          '    sound_end_act();\n    world_load_act(world_stage, world_act);\n'
          '    native_land_loaded(world_land, STAGE_ACT(world_stage, world_act), world_land_material);\n}\n'),
+        # the later releases change the act only while a stage plays
+        ('void world_change_act(Sint16 by)\n{\n    if (stage_playing()) {\n',
+         'void world_change_act(Sint16 by)\n{\n    if (stage_playing()) {\n        native_land_released();\n') if LATER else
         ('void world_change_act(Sint16 by)\n{\n    world_release_act(world_stage, world_act);\n',
          'void world_change_act(Sint16 by)\n{\n    native_land_released();\n'
          '    world_release_act(world_stage, world_act);\n'),
@@ -195,7 +202,10 @@ SITES = {
     ],
     'src/stage/stage.c': [
         ('static void stage_start(void)\n{\n', 'static void stage_start(void)\n{\n    native_hook_stage_start();\n'),
-        # the stage's loop steps it at two places
+        # the stage's loop steps it at two places. the later releases' 50 Hz
+        # count of steps follows each
+        ('        stage_run_step();\n        /* a 50 Hz display',
+         '        stage_run_step();\n        native_hook_stage_step();\n        /* a 50 Hz display', 2) if LATER else
         ('        stage_run_step();\n#ifdef NONMATCHING\n        present_step();\n',
          '        stage_run_step();\n        native_hook_stage_step();\n#ifdef NONMATCHING\n        present_step();\n',
          2),
@@ -211,8 +221,9 @@ SITES = {
     'src/sound/sound.c': [(f'{kind} {name}(', f'{kind} native_real_{name}(') for kind, name in (
         ('int', 'sound_play'), ('int', 'sound_play_at'), ('int', 'sound_play_held'), ('int', 'sound_play_for'),
         ('int', 'sound_play_at_for'), ('int', 'sound_play_around'), ('void', 'sound_stop'), ('void', 'sound_stop_id'),
-        ('void', 'sound_set_volume'), ('void', 'sound_set_pan'), ('void', 'sound_set_pitch'), ('void', 'sound_mute'),
-        ('void', 'sound_unmute'))],
+        # these answer whether the driver took them in the later releases
+        *((('int' if LATER else 'void'), name) for name in (
+            'sound_set_volume', 'sound_set_pan', 'sound_set_pitch', 'sound_mute', 'sound_unmute')))],
     # and round each load of a file, and one at each piece of music or voice
     # the game asks for, and at each PVM's load
     'src/sound/stream.c': [
@@ -269,18 +280,24 @@ MARKED_SITES = {
     # at a record's keys
     'sdk/ninja/njCameraMotion.c': [
         ('    void *p[5];\n    Uint32 nb[5];', f'    void *{MARK} p[5];\n    Uint32 nb[5];'),
-        ('    void **keys;\n    void *data;', f'    void *{MARK} *keys;\n    void *data;', 2),
+        # Japan's SDK steps the keys word by word, and the later releases' by
+        # the entry's own struct
+        *(() if LATER else (('    void **keys;\n    void *data;', f'    void *{MARK} *keys;\n    void *data;', 2),)),
     ],
     # a blend's keys, which motion_blend_free and player_anim_free_blend step
     # word by word
     'src/draw/motion.c': [BLEND],
-    'events/shared/motion.c': [BLEND],
+    'events/shared/motion.c': [
+        ('    void **data = (void **)motion->blend->motion->mdata;',
+         f'    void *{MARK} *data = (void *{MARK} *)motion->blend->motion->mdata;') if LATER else BLEND],
     # The slot belongs to the object. Its child and sibling each hold
     # one 32-bit address even when the pointer to the slot is wider.
     'src/player/player.h': [
         ('player_rig_set_link(NJS_OBJECT **slot,', f'player_rig_set_link(NJS_OBJECT *{MARK} *slot,'),
     ],
     'src/player/player.c': [
+        ('    void **keys = (void **)anim->blend->motion->mdata;',
+         f'    void *{MARK} *keys = (void *{MARK} *)anim->blend->motion->mdata;') if LATER else
         ('    void **keys = (void **)motion->mdata;', f'    void *{MARK} *keys = (void *{MARK} *)motion->mdata;'),
     ],
     # a message file's runs of lines, which script.c walks, by its
