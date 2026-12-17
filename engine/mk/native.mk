@@ -103,6 +103,8 @@ endif
 # game's C keeps SHC's rules, as GCC_AS_SHC in config/gcc.mk gives them: no
 # strict aliasing, null tests kept, signed arithmetic that wraps. Common
 # symbols link as SHC's do. The census, not the build, keeps the warnings.
+# The console's RAM holds the strings, and the later releases write the
+# language's letter into a texture's name, so a string can be written.
 # On Windows the game's errno, SHC's word _errno, takes another name, as the
 # UCRT's _errno is a function
 NATIVE_ARCH := $(if $(NATIVE_WINDOWS),--target=x86_64-w64-mingw32)
@@ -135,7 +137,7 @@ NATIVE_RESOURCE := $(shell $(NATIVE_CC) -print-resource-dir 2>/dev/null)
 NATIVE_CFLAGS := $(NATIVE_ARCH) -std=gnu89 -ffreestanding -nostdinc -isystem $(NATIVE_RESOURCE)/include -DNONMATCHING $(REGION_CPP) \
 	-include engine/native/prelude.h $(NATIVE_OPT) -g -fcommon \
 	-fno-strict-aliasing -fno-delete-null-pointer-checks -fwrapv -ffp-contract=off -fno-builtin -fms-extensions \
-	-Wno-error=return-mismatch -Wno-error=incompatible-pointer-types -w $(if $(NATIVE_WINDOWS),-D_errno=sa1_errno)
+	-fwritable-strings -Wno-error=return-mismatch -Wno-error=incompatible-pointer-types -w $(if $(NATIVE_WINDOWS),-D_errno=sa1_errno)
 # The game's C, its data and the SDK's pass through the float pass,
 # which gives each constant and static initializer SHC's value and wraps each
 # product SHC wouldn't fuse, so -ffp-contract=on fuses as R26 and R32 do and FMA
