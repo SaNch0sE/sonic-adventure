@@ -54,6 +54,9 @@ static uint32_t records_refused;
 static FILE *capture;
 static int recording;
 
+/* four words a vector unit takes at once: NEON's on ARM, SSE's on a PC */
+typedef uint32_t words4 __attribute__((vector_size(16)));
+
 /* the bytes that follow an sa_cap_mesh in its record: a model as
  * SA_MESH_NINJA_INLINE lays it out. MESH_SETS is the most meshsets they hold,
  * past the model's 40 bytes at 24 each */
@@ -938,6 +941,26 @@ static void snap_palettes(void)
     }
 }
 
+/* whether count words at a and b differ. they seldom do, so it reads them all
+ * and asks once */
+static int words_differ(const uint32_t *a, const uint32_t *b, size_t count)
+{
+    words4 apart = {0};
+    uint32_t rest = 0;
+
+    for (; count >= 8; count -= 8, a += 8, b += 8) {
+        words4 x[2], y[2];
+
+        memcpy(x, a, sizeof x);
+        memcpy(y, b, sizeof y);
+        apart |= (x[0] ^ y[0]) | (x[1] ^ y[1]);
+    }
+    for (; count > 0; count--) {
+        rest |= *a++ ^ *b++;
+    }
+    return (apart[0] | apart[1] | apart[2] | apart[3] | rest) != 0;
+}
+
 /* the palettes ahead of a palette draw of points points under palette. the
  * draw reads palette, and the offset colors of the palette after it where it
  * is specular. it reads the unlit offsets of its points. the Dreamcast's walk
@@ -954,10 +977,10 @@ static void palettes_drawn(uint32_t palette, int32_t points)
                      : points > SA_CAP_UNLIT_OFFSETS ? SA_CAP_UNLIT_OFFSETS
                                                      : (size_t)points;
 
-    if (memcmp(&palettes_words[from], &sa1_live_colors[from],
-               2 * PALETTE_WORDS * sizeof palettes_words[0]) != 0 ||
-        memcmp(&palettes_words[unlit], &sa1_live_colors[unlit],
-               offsets * sizeof palettes_words[0]) != 0) {
+    if (words_differ(&palettes_words[from], &sa1_live_colors[from],
+                     2 * PALETTE_WORDS) ||
+        words_differ(&palettes_words[unlit], &sa1_live_colors[unlit],
+                     offsets)) {
         snap_palettes();
     }
 }
