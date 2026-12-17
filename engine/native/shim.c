@@ -802,11 +802,14 @@ extern struct summary summary_entries __attribute__((weak));
 #define EVENT_MODULE 0x0cb80000U
 #define EVENT_HEAD_SIZE (2 * sizeof(void *))
 
-/* the four events the disc stores as another's bytes (tools/images.py's
- * EVENT_ALIASES). each runs the program of the event it repeats */
+/* the events the disc stores as another's bytes (tools/images.py's
+ * EVENT_ALIASES). each runs the program of the event it repeats. the
+ * releases after Japan's hold programs of their own for two of its four */
 static const char *const event_aliases[][2] = {
+#if REGION <= REGION_JAPAN
     {"EV0054.PRS", "EV0029.PRS"},
     {"EV0111.PRS", "EV0101.PRS"},
+#endif
     {"EV0177.PRS", "EV0176.PRS"},
     {"EV017B.PRS", "EV017A.PRS"},
 };

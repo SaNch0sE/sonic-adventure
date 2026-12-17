@@ -1997,7 +1997,10 @@ class EventAliases(unittest.TestCase):
     def test_the_shim_runs_each_alias_as_the_disc_build_copies_it(self):
         sys.path.insert(0, str(ROOT / 'tools'))
         import images
-        shim = (ROOT / 'engine/native/shim.c').read_text()
+        import regions
+        path = ROOT / 'engine/native/shim.c'
+        # the lines of the build's release alone
+        shim = regions.view(path.read_text(), path)
         found = dict(re.findall(r'\{"(EV\w{4})\.PRS", "(EV\w{4})\.PRS"\}', shim))
         self.assertEqual(found, images.EVENT_ALIASES)
 
