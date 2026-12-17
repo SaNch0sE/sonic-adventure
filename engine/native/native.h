@@ -171,6 +171,18 @@ void native_lists_over(void);
  * record at texaddr. it returns 0 for a texture made in memory, and where
  * texaddr addresses no record */
 uint32_t native_texture_file(uint32_t texaddr);
+/* a renderer that takes the texels as the game loads them, and names them in
+ * the records itself. slot is a record of texture memory, from 1. loaded
+ * gives its PVRT chunk, with length bytes from there. named gives the word
+ * its sa_cap_texture's file then holds. released comes after the records'
+ * SA_CAP_FREE. where native_texels is null, as on a PC, nothing is called */
+struct native_texels {
+    void (*loaded)(uint32_t slot, const uint8_t *chunk, uint32_t length);
+    uint32_t (*named)(uint32_t slot);
+    void (*released)(uint32_t slot);
+};
+extern const struct native_texels *native_texels;
+uint32_t native_texture_slot(uint32_t texaddr);
 /* the game loaded the first count textures of texlist, an NJS_TEXLIST.
  * names gives their names, or is null for the list's own. each texture of a
  * list given to sa1_textures_released has a record that ended */

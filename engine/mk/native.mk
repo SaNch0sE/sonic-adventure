@@ -519,7 +519,8 @@ NATIVE_LIBRARIES = $(addprefix $(LLVM_MINGW)/x86_64-w64-mingw32/lib/,libucrt.a l
 ifneq ($(NATIVE_VITA),)
 NATIVE_LIBRARIES = $(addprefix $(VITASDK)/arm-vita-eabi/lib/,libc.a libm.a libkubridge_stub.a libSceLibKernel_stub.a \
 	libSceKernelModulemgr_stub.a libSceProcessmgr_stub.a libSceSysmem_stub.a libSceKernelThreadMgr_stub.a \
-	libScePower_stub.a libSceIofilemgr_stub.a) $(shell arm-vita-eabi-gcc -print-libgcc-file-name)
+	libScePower_stub.a libSceIofilemgr_stub.a libSceGxm_stub.a libSceDisplay_stub.a libSceCommonDialog_stub.a \
+	libSceSysmodule_stub.a libSceShaccCg_stub.a libSceShaccCgExt.a libtaihen_stub.a libvita2d.a libvitashark.a) $(shell arm-vita-eabi-gcc -print-libgcc-file-name)
 endif
 # The calls the pads and the adapter hang on
 NATIVE_WRAPS := pad_scan frame_wait njDrawTriangle3D njDrawPolygon2D njDrawLine3D njDrawTexture njDrawPolygon kmRender
@@ -759,7 +760,8 @@ $(NATIVE)/sa1.elf: $(NATIVE_LINK_OBJ) $(NATIVE)/stubs.o $(NATIVE_LINKED)
 	$(Q)arm-vita-eabi-gcc -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb -Wl,-q -Wl,--no-warn-mismatch \
 		-Wl,--no-enum-size-warning -Wl,-Map=$(NATIVE)/sa1.map -Wl,--wrap=_init_vita_heap $(NATIVE_WRAPS:%=-Wl$(comma)--wrap=%) \
 		$$(awk '{ printf " -Wl,--defsym,%s=%s", $$1, $$2 }' $(NATIVE)/aliases.txt) -o $@ $(filter %.o,$^) \
-		-lkubridge_stub -lScePower_stub -lm
+		-Wl,--defsym=__sce_headroom=0x1000 -lvita2d -lvitashark -lSceShaccCgExt -ltaihen_stub -lSceShaccCg_stub -lSceGxm_stub \
+		-lSceDisplay_stub -lSceCommonDialog_stub -lSceSysmodule_stub -lSceAppMgr_stub -lkubridge_stub -lScePower_stub -lm
 $(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py
 	@$(call status,pack,$@)
 	$(Q)$(python_cmd) engine/tools/vita.py names $< > $(NATIVE)/names.txt

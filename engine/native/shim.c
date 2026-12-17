@@ -497,6 +497,9 @@ static void texture_release(uint32_t slot, int all)
         return;
     }
     sa1_textures_released(&ended);
+    if (native_texels) {
+        native_texels->released(slot);
+    }
     while (*link != slot) {
         link = &texmem_owners[*link].next;
     }
@@ -512,6 +515,13 @@ static void texture_release(uint32_t slot, int all)
     }
     texmem_freed_last = (uint16_t)slot;
     texmem_held--;
+}
+
+const struct native_texels *native_texels;
+
+uint32_t native_texture_slot(uint32_t texaddr)
+{
+    return texture_slot(texaddr);
 }
 
 uint32_t native_texture_file(uint32_t texaddr)
@@ -541,6 +551,22 @@ static const uint8_t *chunk_end(const uint8_t *chunk)
     return chunk + CHUNK_BODY + read32(chunk + CHUNK_SIZE);
 }
 
+/* the bytes of in from its start, which the caller frees, or null */
+static uint8_t *file_whole(FILE *in, uint32_t *size)
+{
+    uint8_t *bytes = NULL;
+    long end;
+
+    if (fseek(in, 0, SEEK_END) == 0 && (end = ftell(in)) > 0 &&
+        fseek(in, 0, SEEK_SET) == 0 && (bytes = malloc((size_t)end)) &&
+        fread(bytes, 1, (size_t)end, in) != (size_t)end) {
+        free(bytes);
+        bytes = NULL;
+    }
+    *size = bytes ? (uint32_t)end : 0;
+    return bytes;
+}
+
 /* load the texture file name, with .PVR added where name lacks it, as
  * njCheckFileName does. the record holds index, or where index is 0 the
  * file's GBIX index, if any. a file the disc lacks still takes index's
@@ -552,6 +578,8 @@ static uint32_t file_record(const char *name, uint32_t index)
     const uint8_t *pvrt = NULL;
     size_t length = strlen(name);
     FILE *in;
+    uint8_t *whole = NULL;
+    uint32_t size = 0, texaddr;
 
     snprintf(file, sizeof file,
              length >= 4 && !strcasecmp(name + length - 4, ".PVR") ? "%s"
@@ -563,6 +591,9 @@ static uint32_t file_record(const char *name, uint32_t index)
     if (fread(head, 1, sizeof head, in) != sizeof head) {
         head[0] = 0;
     }
+    if (native_texels) {
+        whole = file_whole(in, &size);
+    }
     fclose(in);
     /* a GBIX chunk, or none, comes first */
     if (!memcmp(head, "PVRT", 4)) {
@@ -570,8 +601,14 @@ static uint32_t file_record(const char *name, uint32_t index)
     } else if (!memcmp(head + GBIX_BYTES, "PVRT", 4)) {
         pvrt = head + GBIX_BYTES;
     }
-    return texture_record(index ? index : chunk_index(head), pvrt,
-                          native_disc_file_id(file));
+    texaddr = texture_record(index ? index : chunk_index(head), pvrt,
+                             native_disc_file_id(file));
+    if (whole && pvrt && size > (uint32_t)(pvrt - head)) {
+        native_texels->loaded(texture_slot(texaddr), whole + (pvrt - head),
+                              size - (uint32_t)(pvrt - head));
+    }
+    free(whole);
+    return texaddr;
 }
 
 /* the hook hears of the release first, while each record holds its index.
@@ -700,6 +737,10 @@ int32_t njLoadTexturePvmMemory(uint8_t *addr, struct texlist *texlist)
             chunk = chunk_end(chunk);
         }
         texlist->textures[i].texaddr = texture_record(index, chunk, file);
+        if (native_texels) {
+            native_texels->loaded(texture_slot(texlist->textures[i].texaddr),
+                                  chunk, CHUNK_BODY + read32(chunk + CHUNK_SIZE));
+        }
         if (texture_slot(texlist->textures[i].texaddr) == 0) {
             result = -1;
         }

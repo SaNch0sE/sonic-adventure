@@ -9,6 +9,7 @@
  *   card=FILE      the memory card's image, made where none lies
  *   trace=N        play's place and seed each N vsyncs
  *   draw=1         make each picture's records, which a renderer would take, and drop them
+ *   draw=2         draw them
  *   math=1         first count the results that differ from play math's library
  *
  * nothing waits for a vsync and nothing is drawn, so the time between two frames' ends is the game's own work on its
@@ -25,6 +26,7 @@
 #include <stdarg.h>
 #include <string.h>
 
+#include "gxm.h"
 #include "image.h"
 #include "native.h"
 #include "play_math.h"
@@ -35,7 +37,7 @@
 #define RAM_SIZE 0x01000000U
 #define WINDOW_SIZE 0x00420000U
 
-unsigned int _newlib_heap_size_user = 128 * 1024 * 1024;
+unsigned int _newlib_heap_size_user = 104 * 1024 * 1024;
 /* the game runs on one thread of the Vita's, whose stack holds the stacks of the game's own threads (threads.c), then
  * its main's, then the runner's */
 #define THREADS_STACKS 0x861000U
@@ -152,6 +154,9 @@ void native_report(const char *why)
 {
     fprintf(stderr, "sa1: %s after %lu vsyncs: ", why, native_vsyncs);
     native_report_state(stderr);
+    if (draw > 1) {
+        gxm_report();
+    }
     fflush(stderr);
 }
 
@@ -159,6 +164,9 @@ static void end_run(const char *why, int status) __attribute__((noreturn));
 static void end_run(const char *why, int status)
 {
     native_fpu_host();
+    if (status == 0 && draw > 1) {
+        gxm_wait();
+    }
     native_report(why);
     tell_times();
     fprintf(stderr, "end: %d\n", status);
@@ -411,8 +419,9 @@ static int run(SceSize size, void *unused)
         native_card_open(card);
     }
     if (draw) {
-        native_picture_sink = drop_picture;
         native_records_plain = 1;
+        native_picture_sink = draw > 1 && gxm_open() ? gxm_picture : drop_picture;
+        told_memory("with the picture");
     }
     native_threads_reserve();
     if ((lacking = sa1_statics_find())) {

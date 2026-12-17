@@ -1,0 +1,29 @@
+/* the picture on the Vita's GPU. the game's thread hands over each picture's records and goes on; a thread on core 1 reads
+ * them (scene.c) and draws */
+#ifndef VITA_GXM_H
+#define VITA_GXM_H
+#include <stddef.h>
+#include <stdint.h>
+
+/* 1, or 0 where there is no picture, which the log explains */
+int gxm_open(void);
+/* native_picture_sink's: it waits while two pictures are in hand */
+void gxm_picture(const uint8_t *records, size_t bytes);
+/* wait until the last picture is drawn, a second at most */
+void gxm_wait(void);
+/* a line for the log: pictures, draws, what was left out, times, memory */
+void gxm_report(void);
+extern unsigned long long gxm_waited; /* microseconds the game's thread waited for the drawing */
+
+/* textures (textures.c). the game's thread makes them as the game loads them, and each lives until the game lets it go and
+ * the last picture that shows it is drawn */
+struct gxm_texture;
+int textures_open(void);
+/* the texture of a record's file word, which textures.c put there, or one made from the texels that follow its record */
+struct gxm_texture *textures_from_record(uint32_t word);
+struct gxm_texture *textures_make(const uint8_t *chunk, uint32_t length);
+void textures_drop(struct gxm_texture *texture); /* at once */
+const void *textures_texels(const struct gxm_texture *texture, uint32_t *width, uint32_t *height, uint32_t *format,
+                            uint32_t *levels, uint32_t *linear);
+void textures_report(uint32_t *count, uint32_t *kilobytes, uint32_t *refused);
+#endif

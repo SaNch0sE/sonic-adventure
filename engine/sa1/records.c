@@ -703,6 +703,11 @@ static uint32_t texture_named(const NJS_TEXLIST *list, uint32_t index,
             .global_index = memory->globalIndex,
             .file = native_texture_file(list->textures[index].texaddr)};
 
+        if (native_texels) {
+            texture.file = native_texels->named(
+                native_texture_slot(list->textures[index].texaddr));
+        }
+
         if (name) {
             strncpy(texture.name, name, sizeof texture.name - 1);
         }
