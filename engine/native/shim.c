@@ -794,6 +794,9 @@ struct summary {
     void *entries[9];
 };
 extern struct summary summary_entries __attribute__((weak));
+/* ALERTWND.PRS, the boot screens of the releases after Japan's, begins so
+ * too, with two screens' entries: alertwnd_entries, its program's own name */
+#define ALERTWND_HEAD_SIZE (2 * sizeof(struct advertise))
 
 /* an event's file begins with its entry and its texture list, which
  * src/event/play.c reads at EVENT_MODULE. once an event decodes there, the
@@ -876,6 +879,16 @@ int32_t prs_decompress(void *source, void *dest)
     if (((uintptr_t)dest & MIRROR_MASK) == MODULE_AREA &&
         !strcasecmp(native_last_opened, "SUMMARY.PRS") && &summary_entries) {
         memcpy(dest, &summary_entries, sizeof summary_entries);
+    }
+    if (((uintptr_t)dest & MIRROR_MASK) == MODULE_AREA &&
+        !strcasecmp(native_last_opened, "ALERTWND.PRS")) {
+        const char *head = native_symbol("alertwnd_entries");
+
+        if (head) {
+            memcpy(dest, head, ALERTWND_HEAD_SIZE);
+        } else {
+            fprintf(stderr, "sa1: no program for ALERTWND.PRS\n");
+        }
     }
     if (((uintptr_t)dest & MIRROR_MASK) == EVENT_MODULE &&
         !strncasecmp(file, "EV", 2)) {

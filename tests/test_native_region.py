@@ -45,6 +45,17 @@ class Tree(unittest.TestCase):
                     self.assertIn(f'int native_real_sound_{name}(', read['src/sound/sound.c'])
 
 
+PLAY = ROOT / 'build/engine/native/play'
+
+
+@unittest.skipUnless(PLAY.exists() and (ROOT / 'orig/SONICAD').is_dir(), "needs make pc's play for eu, and its disc")
+class Boot(unittest.TestCase):
+    def test_shows_the_notice_without_a_card(self):
+        done = subprocess.run([str(PLAY), 'orig', '900'], cwd=ROOT, text=True, capture_output=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr[-400:])
+        self.assertNotIn('signal', done.stderr)
+
+
 class Rows(unittest.TestCase):
     def test_takes_a_row_in_the_releases_it_names(self):
         sys.path.insert(0, str(ROOT / 'engine/tools'))
