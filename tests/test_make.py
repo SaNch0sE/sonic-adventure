@@ -1711,15 +1711,15 @@ class Region(unittest.TestCase):
                                              r'Stop\.\n\Z')
             self.assertEqual(written(root), set())
 
-    def test_builds_the_ports_for_japan_alone(self):
-        # the PC and native engine ports read Japan's disc and addresses
+    def test_builds_the_ports_for_japan_and_europe_alone(self):
+        # the PC and native engine ports read Japan's or Europe's disc and addresses
         with checkout({**PINNED, **SEARCHED, **LATER_REGION}) as root:
             for goal in ('pc', 'native'):
                 with self.subTest(goal):
                     status, output = make(root, '-n', goal, 'REGION=xx')
                     self.assertNotEqual(status, 0, output)
-                    self.assertRegex(output, rf"\AMakefile:\d+: \*\*\* make {goal}: the ports build Japan's game, and "
-                                             r'REGION is xx\.  Stop\.\n\Z')
+                    self.assertRegex(output, rf"\AMakefile:\d+: \*\*\* make {goal}: the ports build Japan's and Europe's games, "
+                                             r'and REGION is xx\.  Stop\.\n\Z')
             self.assertEqual(written(root), set())
 
     def test_keeps_build_to_one_region_s_files(self):

@@ -5477,11 +5477,11 @@ class Statics(unittest.TestCase):
 
     def test_a_static_is_found_by_name_as_a_run_starts_or_where_the_shim_checks_what_it_found(self):
         # symbols.c defines the lookup. the adapter's one use is sa1_statics_find, which finds its statics all at
-        # once, and the shim tests the event head it asks for, so no other read meets a name the program lacks
+        # once, and the shim tests the event head and the boot screens' head it asks for, so no other read meets a name the program lacks
         reads = {path.name: len(re.findall(r'\bnative_symbol\(', path.read_text()))
                  for directory in ('engine/native', 'engine/sa1') for path in sorted((ROOT / directory).glob('*.c'))}
         self.assertEqual({name: count for name, count in reads.items() if count},
-                         {'records.c': 1, 'shim.c': 1, 'symbols.c': 1})
+                         {'records.c': 1, 'shim.c': 2, 'symbols.c': 1})
         records = (ROOT / 'engine/sa1/records.c').read_text()
         find = records[records.index('const char *sa1_statics_find(void)'):]
         self.assertIn('native_symbol(', find[:find.index('\n}\n')])
