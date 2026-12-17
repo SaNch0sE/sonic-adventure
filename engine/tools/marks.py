@@ -58,6 +58,7 @@ a constructor puts the address in over as the program starts.
 
 A constant the float pass leaves unsuffixed is a double, which -double=float
 makes a float, so the pass names it one"""
+import os
 import re
 import sys
 from pathlib import Path
@@ -72,7 +73,9 @@ ROOTS = 'src', 'modules', 'events'
 # roots: port.h's include of the Dreamcast engine's declarations, which the
 # PC gives too
 REACHED = 'engine/dc/dreamcast.h',
-MARK = '__ptr32 __uptr'
+# a Vita's pointers are 32 bits as they stand
+VITA = os.environ.get('NATIVE_HOST') == 'vita'
+MARK = '' if VITA else '__ptr32 __uptr'
 OVERLAY = re.compile(r'#define\s+\w+\(\w+\)\s+\(\(struct (\w+)\s*\*\)\s*&?\(\w+\)->(?:work|vars|motion|force|extra)\)')
 # a struct a cast lays over a task's records in place
 CAST = re.compile(r'\(\s*struct (\w+)\s*\*\s*\)\s*&?\s*\(?\s*\w+\)?\s*->\s*(?:work|vars|motion|force|extra)\b')
@@ -198,16 +201,16 @@ SITES = {
     # an object no common symbol. COFF types and sizes no symbol
     'src/save/card.c': [
         ('    char dat_8c6b9168[4096];\n} sources_file;', '    char dat_8c6b9168[4096];\n} sources_file __attribute__((nocommon));'),
-        ('__asm__("\\t.global\\t_light_ry\\n"\n        "\\t.type\\t_light_ry, @object\\n"\n'
+        ('__asm__("\\t.global\\t_light_ry\\n"\n        "\\t.type\\t_light_ry, %object\\n"\n'
          '        "\\t.size\\t_light_ry, 4\\n"\n        "\\t.set\\t_light_ry, %a0\\n"\n'
-         '        "\\t.global\\t_light_rz\\n"\n        "\\t.type\\t_light_rz, @object\\n"\n'
+         '        "\\t.global\\t_light_rz\\n"\n        "\\t.type\\t_light_rz, %object\\n"\n'
          '        "\\t.size\\t_light_rz, 4\\n"\n        "\\t.set\\t_light_rz, %a1\\n"\n'
          '        :\n        : "i"(&light_ry), "i"(&light_rz));\n',
          '__asm__("\\t.global\\tlight_ry\\n\\t.set\\tlight_ry, sources_file + 0x5a0\\n"\n'
          '        "\\t.global\\tlight_rz\\n\\t.set\\tlight_rz, sources_file + 0x5a4\\n");\n'
          '#ifdef __ELF__\n'
-         '__asm__("\\t.type\\tlight_ry, @object\\n\\t.size\\tlight_ry, 4\\n"\n'
-         '        "\\t.type\\tlight_rz, @object\\n\\t.size\\tlight_rz, 4\\n");\n'
+         '__asm__("\\t.type\\tlight_ry, %object\\n\\t.size\\tlight_ry, 4\\n"\n'
+         '        "\\t.type\\tlight_rz, %object\\n\\t.size\\tlight_rz, 4\\n");\n'
          '#endif\n'),
     ],
     # a hook stands at the main loop's frame's end and after its wait, at a
@@ -504,7 +507,7 @@ def addresses(text):
     """text with each static initializer's address in a 32-bit word marked,
     and a constructor that writes the addresses over the marks. an address
     that is part of a longer expression stays, which the compiler refuses"""
-    if not ADDRESS32.search(text):
+    if VITA or not ADDRESS32.search(text):
         return text
     code = blank(text)
     # the same with each line of the preprocessor's own as spaces, for where

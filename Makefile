@@ -236,7 +236,7 @@ DC_MK_GOALS := $(strip $(DC_GOALS) $(filter tools/sh-elf/% tools/sh4zam/%,$(MAKE
 # file under build/engine/, none of which writes build/gen/. No other goal
 # reads a make file under engine/, but pc, which writes build/gen/ first, as
 # DC_GOALS do
-ENGINE_GOALS := $(filter native play engine-% build/engine/%,$(MAKECMDGOALS))
+ENGINE_GOALS := $(filter native play vita-% engine-% build/engine/%,$(MAKECMDGOALS))
 # The PC and native engine ports are of Japan's and Europe's games: their
 # goals stop for another region. Dreamcast GCC builds (DC_GOALS) support Japan, US and Europe
 ENGINE_PORT_GOALS := $(strip $(ENGINE_GOALS) $(filter pc,$(MAKECMDGOALS)))

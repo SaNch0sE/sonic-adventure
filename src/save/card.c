@@ -229,11 +229,11 @@ _Static_assert(__builtin_offsetof(struct sources_file, dat_8c6b9168) == 0x650,
  * GCC expects code outside card.c to read and write it, as the modules do
  * through those names */
 __asm__("\t.global\t_light_ry\n"
-        "\t.type\t_light_ry, @object\n"
+        "\t.type\t_light_ry, %object\n"
         "\t.size\t_light_ry, 4\n"
         "\t.set\t_light_ry, %a0\n"
         "\t.global\t_light_rz\n"
-        "\t.type\t_light_rz, @object\n"
+        "\t.type\t_light_rz, %object\n"
         "\t.size\t_light_rz, 4\n"
         "\t.set\t_light_rz, %a1\n"
         :

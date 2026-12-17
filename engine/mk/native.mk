@@ -18,9 +18,15 @@
 # absolute address in 32 bits, and Windows' code reaches a name by a 32-bit
 # displacement. lld links no partial object, so a program's partial link and
 # its copy are coff.py's
+#
+# NATIVE_HOST=vita builds the slice's objects for the PlayStation Vita, whose
+# pointers are the SH-4's 32 bits: marks.py marks no pointer and refs.py has
+# nothing to lower. clang compiles, against its own headers alone
 NATIVE_HOST ?= linux
+NATIVE_VITA := $(filter vita,$(NATIVE_HOST))
+export NATIVE_HOST
 NATIVE_WINDOWS := $(filter windows,$(NATIVE_HOST))
-NATIVE    ?= build/engine/native$(if $(NATIVE_WINDOWS),-windows)
+NATIVE    ?= build/engine/native$(if $(NATIVE_WINDOWS),-windows)$(if $(NATIVE_VITA),-vita)
 NATIVE_EXE := $(if $(NATIVE_WINDOWS),.exe)
 LLVM_MINGW_RELEASE := 20261020
 LLVM_MINGW_AT := https://github.com/mstorsjo/llvm-mingw/releases/download/$(LLVM_MINGW_RELEASE)
@@ -39,7 +45,7 @@ $(LLVM_MINGW)/bin/ld.lld: $(LLVM_MINGW).tar.xz
 $(LLVM_MINGW_FETCHED): $(LLVM_MINGW)/bin/ld.lld
 	$(Q)$(call receipt,tools/llvm-mingw,$(LLVM_MINGW_PIN))
 NATIVE_TOOLCHAIN := $(if $(NATIVE_WINDOWS),$(LLVM_MINGW_FETCHED))
-NATIVE_NM := $(if $(NATIVE_WINDOWS),$(LLVM_MINGW)/bin/llvm-nm,nm)
+NATIVE_NM := $(if $(NATIVE_WINDOWS),$(LLVM_MINGW)/bin/llvm-nm,$(if $(NATIVE_VITA),arm-vita-eabi-)nm)
 NATIVE_COFF := $(if $(NATIVE_WINDOWS),engine/tools/coff.py)
 ifneq ($(NATIVE_WINDOWS),)
 ifneq ($(filter-out 0,$(NATIVE_DOMAIN)),)
@@ -64,7 +70,7 @@ NATIVE_PROGRAMS := $(filter-out 1st_read advertise movie loader,$(sort $(foreach
 	config/$r/*/splits.txt)))))
 NATIVE_IMAGES := 1st_read advertise $(NATIVE_PROGRAMS)
 NATIVE_GEN_C  := $(foreach i,$(NATIVE_IMAGES),$(if $(wildcard $(call image_dir,$i)/data.txt),build/gen/$i/content.c))
-ifneq ($(filter native pc play $(NATIVE)/%,$(MAKECMDGOALS)),)
+ifneq ($(filter native pc play vita-% $(NATIVE)/%,$(MAKECMDGOALS)),)
 $(call check_host,$(NATIVE_CC) readelf $(if $(NATIVE_WINDOWS),,nm))
 endif
 ifneq ($(filter native play $(NATIVE)/%,$(MAKECMDGOALS)),)
@@ -88,7 +94,7 @@ endif
 # and build an older copy
 NATIVE_TREE := $(NATIVE)/src
 NATIVE_SOURCES := $(call here,$(filter src/% modules/% events/%,$(C_FILES)))
-ifneq ($(filter native pc play $(NATIVE)/%,$(MAKECMDGOALS)),)
+ifneq ($(filter native pc play vita-% $(NATIVE)/%,$(MAKECMDGOALS)),)
 $(call record,$(NATIVE)/sources.txt,$(sort $(NATIVE_SOURCES)))
 $(NATIVE)/marked.mk: engine/tools/marks.py engine/dc/dreamcast.h $(NATIVE_SOURCES) $(NATIVE)/sources.txt \
 		$(NATIVE_MK) $(NATIVE)/request.txt $(C_TOOLS) $(IMAGE_TOOLS)
@@ -107,7 +113,8 @@ endif
 # language's letter into a texture's name, so a string can be written.
 # On Windows the game's errno, SHC's word _errno, takes another name, as the
 # UCRT's _errno is a function
-NATIVE_ARCH := $(if $(NATIVE_WINDOWS),--target=x86_64-w64-mingw32)
+NATIVE_ARCH := $(if $(NATIVE_WINDOWS),--target=x86_64-w64-mingw32)$(if $(NATIVE_VITA),--target=armv7a-none-eabihf \
+	-mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb -fno-short-enums)
 # NATIVE_OPT, NATIVE, NATIVE_DOMAIN, NATIVE_HOST and
 # NATIVE_EXPLORE come from the environment, as make refuses a setting it
 # doesn't list, and a record holds each: the request, or NATIVE_EXPLORE's own.
@@ -128,7 +135,7 @@ NATIVE_REFS := --base $(NATIVE_DOMAIN) $(NATIVE_CHECK)
 NATIVE_EXPLORE ?=
 NATIVE_EXPLORING := $(if $(filter 1,$(NATIVE_EXPLORE)),--explore)
 NATIVE_EXPLORED := $(NATIVE)/explore.id
-ifneq ($(filter native pc play $(NATIVE)/%,$(MAKECMDGOALS)),)
+ifneq ($(filter native pc play vita-% $(NATIVE)/%,$(MAKECMDGOALS)),)
 $(call record,$(NATIVE_EXPLORED),$(if $(NATIVE_EXPLORING),explore,fail))
 endif
 # The non-matching code takes the compiler's own stddef.h and stdint.h, as
@@ -145,7 +152,7 @@ NATIVE_CFLAGS := $(NATIVE_ARCH) -std=gnu89 -ffreestanding -nostdinc -isystem $(N
 # a float, and so does R10's -double=float. marks.py then marks what the pass
 # has read, and refs.py lowers what the front end made of the marks, so the
 # optimizer runs on its IR
-NATIVE_PASS_CFLAGS := $(filter-out -ffp-contract=off,$(NATIVE_CFLAGS)) -mfma -frounding-math
+NATIVE_PASS_CFLAGS := $(filter-out -ffp-contract=off,$(NATIVE_CFLAGS)) $(if $(NATIVE_VITA),,-mfma) -frounding-math
 # $(call native_pass,INCLUDES,RELEASE,SHC'S FLAGS) compiles $< to $@ through
 # both passes, under $(call native_pass_flags,RELEASE,SHC'S FLAGS). A source
 # whose double is a float calls the runtime's frexp, which takes a float, as
@@ -180,7 +187,7 @@ native_pass = $(NATIVE_CC) $(call native_pass_flags,$2,$3) $1 -E -MD -MP -MT $@ 
 	$(python_cmd) tools/floats.py --shc $2 $(filter -fpu=single -double=float -aggressive=2,$3) $(@:.o=.i) && \
 	$(python_cmd) engine/tools/marks.py mark $(NATIVE_TREE) $(@:.o=.i) && \
 	$(NATIVE_CC) $(call native_pass_flags,$2,$3) -S -emit-llvm -Xclang -disable-llvm-passes -o $(@:.o=.ll) $(@:.o=.i) && \
-	$(python_cmd) engine/tools/refs.py $(@:.o=.ll) $(NATIVE_REFS) && \
+	$(if $(NATIVE_VITA),,$(python_cmd) engine/tools/refs.py $(@:.o=.ll) $(NATIVE_REFS) &&) \
 	$(NATIVE_CC) $(call native_pass_flags,$2,$3) -c -o $@ $(@:.o=.ll)
 NATIVE_GAME_INC := sdk/include $(addprefix $(NATIVE_TREE)/,src modules events) build/gen/src build/gen/modules \
 	build/gen/events build/gen/sdk
@@ -415,7 +422,7 @@ NATIVE_LINKED := $(NATIVE)/objects.txt $(NATIVE_NEEDS)
 # MEMORY_TOOLS lists them, and the sources it reads, as its SOURCES lists
 # them, which the anchors and the stubs read beside the tables
 NATIVE_MEMORY := $(MEMORY_TOOLS) \
-	$(if $(filter native pc play $(NATIVE)/%,$(MAKECMDGOALS)),$(call from_tools,__import__("memory").SOURCES))
+	$(if $(filter native pc play vita-% $(NATIVE)/%,$(MAKECMDGOALS)),$(call from_tools,__import__("memory").SOURCES))
 # An anchor of the memory contract, a name make dc's link binds to the
 # address its image's tables give, binds there in the domain, in the program
 # that reads it: a field's message file holds pointers into itself at its
@@ -708,3 +715,8 @@ engine-native-tools: $(call play_math_reference,$(PLAY_MATH_HOST))
 		echo "$$out" | tail -n 1
 	@$(call status,native,the slice's passes$(comma) its textures$(comma) its reads of the disc$(comma) the memory card$(comma) the threads and its symbols)
 .PHONY: engine-native-tools
+
+# The slice's C as the Vita's objects, short of the host's own: NATIVE_HOST=vita
+NATIVE_VITA_OBJ := $(filter-out $(NATIVE)/obj/engine/%,$(filter $(NATIVE)/obj/%,$(NATIVE_OBJ)))
+.PHONY: vita-objects
+vita-objects: $(NATIVE_VITA_OBJ)
