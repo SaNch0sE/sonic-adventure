@@ -109,6 +109,8 @@ TYPEDEF = re.compile(r'(typedef struct\s*\w*\s*\{)((?:(?!\n\}).)*?)(\n\}\s*(\w+)
 # lines at some sites. the tables below give those sites by it
 LATER = number() > 0
 SITES = {
+    # WORK_AREA too lies in the cached view, as binary.c's banks do
+    'src/object/download.c': [('((int)WORK_AREA - 640)', '((Uint32)WORK_AREA - 640)')],
     # a bank past a boss module's end lies in the cached view, whose addresses an int holds as negative
     'src/system/binary.c': [('((struct njb_block *)(((int)(block) + (int)sizeof', '((struct njb_block *)(((Uint32)(block) + (int)sizeof'),
                             ('texture->offset + (int)file', 'texture->offset + (Uint32)file')],
