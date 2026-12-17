@@ -183,6 +183,9 @@ struct table {
     uint16_t holds[TABLE_SLOTS];
     uint64_t named;
     uint32_t next, taken, kind, live, most;
+    /* a bit for each slot that holds a name, so the sweep for old ones reads
+     * 8 KB, not every slot's key */
+    uint32_t held[TABLE_SLOTS / 32];
 };
 
 static uint32_t picture_number;
@@ -201,6 +204,7 @@ static void table_forget(struct table *table, uint32_t slot)
         emit(SA_CAP_FREE, &life, sizeof life, NULL, 0);
     }
     table->keys[slot] = TABLE_GONE;
+    table->held[slot / 32] &= ~(1U << slot % 32);
     table->live--;
 }
 
@@ -229,6 +233,7 @@ static void table_tidy(struct table *table)
     }
     memset(table->keys, 0, sizeof table->keys);
     memset(table->holds, 0, sizeof table->holds);
+    memset(table->held, 0, sizeof table->held);
     for (uint32_t i = 0; i < live; i++) {
         uint32_t slot = table_home(keys[i]);
 
@@ -239,6 +244,7 @@ static void table_tidy(struct table *table)
         table->ids[slot] = ids[i];
         table->holds[slot] = holds[i];
         table->used[slot] = used[i];
+        table->held[slot / 32] |= 1U << slot % 32;
     }
     table->taken = live;
 }
@@ -276,6 +282,7 @@ static int table_name(struct table *table, uint64_t key, uint32_t *id)
         slot = table_find(table, key);
     }
     table->keys[slot] = key;
+    table->held[slot / 32] |= 1U << slot % 32;
     table->ids[slot] = *id = table->next++;
     table->used[slot] = picture_number;
     table->taken++;
@@ -289,10 +296,14 @@ static int table_name(struct table *table, uint64_t key, uint32_t *id)
  * the act's scene reads */
 static void table_age(struct table *table, uint32_t keep)
 {
-    for (uint32_t i = 0; i < TABLE_SLOTS; i++) {
-        if (table->keys[i] != 0 && table->keys[i] != TABLE_GONE &&
-            table->holds[i] == 0 && picture_number - table->used[i] > keep) {
-            table_forget(table, i);
+    for (uint32_t word = 0; word < TABLE_SLOTS / 32; word++) {
+        for (uint32_t left = table->held[word]; left != 0; left &= left - 1) {
+            uint32_t i = word * 32 + (uint32_t)__builtin_ctz(left);
+
+            if (table->holds[i] == 0 &&
+                picture_number - table->used[i] > keep) {
+                table_forget(table, i);
+            }
         }
     }
 }
