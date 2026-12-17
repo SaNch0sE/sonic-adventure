@@ -2133,6 +2133,10 @@ static long host_ftell(FILE *file)
 #define fread host_fread
 #define fseek host_fseek
 #define ftell host_ftell
+/* mirrors.c's, whose survey no test starts */
+void native_survey_open(const void *at) { (void)at; }
+void native_survey_close(void) {}
+
 #include "gdfs.c"
 #undef fopen
 #undef fclose
@@ -3846,6 +3850,9 @@ void native_pad_record(void *pad) { (void)pad; }
 void native_hook_textures_released(void *texlist) { (void)texlist; }
 char *native_symbol(const char *name) { (void)name; return NULL; }
 void native_program_read(const char *file) { (void)file; }
+/* mirrors.c's, whose survey no test starts */
+void native_survey_open(const void *at) { (void)at; }
+void native_survey_close(void) {}
 void set_character_number(int16_t number) { (void)number; }
 void stage_set_stage_act(uint8_t stage, uint8_t act) { (void)stage, (void)act; }
 """
