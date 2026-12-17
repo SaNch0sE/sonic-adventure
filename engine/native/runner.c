@@ -151,10 +151,20 @@ static void map_domain(void)
         if (!ram_view(at)) {
             unmapped("main RAM", at);
         }
+        if (ram_mirrors[i] != 0x8c000000) {
+            native_survey_area(at, RAM_SIZE);
+        }
     }
     for (size_t i = 0; i < sizeof devices / sizeof devices[0]; i++) {
         native_map((void *)(NATIVE_DOMAIN + devices[i][0]), devices[i][1],
                    "the registers");
+        /* the store queues take each vertex Ninja sends, by SQ_BASE, and the
+         * on-chip registers time each frame, by timer.c's names: the survey
+         * leaves both open */
+        if (devices[i][0] != 0xe0000000 && devices[i][0] != 0xff000000) {
+            native_survey_area((void *)(NATIVE_DOMAIN + devices[i][0]),
+                               devices[i][1]);
+        }
     }
     /* the game's stack and its threads', before a driver's 32-bit maps can
      * take their place */
@@ -551,6 +561,7 @@ int main(int argc, char **argv)
     }
     catch_faults();
     map_domain();
+    native_survey_start();
     /* after map_domain, so the read's map of the program's whole file lies
      * clear of the domain */
     find_statics();

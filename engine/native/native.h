@@ -22,6 +22,13 @@ static inline void *native_widen(uint32_t reference)
 /* the disc's directory, as the runner was given it */
 extern const char *native_disc;
 extern unsigned long native_vsyncs;
+/* the survey of the memory the game reaches, mirrors.c's: an area it closes,
+ * and its start, once every area is mapped */
+void native_survey_area(void *at, size_t size);
+void native_survey_start(void);
+/* open the areas for a host's call that writes to at, and close them */
+void native_survey_open(const void *at);
+void native_survey_close(void);
 /* the stage and act the run begins after the opening. the stage is -1 for
  * the menus */
 extern int native_target_stage, native_target_act, native_target_character;

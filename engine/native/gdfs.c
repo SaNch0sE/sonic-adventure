@@ -452,6 +452,16 @@ static int in_code(const void *at)
 {
     return (const char *)at >= __executable_start && (const char *)at < etext;
 }
+
+static size_t read_whole(void *buffer, size_t held, FILE *file)
+{
+    size_t took;
+
+    native_survey_open(buffer);
+    took = fread(buffer, 1, held, file);
+    native_survey_close();
+    return took;
+}
 #endif
 
 /* read sectors from the handle's next sector into buffer, up to the file's end
@@ -495,7 +505,7 @@ int32_t gdFsRead(struct gdfs *gdfs, int32_t sectors, void *buffer)
     }
     if (fseek(gdfs->file, (long)from, SEEK_SET) != 0) {
         why = strerror(errno);
-    } else if (fread(buffer, 1, held, gdfs->file) != held) {
+    } else if (read_whole(buffer, held, gdfs->file) != held) {
         why = ferror(gdfs->file) ? strerror(errno)
                                  : "it ends before the size it opened with";
     }

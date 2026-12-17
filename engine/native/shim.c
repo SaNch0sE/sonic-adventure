@@ -842,8 +842,13 @@ static void write_event_head(void *dest, const char *file)
 
 int32_t prs_decompress(void *source, void *dest)
 {
-    int32_t size = prs_decode(source, dest);
+    int32_t size;
     const char *file = program_of(native_last_opened);
+
+    /* the survey notes the file's place once, not each byte's */
+    native_survey_open(dest);
+    size = prs_decode(source, dest);
+    native_survey_close();
 
     decoded_at = dest;
     decoded_file = native_disc_file_id(native_last_opened);
