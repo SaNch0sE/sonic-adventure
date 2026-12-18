@@ -128,6 +128,7 @@ static int cast_fade;
 extern PDS_PERIPHERAL *per_info[4];
 void pad_enable(void);
 void pad_scan(void);
+void pdExecPeripheralServer(void);
 Bool pad_quit_pressed(int unused);
 void sbExitSystem(void);
 void set_character_number(int16_t number);
@@ -365,11 +366,13 @@ static void movie_draw(struct player *p, int list, double time)
 }
 
 /* a frame of the movies: two vsyncs, as MOVIE.BIN sets on a VGA cable, the
- * cable the slice's syCblCheckCable names */
+ * cable the slice's syCblCheckCable names. its wait has the peripheral
+ * library read the ports, as Ninja's vsync wait does, so Start skips */
 static void movie_wait(void)
 {
     native_vsync();
     native_vsync();
+    pdExecPeripheralServer();
 }
 
 static void movie_set_bright(struct player *p, int level)

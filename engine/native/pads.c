@@ -1,5 +1,8 @@
-/* the first pad's record, which play's live pad or a script of keys fills at
- * each scan. the link's --wrap sends the game's calls of pad_scan to
+/* the first pad's record, which play's live pad or a script of keys fills
+ * where the console's peripheral library reads the ports: at
+ * pdExecPeripheralServer, which frame.c's waits call. a step that checks the
+ * record before its pad_scan, as the stage's Start does, so sees the press of
+ * the wait before it. the link's --wrap sends the game's calls of pad_scan to
  * __wrap_pad_scan. its hooks (native.h) may stand in for the keys, and run
  * either side of the game's scan */
 #include <stdint.h>
@@ -61,7 +64,7 @@ static void next_keys(void)
 
 void (*native_pad_read)(void *pad);
 
-void __wrap_pad_scan(void)
+void pdExecPeripheralServer(void)
 {
     if (native_pad_read && pad_record) {
         native_pad_read(pad_record);
@@ -70,6 +73,10 @@ void __wrap_pad_scan(void)
         next_keys();
         sa1_chord(pad_record);
     }
+}
+
+void __wrap_pad_scan(void)
+{
     native_hook_pad_scan(pad_record);
     __real_pad_scan();
     native_hook_pad_scanned();
