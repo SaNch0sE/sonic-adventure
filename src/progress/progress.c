@@ -582,14 +582,20 @@ void story_step(void)
     if (playable_notice_active()) {
         return;
     }
+#if REGION <= REGION_JAPAN
     if (bitmap_pages_active()) {
         return;
     }
-#if REGION <= REGION_JAPAN
+#endif
+    /* the releases after Japan's test only this. their symbols name its
+     * address bitmap_pages_active as well (config/eu/1st_read/symbols.txt,
+     * 0x8c049a4e), but the code there reads event_controlling (MOV.L of
+     * 0x8c7491ec). a story's step thus waits while an event holds control,
+     * as Tails' first section waits for event 48 to end before it goes to
+     * Emerald Coast */
     if (event_in_control()) {
         return;
     }
-#endif
     /* @hack redundant: the store of STORY_NO_WAIT in an else, which puts it
      * through R3 (0x8c095442, 0x8c095444); without it, the store goes through
      * R2 and 2 of 181 words differ */
