@@ -622,6 +622,7 @@ void Sound::silence()
     }
     for (Voice &v : voices_) {
         v.on = false;
+        v.held = false;
     }
     for (uint32_t i = 0; i < STREAMS; i++) {
         streams_[i].playing = false;
@@ -684,7 +685,8 @@ void Sound::midi(uint32_t port, uint32_t message)
         case 120:
         case 123:
             for (Voice &v : voices_) {
-                if (v.on && v.port == port && v.channel == channel) {
+                if (v.held && v.port == port && v.channel == channel) {
+                    v.held = false;
                     v.released = true;
                     v.phase = PHASE_RELEASE;
                     v.filter_phase = PHASE_RELEASE;
@@ -778,20 +780,23 @@ void Sound::gains(Voice &v) const
 }
 
 /* a voice that is free, or else the oldest released, or else the oldest */
-Voice *Sound::take_voice()
+/* the slot for a layer of note, the note whose first layer's age is past
+ * note: the lowest the driver holds for no note. with none, the lowest
+ * that isn't note's own. a slot let go may still sound its release, which
+ * the next note there cuts, as on the AICA */
+Voice *Sound::take_voice(uint64_t note)
 {
-    Voice *best = &voices_[0];
-
     for (Voice &v : voices_) {
-        if (!v.on) {
+        if (!v.held) {
             return &v;
         }
-        if (v.released > best->released ||
-            (v.released == best->released && v.age < best->age)) {
-            best = &v;
+    }
+    for (Voice &v : voices_) {
+        if (v.age <= note) {
+            return &v;
         }
     }
-    return best;
+    return &voices_[0];
 }
 
 void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
@@ -809,6 +814,8 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
      * trigger strikes each of 30 channels once a second, and each strike
      * keys off the copy struck a second before */
     note_off(port, channel, key);
+    const uint64_t note = age_;
+
     if (size < 0x30 || memcmp(bank, "SMPB", 4) != 0) {
         unplayed_.fetch_add(1, std::memory_order_relaxed);
         return;
@@ -844,7 +851,7 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
             if (key < split[36] || key > split[37]) {
                 continue;
             }
-            Voice &v = *take_voice();
+            Voice &v = *take_voice(note);
             /* the registers are 16-bit words, rNN at split + NN / 2 */
             uint32_t r00 = read16(split), r04 = read16(split + 2);
             uint32_t r10 = read16(split + 8), r14 = read16(split + 10);
@@ -854,6 +861,7 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
 
             v = Voice{};
             v.on = true;
+            v.held = true;
             v.port = static_cast<uint8_t>(port);
             v.channel = static_cast<uint8_t>(channel);
             v.key = static_cast<uint8_t>(key);
@@ -935,8 +943,8 @@ void Sound::note_off(uint32_t port, uint32_t channel, uint32_t key)
 {
     mix_voices();
     for (Voice &v : voices_) {
-        if (v.on && !v.released && v.port == port && v.channel == channel &&
-            v.key == key) {
+        if (v.held && v.port == port && v.channel == channel && v.key == key) {
+            v.held = false;
             v.released = true;
             v.phase = PHASE_RELEASE;
             v.filter_phase = PHASE_RELEASE;

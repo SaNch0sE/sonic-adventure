@@ -19,7 +19,9 @@
 namespace pc {
 
 constexpr uint32_t SOUND_MEMORY = 2U << 20; /* the AICA's sound memory */
-constexpr uint32_t VOICES = 64;
+/* the slots the game's driver plays notes on. in Flycast's AICA, Emerald
+ * Coast's notes take slots 0 to 47 and no more */
+constexpr uint32_t VOICES = 48;
 constexpr uint32_t PORTS = 8;
 constexpr uint32_t CHANNELS = 16;
 constexpr uint32_t BANKS = 128;
@@ -47,6 +49,9 @@ constexpr uint32_t FILTER_LEVELS = 5;
 struct Voice {
     bool on;
     bool released;
+    /* the driver holds the slot until the note is let go, though its
+     * sample has ended */
+    bool held;
     uint8_t port, channel, key, velocity;
     uint64_t age;
     /* its split's sample: where it starts in sound memory, its format and
@@ -197,7 +202,7 @@ private:
     void note_on(uint32_t port, uint32_t channel, uint32_t key,
                  uint32_t velocity);
     void note_off(uint32_t port, uint32_t channel, uint32_t key);
-    Voice *take_voice();
+    Voice *take_voice(uint64_t note);
     void tune(Voice &voice) const;
     void gains(Voice &voice) const;
     int added_level(const Voice &voice, int x) const;

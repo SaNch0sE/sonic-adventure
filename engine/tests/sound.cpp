@@ -629,6 +629,49 @@ int check(pc::Sound &sound)
         return 59;
     }
     heard(sound, first);
+    /* the driver has 48 slots for notes. a note's layer holds its slot
+     * until the note is let go, though its sample has ended. with none
+     * free, a note takes the lowest slot. so past 48 notes of program 1's
+     * short sample, held, a note of program 0 takes slot 0, and the next
+     * takes it from the first: one sounds, where two would add to 0x7fff */
+    std::vector<sa_audio_command> full;
+
+    for (uint32_t c = 4; c < 7; c++) {
+        full.push_back(midi(0, 0xc0 | c, 1, 0));
+        for (uint32_t key = 48; key < 64; key++) {
+            full.push_back(midi(0, 0x90 | c, key, 127));
+        }
+    }
+    for (uint32_t c = 7; c < 9; c++) {
+        full.push_back(midi(0, 0xc0 | c, 0, 0));
+        full.push_back(midi(0, 0xb0 | c, 7, 127));
+        full.push_back(midi(0, 0xb0 | c, 10, 64));
+    }
+    sound.submit(full.data(), static_cast<uint32_t>(full.size()));
+    for (int i = 0; i < 100; i++) {
+        sound.render(frame, 1);
+    }
+    sa_audio_command a = midi(0, 0x97, 60, 127), b = midi(0, 0x98, 60, 127);
+
+    sound.submit(&a, 1);
+    for (int i = 0; i < 10; i++) {
+        sound.render(frame, 1);
+    }
+    sound.submit(&b, 1);
+    for (int i = 0; i < 200; i++) {
+        sound.render(frame, 1);
+    }
+    if (frame[0] != 0x4000) {
+        fprintf(stderr, "sound: past 48 held notes, two notes give %d\n",
+                frame[0]);
+        return 79;
+    }
+    for (uint32_t c = 4; c < 9; c++) {
+        sa_audio_command go = midi(0, 0xb0 | c, 123, 0);
+
+        sound.submit(&go, 1);
+    }
+    heard(sound, first);
 
     /* ADPCM: the codes of +7 take the step to its most, 0x6000. a code of
      * -7's change is then held at 0x7fff. so the sample falls to 0 and not
