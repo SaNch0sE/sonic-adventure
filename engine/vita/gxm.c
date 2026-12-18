@@ -1039,7 +1039,9 @@ static void on_draw_timed(const sa_draw *d, struct scene_mesh *mesh, const struc
     int white = 0, specular = (list->materials[0].flags & SA_MAT_SPECULAR) != 0;
     uint32_t palette = sh->palette & 7;
 
-    if (!drawing) {
+    /* the game sent nothing for a draw out of its view: one with every point nearer than the near clip, as a model
+     * around a first-person camera lies. no picture shows it, as engine/pc/backend.cpp shows none */
+    if (!drawing || d->flags & SA_DRAW_OUT) {
         return;
     }
     if (sh->mode == SA_SHADE_LIGHTS) {
