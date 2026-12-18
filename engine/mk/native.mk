@@ -793,6 +793,6 @@ $(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py $(wildcard $(N
 	$(Q)$(python_cmd) engine/tools/vita.py names $< > $(NATIVE)/names.txt
 	$(Q)vita-elf-create $< $(NATIVE)/sa1.velf > $(NATIVE)/velf.txt 2>&1 || { tail -5 $(NATIVE)/velf.txt; exit 1; }
 	$(Q)vita-make-fself -c $(NATIVE)/sa1.velf $(NATIVE)/eboot.bin
-	$(Q)vita-mksfoex -s TITLE_ID=SADV00002 "Sonic Adventure (native)" $(NATIVE)/param.sfo
+	$(Q)vita-mksfoex -s TITLE_ID=SADV00002 "Sonic Adventure" $(NATIVE)/param.sfo
 	$(Q)vita-pack-vpk -s $(NATIVE)/param.sfo -b $(NATIVE)/eboot.bin -a $(NATIVE)/names.txt=names.txt $(NATIVE_LIVEAREA_FILES) $@
 vita: $(NATIVE)/sonicnative.vpk
