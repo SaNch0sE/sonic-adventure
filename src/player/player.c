@@ -9907,6 +9907,14 @@ void player_update_welds(struct task_work *work, struct task_motion *motion,
     switch (anim->weld_mode) {
     case PLAYER_WELD_MAKE:
 #ifdef NONMATCHING
+        /* a player is made in its slot by player_init, and a change of area
+         * makes one there with no player_free of the one before. that one's
+         * claim is gone with it: its saved points lie in heap it no longer
+         * holds, and the new player's seams would be posed from whatever
+         * came to lie there. so the slot claims nothing until it makes or
+         * shares a table again, and the table is saved anew unless another
+         * slot's player holds it, as the original saves it each time */
+        weld_owners[PLAYER_VARS(work)->player] = NULL;
         if (weld_owned(weld)) {
             weld_owners[PLAYER_VARS(work)->player] = weld;
             anim->weld_mode = PLAYER_WELDING;
