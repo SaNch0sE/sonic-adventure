@@ -9,6 +9,8 @@ int audio_open(const char *wav, int echo);
 /* each command the game sends, with its vsync, kept in path; audio_log_flush writes what is held */
 void audio_log_open(const char *path);
 void audio_log_flush(void);
+/* the dolphin trigger's load, as Sonic standing in it gives: bank 1's program 8 started on the next of 30 channels */
+void audio_dolphin_tick(void);
 /* stop, and say what it cost */
 void audio_close(void);
 #ifdef __cplusplus

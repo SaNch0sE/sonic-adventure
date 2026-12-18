@@ -152,6 +152,26 @@ extern "C" void audio_log_flush(void)
     }
 }
 
+extern "C" void audio_dolphin_tick(void)
+{
+    static uint32_t next;
+    const uint32_t channel = next % 15, port = next / 15 % 2;
+    const uint32_t midi[][3] = {{0xb0, 32, 1}, {0xc0, 8, 0}, {0xb0, 10, 64}, {0xe0, 0, 64}, {0xb0, 1, 127},
+                                {0x90, 60, 127}, {0xb0, 7, 106}};
+    sa_audio_command c[sizeof midi / sizeof midi[0]] = {};
+
+    for (uint32_t i = 0; i < sizeof midi / sizeof midi[0]; i++) {
+        c[i].head.kind = SA_REC_AUDIO;
+        c[i].head.size = sizeof c[i];
+        c[i].kind = SA_AUDIO_MIDI;
+        c[i].key.space = SA_SPACE_VALUE;
+        c[i].key.id = port;
+        c[i].value = static_cast<int32_t>((midi[i][0] | channel) | midi[i][1] << 8 | midi[i][2] << 16);
+    }
+    next++;
+    sound.submit(c, sizeof midi / sizeof midi[0]);
+}
+
 extern "C" sa_result __wrap_sa_audio_submit(sa_engine *, const sa_audio_command *commands, uint32_t count)
 {
     for (uint32_t i = 0; command_log && i < count; i++) {
