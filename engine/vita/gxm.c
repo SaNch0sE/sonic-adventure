@@ -518,9 +518,11 @@ static struct run {
     uint32_t first, count, look;
 } runs[RUNS];
 static uint32_t run_count;
-/* the blend list's triangles, sorted as they are drawn: from the farthest, the screen's own last, and as given where two
- * are as far. what is a meshset of later, whose triangle starts at index first, or under CUT at vertex first of cuts. under
- * RUN it is one of looks, and the triangle starts at point first. SCREEN marks the screen's own */
+/* the blend list's triangles, sorted as they are drawn: from the farthest, and as given where two are as far. the screen's
+ * own sort by their depth too, as the PowerVR sorts each pixel and the PC's resolve does: a far 2D backdrop drawn last
+ * would cover the see-through triangles in front of it, as Tails' windshield and the propeller's blur before the sky.
+ * what is a meshset of later, whose triangle starts at index first, or under CUT at vertex first of cuts. under RUN it is
+ * one of looks, and the triangle starts at point first. SCREEN marks the screen's own */
 #define RUN 0x10000U
 #define CUT 0x20000U
 #define SCREEN 0x80000000U
@@ -530,7 +532,7 @@ static struct item {
     int16_t box[4]; /* where it lies on the screen: left, top, right, bottom */
     int32_t next; /* in its batch */
 } items[ITEMS];
-static struct order_place places[ITEMS]; /* each item's depth, and its number and SCREEN */
+static struct order_place places[ITEMS]; /* each item's depth and its number; none takes SCREEN */
 static uint32_t item_count;
 /* triangles drawn by one call. a triangle joins an earlier batch of its kind where nothing between them touches it */
 #define BATCHES 8192
@@ -578,7 +580,7 @@ static void item_put(float z, uint32_t what, uint32_t first, const float at[3][3
     }
     item->what = what & ~SCREEN;
     item->first = first;
-    places[item_count] = (struct order_place){z, item_count | (what & SCREEN)};
+    places[item_count] = (struct order_place){z, item_count};
     item_count++;
 }
 
