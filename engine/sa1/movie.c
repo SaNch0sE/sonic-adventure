@@ -123,6 +123,7 @@ static int movie_fade_frame;
 static int movie_skipped;
 static int movie_result;
 static int cast_fade;
+int native_movie_list = -1;
 
 extern PDS_PERIPHERAL *per_info[4];
 void pad_enable(void);
@@ -522,6 +523,11 @@ int movie_entry(int list)
         stage_set_stage_act((uint8_t)native_target_stage,
                             (uint8_t)native_target_act);
         return 0;
+    }
+    if (list == LIST_OPENING && native_movie_list > LIST_OPENING &&
+        native_movie_list < (int)(sizeof lists / sizeof lists[0])) {
+        list = native_movie_list;
+        native_movie_list = -1;
     }
     movie_result = 1;
     pad_enable();

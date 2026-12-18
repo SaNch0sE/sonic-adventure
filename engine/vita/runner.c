@@ -21,6 +21,7 @@
  *   math=1         first count the results that differ from play math's library
  *   wide=1         16:9, as a played game has it
  *   pad=1          the Vita's own pad, as a played game reads it, where no keys are given
+ *   movie=N        story movie list N, 1 to 8, once in the opening's place
  *   dolphin=V      from vsync V, the dolphin trigger's sound every 2 vsyncs, as Sonic standing in it asks
  *   soundlog=1     each sound command, with its vsync, in DIRECTORY/sound_log.txt, written every 300 vsyncs
  *
@@ -421,6 +422,7 @@ static void settings(void)
         else if (!strcmp(line, "wide")) wide = atoi(value);
         else if (!strcmp(line, "pad")) live_pad = atoi(value);
         else if (!strcmp(line, "soundlog")) sound_log = atoi(value);
+        else if (!strcmp(line, "movie")) native_movie_list = atoi(value);
         else if (!strcmp(line, "dolphin")) dolphin_from = strtoul(value, NULL, 10);
         else if (!strcmp(line, "run")) fprintf(stderr, "run: %s\n", value);
         else fprintf(stderr, "run.txt: no setting %s\n", line);
