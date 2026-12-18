@@ -783,7 +783,8 @@ $(NATIVE)/sa1.elf: $(NATIVE_LINK_OBJ) $(NATIVE)/stubs.o $(NATIVE_LINKED) $(NATIV
 		-lSceDisplay_stub -lSceCommonDialog_stub -lSceSysmodule_stub -lSceAppMgr_stub -lkubridge_stub -lScePower_stub -lSceAudio_stub -lSceCtrl_stub -lm
 # the home screen's pictures, from a folder of one's own that is never committed (they are the publisher's art): 8-bit
 # palette PNGs, icon0.png 128x128, bg0.png 840x500 and startup.png 280x158, and template.xml. with none the app has
-# the system's own
+# the system's own. engine/tools/livearea.py makes them from the disc's own homepage art:
+# python3 engine/tools/livearea.py orig build/livearea
 NATIVE_LIVEAREA ?= build/livearea
 NATIVE_LIVEAREA_FILES = $(if $(wildcard $(NATIVE_LIVEAREA)/template.xml),-a $(NATIVE_LIVEAREA)/icon0.png=sce_sys/icon0.png \
 	$(foreach f,bg0.png startup.png template.xml,-a $(NATIVE_LIVEAREA)/$(f)=sce_sys/livearea/contents/$(f)))
