@@ -623,6 +623,7 @@ void Sound::silence()
     for (Voice &v : voices_) {
         v.on = false;
         v.held = false;
+        v.seen = 0;
     }
     for (uint32_t i = 0; i < STREAMS; i++) {
         streams_[i].playing = false;
@@ -687,6 +688,8 @@ void Sound::midi(uint32_t port, uint32_t message)
             for (Voice &v : voices_) {
                 if (v.held && v.port == port && v.channel == channel) {
                     v.held = false;
+                    v.aged = 0;
+                    v.seen = 0xff;
                     v.released = true;
                     v.phase = PHASE_RELEASE;
                     v.filter_phase = PHASE_RELEASE;
@@ -780,23 +783,61 @@ void Sound::gains(Voice &v) const
 }
 
 /* a voice that is free, or else the oldest released, or else the oldest */
-/* the slot for a layer of note, the note whose first layer's age is past
- * note: the lowest the driver holds for no note. with none, the lowest
- * that isn't note's own. a slot let go may still sound its release, which
- * the next note there cuts, as on the AICA */
-Voice *Sound::take_voice(uint64_t note)
+/* the slot for a layer of a note, as the driver's voice_alloc picks it
+ * (dc-manatee's reconstruction of Sega's driver, checked against Sonic
+ * Adventure's MASARU.DRV): the first free slot, one neither held nor still
+ * sounding as the driver last saw it. with none, it walks slots 0 to 47:
+ * the first is the pick, and while the pick was not yet seen sounding, a
+ * slot not held or a held one as old or older takes its place; once the
+ * pick was seen sounding, only a slot let go and quieter takes it. the
+ * game's priorities are all one here */
+Voice *Sound::take_voice()
 {
+    Voice *best = nullptr;
+
     for (Voice &v : voices_) {
-        if (!v.held) {
+        if (!v.held && v.seen == 0) {
             return &v;
         }
+        if (best) {
+            if (best->seen != 0) {
+                if (v.held || v.seen >= best->seen) {
+                    continue;
+                }
+            } else if (v.held && v.aged < best->aged) {
+                continue;
+            }
+        }
+        best = &v;
     }
-    for (Voice &v : voices_) {
-        if (v.age <= note) {
-            return &v;
+    return best;
+}
+
+/* the driver's millisecond: it reads the envelope of one slot, then the
+ * next, 0 to 47, and every 4th it ages each held slot */
+void Sound::driver_tick()
+{
+    Voice &m = voices_[looked_];
+
+    if (!m.on) {
+        /* its sample ended, held or not: the chip shows it silent */
+        m.seen = 0;
+    } else if (!m.released) {
+        m.seen = 0xff;
+    } else {
+        m.seen = m.level < 0x100
+                     ? static_cast<uint8_t>(0xff - static_cast<int>(m.level))
+                     : 0;
+    }
+    looked_ = (looked_ + 1) % VOICES;
+    if (++ms_ == 4) {
+        ms_ = 0;
+        for (Voice &v : voices_) {
+            if (v.held) {
+                v.aged++;
+            }
         }
     }
-    return &voices_[0];
 }
 
 void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
@@ -808,14 +849,7 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
     uint32_t size = place.bytes;
     bool played = false;
 
-    /* the driver keys off the voice that sounds key on the channel before
-     * it keys the next on, so a key struck again lets the first go, at its
-     * release's rate. seen in Flycast's AICA: Emerald Coast's dolphin
-     * trigger strikes each of 30 channels once a second, and each strike
-     * keys off the copy struck a second before */
-    note_off(port, channel, key);
-    const uint64_t note = age_;
-
+    mix_voices();
     if (size < 0x30 || memcmp(bank, "SMPB", 4) != 0) {
         unplayed_.fetch_add(1, std::memory_order_relaxed);
         return;
@@ -851,7 +885,7 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
             if (key < split[36] || key > split[37]) {
                 continue;
             }
-            Voice &v = *take_voice(note);
+            Voice &v = *take_voice();
             /* the slot's LFO runs on from its last note, as Flycast's AICA
              * keeps it: only LFORE, bit 15 of 0x1c, starts it over */
             const double lfo = v.lfo;
@@ -865,6 +899,8 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
             v = Voice{};
             v.on = true;
             v.held = true;
+            v.seen = 0;
+            v.aged = 1;
             v.port = static_cast<uint8_t>(port);
             v.channel = static_cast<uint8_t>(channel);
             v.key = static_cast<uint8_t>(key);
@@ -949,6 +985,8 @@ void Sound::note_off(uint32_t port, uint32_t channel, uint32_t key)
     for (Voice &v : voices_) {
         if (v.held && v.port == port && v.channel == channel && v.key == key) {
             v.held = false;
+            v.aged = 0;
+            v.seen = 0xff;
             v.released = true;
             v.phase = PHASE_RELEASE;
             v.filter_phase = PHASE_RELEASE;
@@ -1795,6 +1833,11 @@ void Sound::render(int16_t *out, uint32_t frames)
         memset(sends_, 0, sizeof sends_);
         mixed_ = 0;
         for (at_ = 0; at_ < count; at_++) {
+            /* the driver's timer: 44 frames */
+            if (++tick_frames_ == 44) {
+                tick_frames_ = 0;
+                driver_tick();
+            }
             for (uint32_t port = 0; port < PORTS; port++) {
                 if (sequences_[port].playing || sequences_[port].holding) {
                     sequence_frame(port);

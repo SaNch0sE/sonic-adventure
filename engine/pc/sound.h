@@ -50,8 +50,12 @@ struct Voice {
     bool on;
     bool released;
     /* the driver holds the slot until the note is let go, though its
-     * sample has ended */
+     * sample has ended. it keeps its own view of the slot: seen is 0xff
+     * while the slot sounds and is not let go, 0xff less the envelope while
+     * it is let go, 0 once that is silent or before the driver has looked.
+     * aged counts 4 ms while held, and wraps */
     bool held;
+    uint8_t seen, aged;
     uint8_t port, channel, key, velocity;
     uint64_t age;
     /* its split's sample: where it starts in sound memory, its format and
@@ -202,7 +206,8 @@ private:
     void note_on(uint32_t port, uint32_t channel, uint32_t key,
                  uint32_t velocity);
     void note_off(uint32_t port, uint32_t channel, uint32_t key);
-    Voice *take_voice(uint64_t note);
+    Voice *take_voice();
+    void driver_tick();
     void tune(Voice &voice) const;
     void gains(Voice &voice) const;
     int added_level(const Voice &voice, int x) const;
@@ -257,6 +262,9 @@ private:
     FxOutput fx_[FX_OUTPUTS] = {};
     float fx_left_[FX_OUTPUTS] = {}, fx_right_[FX_OUTPUTS] = {};
     uint64_t age_ = 0;
+    /* the driver's millisecond: frames to the next, the slot it looks at
+     * next, and milliseconds to its next 4 ms */
+    uint32_t tick_frames_ = 0, looked_ = 0, ms_ = 0;
     bool mono_ = false; /* from SA_AUDIO_SPACE: each pan plays centred */
     int32_t wait_[STREAMS] = {}; /* each stream's next lead, in ms */
     /* the refusals the render has yet to silence, and the program and

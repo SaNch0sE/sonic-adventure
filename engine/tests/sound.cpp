@@ -613,9 +613,8 @@ int check(pc::Sound &sound)
     if (frames == 0 || frames >= 390) {
         return 8;
     }
-    /* a key struck again on its channel while it sounds lets the first go,
-     * as the driver keys off a channel's voice before it keys the next on.
-     * the two would add to 0x7fff */
+    /* a key struck again on its channel while it sounds plays beside the
+     * first: the driver's note-on keys nothing off. the two add to 0x7fff */
     sound.submit(&on, 1);
     for (int i = 0; i < 10; i++) {
         sound.render(frame, 1);
@@ -624,16 +623,25 @@ int check(pc::Sound &sound)
     for (int i = 0; i < 200; i++) {
         sound.render(frame, 1);
     }
-    if (frame[0] != 0x4000) {
+    if (frame[0] != 0x7fff) {
         fprintf(stderr, "sound: a key struck twice gives %d\n", frame[0]);
         return 59;
     }
+    {
+        sa_audio_command go = midi(0, 0xb3, 123, 0);
+
+        sound.submit(&go, 1);
+    }
     heard(sound, first);
-    /* the driver has 48 slots for notes. a note's layer holds its slot
-     * until the note is let go, though its sample has ended. with none
-     * free, a note takes the lowest slot. so past 48 notes of program 1's
-     * short sample, held, a note of program 0 takes slot 0, and the next
-     * takes it from the first: one sounds, where two would add to 0x7fff */
+    /* the driver has 48 slots for notes, each held until its note is let
+     * go, though its sample has ended. with none free it steals the first
+     * slot whose note it has seen sounding, by reading one slot's envelope
+     * a millisecond, unless a slot it has not seen since its note began
+     * comes before: then the oldest note it holds. past 48 held notes of
+     * program 1's short sample, a note of program 0 takes slot 0, a second
+     * 10 frames on finds slot 0 unseen and takes the oldest, and both sound
+     * (0x7fff). a third, once slot 0 is seen, takes slot 0 from the first,
+     * and two sound again where three would. one alone gives 0x4000 */
     std::vector<sa_audio_command> full;
 
     for (uint32_t c = 4; c < 7; c++) {
@@ -642,16 +650,17 @@ int check(pc::Sound &sound)
             full.push_back(midi(0, 0x90 | c, key, 127));
         }
     }
-    for (uint32_t c = 7; c < 9; c++) {
+    for (uint32_t c = 7; c < 10; c++) {
         full.push_back(midi(0, 0xc0 | c, 0, 0));
         full.push_back(midi(0, 0xb0 | c, 7, 127));
         full.push_back(midi(0, 0xb0 | c, 10, 64));
     }
     sound.submit(full.data(), static_cast<uint32_t>(full.size()));
-    for (int i = 0; i < 100; i++) {
+    for (int i = 0; i < 2200; i++) {
         sound.render(frame, 1);
     }
-    sa_audio_command a = midi(0, 0x97, 60, 127), b = midi(0, 0x98, 60, 127);
+    sa_audio_command a = midi(0, 0x97, 60, 127), b = midi(0, 0x98, 60, 127),
+                     c3 = midi(0, 0x99, 60, 127);
 
     sound.submit(&a, 1);
     for (int i = 0; i < 10; i++) {
@@ -661,10 +670,25 @@ int check(pc::Sound &sound)
     for (int i = 0; i < 200; i++) {
         sound.render(frame, 1);
     }
-    if (frame[0] != 0x4000) {
-        fprintf(stderr, "sound: past 48 held notes, two notes give %d\n",
+    if (frame[0] != 0x7fff) {
+        fprintf(stderr, "sound: a note before slot 0 is seen gives %d\n",
                 frame[0]);
         return 79;
+    }
+    sa_audio_command off_b = midi(0, 0x88, 60, 0);
+
+    for (int i = 0; i < 2200; i++) {
+        sound.render(frame, 1);
+    }
+    sound.submit(&c3, 1);
+    sound.submit(&off_b, 1);
+    for (int i = 0; i < 400; i++) {
+        sound.render(frame, 1);
+    }
+    if (frame[0] != 0x4000) {
+        fprintf(stderr, "sound: a note once slot 0 is seen gives %d\n",
+                frame[0]);
+        return 80;
     }
     for (uint32_t c = 4; c < 9; c++) {
         sa_audio_command go = midi(0, 0xb0 | c, 123, 0);
@@ -1578,8 +1602,8 @@ int shifts()
 
 /* a slot's LFO runs on from where its last note left it, as Flycast's
  * AICA keeps it, unless the program sets LFORE. program 7's slow saw (no
- * LFORE) plays, is let go, and plays again in the same slot, the lowest
- * free one: its first frame stands where the LFO has run to, not at the
+ * LFORE) plays, is let go, and once the driver has seen it silent plays
+ * again in the same slot, the lowest free one: its first frame stands where the LFO has run to, not at the
  * level the first note started at */
 int lfo_runs_on()
 {
@@ -1600,7 +1624,8 @@ int lfo_runs_on()
         sound.render(frame, 1);
     }
     sound.submit(&off, 1);
-    for (int i = 0; i < 300; i++) {
+    /* the slot is free once the driver has seen it silent: within 48 ms */
+    for (int i = 0; i < 2300; i++) {
         sound.render(frame, 1);
     }
     sound.submit(&on, 1);
