@@ -209,7 +209,7 @@ NATIVE_GAME_C := $(sort $(filter src/%.c modules/%.c events/%.c,$(shell awk '!/^
 	$(foreach i,$(NATIVE_IMAGES),$(call image_dir,$i)/splits.txt))) $(NONMATCHING_C))
 # The Vita has a runner of its own, with its symbols and its disc, under
 # engine/vita/, and no survey
-NATIVE_SHIM_C := $(if $(NATIVE_VITA),$(filter-out engine/native/runner.c engine/native/symbols.c engine/native/mirrors.c,\
+NATIVE_SHIM_C := $(if $(NATIVE_VITA),$(filter-out engine/native/runner.c engine/native/symbols.c engine/native/mirrors.c engine/native/spare.c,\
 	$(wildcard engine/native/*.c)) $(wildcard engine/vita/*.c),$(wildcard engine/native/*.c) \
 	$(if $(NATIVE_ROUNDS_TWICE),engine/vita/sine.c))
 # The game adapter, which turns the game's draws into the contracts' records.

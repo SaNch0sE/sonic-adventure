@@ -88,6 +88,7 @@ static const int lists[9][3] = {
  * which sfd holds */
 struct player {
     struct sfd sfd;
+    struct sfd_ahead ahead; /* its pictures, decoded on a spare thread */
     uint8_t *adx;
     int pictures, decoded;
     double rate; /* pictures a second */
@@ -100,8 +101,7 @@ struct player {
     int brights[SHOWN_FRAMES], covers[SHOWN_FRAMES];
 };
 
-/* the texture each picture takes in turn, in its texels */
-static uint16_t *texels;
+/* the texture each picture takes in turn */
 static NJS_TEXINFO movie_info;
 static NJS_TEXNAME movie_name;
 static NJS_TEXLIST movie_texlist = {&movie_name, 1};
@@ -142,6 +142,10 @@ static int movie_open(struct player *p, const char *name)
     if (!sfd_open(&p->sfd, native_disc_file(name), native_disc_file(name))) {
         return 0;
     }
+    if (!sfd_ahead_start(&p->ahead, &p->sfd)) {
+        sfd_close(&p->sfd);
+        return 0;
+    }
     p->pictures = p->sfd.pictures;
     p->rate = p->sfd.rate;
     p->adx = sa1_adx_whole(p->sfd.sound, p->sfd.sound_bytes) ? p->sfd.sound
@@ -151,10 +155,11 @@ static int movie_open(struct player *p, const char *name)
     return 1;
 }
 
-/* where a movie's frames go: ns decoding, interleaving and loading, and the
- * pictures decoded and shown, told at its close */
-static uint64_t spent_decode, spent_interleave, spent_load;
-static int spent_decoded, spent_shown;
+/* where a movie's frames go: ns taking pictures from the ring and loading
+ * them; the pictures shown, and the takes that found theirs not yet decoded,
+ * told at its close */
+static uint64_t spent_take, spent_load;
+static int spent_late, spent_shown;
 
 static uint64_t movie_now(void)
 {
@@ -168,15 +173,17 @@ static void movie_close(struct player *p)
 {
     if (spent_shown > 0) {
         fprintf(stderr,
-                "sa1: movie time: %d decoded %.2f ms each, %d shown, "
-                "interleave %.2f ms, load %.2f ms each\n",
-                spent_decoded,
-                spent_decoded ? spent_decode / 1e6 / spent_decoded : 0.0,
-                spent_shown, spent_interleave / 1e6 / spent_shown,
+                "sa1: movie time: %d shown, %d late; take %.2f ms, load %.2f "
+                "ms each\n",
+                spent_shown, spent_late,
+                spent_take / 1e6 / (spent_shown + spent_late),
                 spent_load / 1e6 / spent_shown);
     }
-    spent_decode = spent_interleave = spent_load = 0;
-    spent_decoded = spent_shown = 0;
+    spent_take = spent_load = 0;
+    spent_late = spent_shown = 0;
+    if (p->ahead.sfd) {
+        sfd_ahead_stop(&p->ahead);
+    }
     sfd_close(&p->sfd);
     memset(p, 0, sizeof *p);
 }
@@ -192,49 +199,20 @@ static double movie_time(const struct player *p, Sint32 *ncount, Sint32 *tscale)
     return (double)*ncount / *tscale;
 }
 
-/* decode up to picture number, and write it to the texels in YUV422. each U
- * and V serves two rows, as the PowerVR's converter turns YUV420 to YUV422 */
+/* take picture number from those decoded ahead, as YUV422 texels, and load
+ * it. where the decoder hasn't reached it yet, the last loaded stays */
 static void movie_picture(struct player *p, int number)
 {
-    plm_frame_t *frame = NULL;
-    uint16_t *grown;
-    int w, h;
+    uint64_t t0 = movie_now(), t2;
+    const uint16_t *texels = sfd_ahead_take(&p->ahead, number);
+    int w = (int)p->ahead.width, h = (int)p->ahead.height;
 
-    uint64_t t0 = movie_now(), t1, t2;
-
-    while (p->decoded <= number) {
-        if (!(frame = sfd_picture(&p->sfd))) {
-            spent_decode += movie_now() - t0;
-            return;
-        }
-        p->decoded++;
-        spent_decoded++;
-    }
-    t1 = movie_now();
-    spent_decode += t1 - t0;
-    if (!frame) {
+    spent_take += movie_now() - t0;
+    if (!texels) {
+        spent_late++;
         return;
-    }
-    w = (int)frame->width;
-    h = (int)frame->height;
-    grown = realloc(texels, (size_t)w * (size_t)h * 2);
-    if (!grown) {
-        return;
-    }
-    texels = grown;
-    for (int y = 0; y < h; y++) {
-        const uint8_t *luma = frame->y.data + y * frame->y.width;
-        const uint8_t *u = frame->cb.data + (y / 2) * frame->cb.width;
-        const uint8_t *v = frame->cr.data + (y / 2) * frame->cr.width;
-        uint16_t *out = texels + y * w;
-
-        for (int x = 0; x < w; x += 2) {
-            out[x] = (uint16_t)(u[x / 2] | luma[x] << 8);
-            out[x + 1] = (uint16_t)(v[x / 2] | luma[x + 1] << 8);
-        }
     }
     t2 = movie_now();
-    spent_interleave += t2 - t1;
     if (p->shown >= 0) {
         njReleaseTexture(&movie_texlist);
     } else {
@@ -266,7 +244,7 @@ static void movie_picture(struct player *p, int number)
         strip[3] =
             (NJS_TEXTURE_VTX){x + sx, y, 1.0F / 65536.0F, tu + su, tv, 0};
     }
-    njSetTextureInfo(&movie_info, texels, NJD_TEXFMT_RECTANGLE | TEXFMT_YUV422,
+    njSetTextureInfo(&movie_info, (void *)texels, NJD_TEXFMT_RECTANGLE | TEXFMT_YUV422,
                      w, h);
     njSetTextureName(&movie_name, &movie_info, MOVIE_INDEX,
                      NJD_TEXATTR_TYPE_MEMORY | NJD_TEXATTR_GLOBALINDEX);

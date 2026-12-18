@@ -10,6 +10,7 @@
  * own */
 #define PLM_BUFFER_DEFAULT_SIZE (64 * 1024)
 #include "sfd.h"
+#include "spare.h"
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Weverything"
@@ -164,4 +165,106 @@ void sfd_close(struct sfd *s)
     }
     free(s->sound);
     memset(s, 0, sizeof *s);
+}
+
+/* ---- the pictures decoded ahead ---- */
+
+/* the decoder's nap where the ring is full */
+#define AHEAD_NAP_US 2000
+
+static unsigned int ahead_load(const unsigned int *at)
+{
+    return __atomic_load_n(at, __ATOMIC_ACQUIRE);
+}
+
+/* frame as YUV422 texels, its U and V rows each serving two of its rows */
+static void interleave(const plm_frame_t *frame, uint16_t *out)
+{
+    unsigned int w = frame->width;
+
+    for (unsigned int y = 0; y < frame->height; y++, out += w) {
+        const uint8_t *luma = frame->y.data + y * frame->y.width;
+        const uint8_t *u = frame->cb.data + (y / 2) * frame->cb.width;
+        const uint8_t *v = frame->cr.data + (y / 2) * frame->cr.width;
+
+        for (unsigned int x = 0; x < w; x += 2) {
+            out[x] = (uint16_t)(u[x / 2] | luma[x] << 8);
+            out[x + 1] = (uint16_t)(v[x / 2] | luma[x + 1] << 8);
+        }
+    }
+}
+
+static void ahead_run(void *arg)
+{
+    struct sfd_ahead *a = arg;
+    int number = 0;
+    plm_frame_t *frame;
+
+    while (!__atomic_load_n(&a->stop, __ATOMIC_ACQUIRE)) {
+        unsigned int made = a->made;
+
+        if (made - ahead_load(&a->taken) >= SFD_AHEAD) {
+            native_nap_us(AHEAD_NAP_US);
+            continue;
+        }
+        if (!(frame = sfd_picture(a->sfd))) {
+            break;
+        }
+        if (frame->width == a->width && frame->height == a->height) {
+            interleave(frame, a->texels[made % SFD_AHEAD]);
+        }
+        a->numbers[made % SFD_AHEAD] = number++;
+        __atomic_store_n(&a->made, made + 1, __ATOMIC_RELEASE);
+    }
+    __atomic_store_n(&a->ended, 1, __ATOMIC_RELEASE);
+}
+
+int sfd_ahead_start(struct sfd_ahead *a, struct sfd *s)
+{
+    memset(a, 0, sizeof *a);
+    a->sfd = s;
+    a->width = (unsigned int)plm_video_get_width(s->video) & ~1U;
+    a->height = (unsigned int)plm_video_get_height(s->video);
+    for (int i = 0; i < SFD_AHEAD; i++) {
+        if (!(a->texels[i] = malloc((size_t)a->width * a->height * 2))) {
+            sfd_ahead_stop(a);
+            return 0;
+        }
+    }
+    if (!(a->thread = native_spare_start("movie", ahead_run, a))) {
+        sfd_ahead_stop(a);
+        return 0;
+    }
+    return 1;
+}
+
+const uint16_t *sfd_ahead_take(struct sfd_ahead *a, int number)
+{
+    unsigned int made = ahead_load(&a->made);
+
+    while (a->taken != made && a->numbers[a->taken % SFD_AHEAD] < number) {
+        __atomic_store_n(&a->taken, a->taken + 1, __ATOMIC_RELEASE);
+    }
+    if (a->taken != made && a->numbers[a->taken % SFD_AHEAD] == number) {
+        return a->texels[a->taken % SFD_AHEAD];
+    }
+    return NULL;
+}
+
+int sfd_ahead_ended(struct sfd_ahead *a)
+{
+    return __atomic_load_n(&a->ended, __ATOMIC_ACQUIRE) &&
+           a->taken == ahead_load(&a->made);
+}
+
+void sfd_ahead_stop(struct sfd_ahead *a)
+{
+    if (a->thread) {
+        __atomic_store_n(&a->stop, 1, __ATOMIC_RELEASE);
+        native_spare_join(a->thread);
+    }
+    for (int i = 0; i < SFD_AHEAD; i++) {
+        free(a->texels[i]);
+    }
+    memset(a, 0, sizeof *a);
 }

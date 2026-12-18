@@ -9,6 +9,7 @@
 #define SFD_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 
 #include "pl_mpeg.h"
@@ -32,5 +33,31 @@ int sfd_open(struct sfd *s, FILE *scan, FILE *play);
 /* the next picture, or null after the last. it lasts until the next call */
 plm_frame_t *sfd_picture(struct sfd *s);
 void sfd_close(struct sfd *s);
+
+/* the pictures decoded ahead, on a spare thread (spare.h), into a ring of
+ * SFD_AHEAD. each lies as YUV422 texels, as the PowerVR's converter takes
+ * them: a U, then a V, under each luma, each U and V serving two rows. one
+ * thread takes, the decoder's gives, and neither waits on the other */
+#define SFD_AHEAD 4
+struct sfd_ahead {
+    struct sfd *sfd;
+    void *thread;
+    unsigned int width, height;
+    uint16_t *texels[SFD_AHEAD];
+    int numbers[SFD_AHEAD];
+    unsigned int made, taken; /* counts, each written by one thread */
+    int stop, ended;
+};
+
+/* start decoding s ahead. 0 where the ring's memory or the thread fails */
+int sfd_ahead_start(struct sfd_ahead *a, struct sfd *s);
+/* picture number's texels, or null where it isn't decoded yet or lies past
+ * the last. the pictures before it are let go, and it lasts until the next
+ * take. numbers asked for never go down */
+const uint16_t *sfd_ahead_take(struct sfd_ahead *a, int number);
+/* whether the decoder has given its last picture and all are taken */
+int sfd_ahead_ended(struct sfd_ahead *a);
+/* stop the decoder and let the ring go. s stays open */
+void sfd_ahead_stop(struct sfd_ahead *a);
 
 #endif

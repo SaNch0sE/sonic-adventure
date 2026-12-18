@@ -140,9 +140,11 @@ build/engine/tests/texels_rows: engine/tests/texels_rows.c engine/vita/texels.c 
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/texels_rows.c engine/vita/texels.c
 
-build/engine/tests/sfd: engine/tests/sfd.c engine/sa1/sfd.c engine/sa1/sfd.h $(PL_MPEG_FETCHED) $(REPLAY_DEPS)
+build/engine/tests/sfd: engine/tests/sfd.c engine/sa1/sfd.c engine/sa1/sfd.h engine/native/spare.c engine/native/spare.h \
+		$(PL_MPEG_FETCHED) $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(NATIVE_CC) -std=gnu17 -O1 -Wall -Wextra -Werror -Iengine/sa1 -Itools/pl_mpeg -o $@ engine/tests/sfd.c engine/sa1/sfd.c
+	$(Q)$(NATIVE_CC) -std=gnu17 -O1 -Wall -Wextra -Werror -pthread -Iengine/sa1 -Iengine/native -Itools/pl_mpeg -o $@ \
+		engine/tests/sfd.c engine/sa1/sfd.c engine/native/spare.c
 # and the pads, over SDL's virtual gamepads, which need no device or display,
 # with the game's vibration through the slice's own calls: where SDL3 is
 build/engine/tests/vibration.o: engine/native/vibration.c engine/native/native.h engine/mk/replay.mk $(ENGINE_CC)
