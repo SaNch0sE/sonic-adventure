@@ -1576,6 +1576,44 @@ int shifts()
 
 } // namespace
 
+/* a slot's LFO runs on from where its last note left it, as Flycast's
+ * AICA keeps it, unless the program sets LFORE. program 7's slow saw (no
+ * LFORE) plays, is let go, and plays again in the same slot, the lowest
+ * free one: its first frame stands where the LFO has run to, not at the
+ * level the first note started at */
+int lfo_runs_on()
+{
+    static pc::Sound sound;
+    sa_audio_command set[] = {midi(0, 0xc0, 7, 0), midi(0, 0xb0, 7, 127),
+                              midi(0, 0xb0, 10, 64)};
+    sa_audio_command on = midi(0, 0x90, 60, 127), off = midi(0, 0x80, 60, 0);
+    int16_t first[2], again[2], frame[2];
+
+    if (!sound.create() ||
+        place(sound, SA_BANK_PROGRAMS, 0, BANK, programs()) != SA_OK) {
+        return 99;
+    }
+    sound.submit(set, 3);
+    sound.submit(&on, 1);
+    sound.render(first, 1);
+    for (int i = 0; i < 60; i++) {
+        sound.render(frame, 1);
+    }
+    sound.submit(&off, 1);
+    for (int i = 0; i < 300; i++) {
+        sound.render(frame, 1);
+    }
+    sound.submit(&on, 1);
+    sound.render(again, 1);
+    sound.destroy();
+    if (again[0] == first[0]) {
+        fprintf(stderr, "sound: a slot's LFO starts over: %d and %d\n",
+                first[0], again[0]);
+        return 87;
+    }
+    return 0;
+}
+
 int main()
 {
     static pc::Sound sound;
@@ -1592,6 +1630,7 @@ int main()
     failed = failed ? failed : refusals(sound);
     failed = failed ? failed : batches();
     failed = failed ? failed : shifts();
+    failed = failed ? failed : lfo_runs_on();
 
     sound.destroy();
     if (failed) {

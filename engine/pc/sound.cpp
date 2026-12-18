@@ -852,6 +852,9 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
                 continue;
             }
             Voice &v = *take_voice(note);
+            /* the slot's LFO runs on from its last note, as Flycast's AICA
+             * keeps it: only LFORE, bit 15 of 0x1c, starts it over */
+            const double lfo = v.lfo;
             /* the registers are 16-bit words, rNN at split + NN / 2 */
             uint32_t r00 = read16(split), r04 = read16(split + 2);
             uint32_t r10 = read16(split + 8), r14 = read16(split + 10);
@@ -901,6 +904,7 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
             v.input = r20 & 15;
             /* the LFO, from its period's start */
             v.lfo_step = LFO_HZ[r1c >> 10 & 31] / RATE;
+            v.lfo = r1c & 0x8000 ? 0 : lfo;
             v.pitch_wave = static_cast<int>(r1c >> 8 & 3);
             v.pitch_depth = PITCH_CENTS[r1c >> 5 & 7];
             v.level_wave = static_cast<int>(r1c >> 3 & 3);
