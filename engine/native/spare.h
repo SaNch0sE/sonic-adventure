@@ -1,5 +1,5 @@
-/* a thread of the port's own, on a core the game leaves spare: on the Vita
- * its third, beside the sound's mixer; on a PC any. engine/native/spare.c is
+/* a thread of the port's own, on time the game leaves spare: on the Vita
+ * the game's own core, below the game's priority; on a PC any core. engine/native/spare.c is
  * the PC's, engine/vita/spare.c the Vita's */
 #ifndef NATIVE_SPARE_H
 #define NATIVE_SPARE_H
