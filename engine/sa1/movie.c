@@ -1,5 +1,6 @@
 /* MOVIE.BIN on a host. it plays the opening and the stories' movies as
- * modules/movie/movie.c does. pl_mpeg takes sofdec's part. it splits an SFD
+ * modules/movie/movie.c does. pl_mpeg takes sofdec's part, through sfd.c,
+ * which reads an SFD a piece at a time. it splits an SFD
  * into its MPEG-1 pictures and its ADX sound, which sound.c plays. the
  * sound's time picks the picture to show. each is drawn as sofdec's renderer
  * draws it, as a YUV422 texture on a strip over the screen. the slice doesn't
@@ -16,11 +17,7 @@
 #include "ninja/njkamui.h"
 #include "sa1.h"
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Weverything"
-#define PL_MPEG_IMPLEMENTATION
-#include "pl_mpeg.h"
-#pragma clang diagnostic pop
+#include "sfd.h"
 
 /* a movie of the lists: its file and its fades, as MOVIE.BIN's movies */
 struct movie {
@@ -86,9 +83,10 @@ static const int lists[9][3] = {
 #define TEXFMT_YUV422 0x03
 #define MOVIE_INDEX 0x7fff0000U
 
-/* a movie as it plays: its pictures, by pl_mpeg, and its sound's file */
+/* a movie as it plays: its pictures, by pl_mpeg, and its sound's file,
+ * which sfd holds */
 struct player {
-    plm_video_t *video;
+    struct sfd sfd;
     uint8_t *adx;
     int pictures, decoded;
     double rate; /* pictures a second */
@@ -134,104 +132,27 @@ void sbExitSystem(void);
 void set_character_number(int16_t number);
 void stage_set_stage_act(uint8_t stage, uint8_t act);
 
-/* read name's file whole, and split it into the pictures and the ADX file.
- * p->adx is null where the sound's bytes hold no ADX file whole, since
- * ADXT_StartMem reads one to the length its header gives. it returns 0 where
- * it can't read the file, or finds no pictures or frame rate */
+/* open name's file: sfd.c reads it a piece at a time, gathering its ADX
+ * file whole. p->adx is null where the sound's bytes hold no ADX file whole,
+ * since ADXT_StartMem reads one to the length its header gives. it returns 0
+ * where it can't read the file, or finds no pictures or frame rate */
 static int movie_open(struct player *p, const char *name)
 {
-    FILE *file = native_disc_file(name);
-    uint8_t *bytes;
-    long size;
-    size_t adx_bytes = 0, adx_room = 1 << 20;
-    plm_buffer_t *in, *video;
-    plm_demux_t *demux;
-    plm_packet_t *packet;
-
-    if (!file || fseek(file, 0, SEEK_END) != 0 || (size = ftell(file)) <= 0 ||
-        fseek(file, 0, SEEK_SET) != 0 || !(bytes = malloc((size_t)size))) {
-        if (file) {
-            fclose(file);
-        }
+    if (!sfd_open(&p->sfd, native_disc_file(name), native_disc_file(name))) {
         return 0;
     }
-    if (fread(bytes, 1, (size_t)size, file) != (size_t)size) {
-        fclose(file);
-        free(bytes);
-        return 0;
-    }
-    fclose(file);
-    in = plm_buffer_create_with_memory(bytes, (size_t)size, 0);
-    demux = in ? plm_demux_create(in, 1) : NULL;
-    video = demux ? plm_buffer_create_for_appending((size_t)size) : NULL;
-    p->adx = video ? malloc(adx_room) : NULL;
-    if (!p->adx) {
-        if (video) {
-            plm_buffer_destroy(video);
-        }
-        if (demux) {
-            plm_demux_destroy(demux);
-        } else if (in) {
-            plm_buffer_destroy(in);
-        }
-        free(bytes);
-        return 0;
-    }
-    while ((packet = plm_demux_decode(demux))) {
-        if (packet->type == PLM_DEMUX_PACKET_VIDEO_1) {
-            plm_buffer_write(video, packet->data, packet->length);
-        } else if (packet->type == PLM_DEMUX_PACKET_AUDIO_1) {
-            if (adx_bytes + packet->length > adx_room) {
-                size_t next_room = 2 * (adx_bytes + packet->length);
-                uint8_t *grown = realloc(p->adx, next_room);
-
-                if (!grown) {
-                    plm_demux_destroy(demux);
-                    free(bytes);
-                    plm_buffer_destroy(video);
-                    free(p->adx);
-                    p->adx = NULL;
-                    return 0;
-                }
-                p->adx = grown;
-                adx_room = next_room;
-            }
-            memcpy(p->adx + adx_bytes, packet->data, packet->length);
-            adx_bytes += packet->length;
-        }
-    }
-    plm_demux_destroy(demux);
-    free(bytes);
-    plm_buffer_signal_end(video);
-    /* a picture's start code, 0 0 1 0, begins each picture */
-    p->pictures = 0;
-    for (size_t i = 0; i + 3 < video->length; i++) {
-        p->pictures += video->bytes[i] == 0 && video->bytes[i + 1] == 0 &&
-                       video->bytes[i + 2] == 1 && video->bytes[i + 3] == 0;
-    }
-    p->video = plm_video_create_with_buffer(video, 1);
-    if (!p->video) {
-        plm_buffer_destroy(video);
-        free(p->adx);
-        p->adx = NULL;
-        return 0;
-    }
-    p->rate = plm_video_get_framerate(p->video);
-    if (!sa1_adx_whole(p->adx, adx_bytes)) {
-        free(p->adx);
-        p->adx = NULL;
-    }
+    p->pictures = p->sfd.pictures;
+    p->rate = p->sfd.rate;
+    p->adx = sa1_adx_whole(p->sfd.sound, p->sfd.sound_bytes) ? p->sfd.sound
+                                                              : NULL;
     p->decoded = 0;
     p->shown = -1;
-    return p->rate > 0 && p->pictures > 0;
+    return 1;
 }
 
 static void movie_close(struct player *p)
 {
-    if (p->video) {
-        plm_video_destroy(p->video);
-    }
-    free(p->adx);
+    sfd_close(&p->sfd);
     memset(p, 0, sizeof *p);
 }
 
@@ -255,7 +176,7 @@ static void movie_picture(struct player *p, int number)
     int w, h;
 
     while (p->decoded <= number) {
-        if (!(frame = plm_video_decode(p->video))) {
+        if (!(frame = sfd_picture(&p->sfd))) {
             return;
         }
         p->decoded++;

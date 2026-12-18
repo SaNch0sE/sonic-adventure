@@ -135,6 +135,10 @@ build/engine/tests/sound: engine/tests/sound.cpp engine/pc/sound.cpp engine/pc/d
 	$(Q)mkdir -p $(@D)
 	$(Q)$(CXX) $(ENGINE_CXXFLAGS) -I$(ENGINE_INCLUDE) -Iengine/pc -o $@ $< engine/pc/sound.cpp engine/pc/dsp.cpp \
 		build/engine/tests/adx_dcd2.o
+# and the movies' file reader, sfd.c, with pl_mpeg, on a clip of its own
+build/engine/tests/sfd: engine/tests/sfd.c engine/sa1/sfd.c engine/sa1/sfd.h $(PL_MPEG_FETCHED) $(REPLAY_DEPS)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -O1 -Wall -Wextra -Werror -Iengine/sa1 -Itools/pl_mpeg -o $@ engine/tests/sfd.c engine/sa1/sfd.c
 # and the pads, over SDL's virtual gamepads, which need no device or display,
 # with the game's vibration through the slice's own calls: where SDL3 is
 build/engine/tests/vibration.o: engine/native/vibration.c engine/native/native.h engine/mk/replay.mk $(ENGINE_CC)
@@ -164,7 +168,7 @@ build/engine/abi/capture-sh4.ok:
 	$(Q)touch $@
 engine-test: engine-test-replay
 engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/engine/tests/device \
-		build/engine/tests/blend build/engine/tests/sound build/engine/abi/capture.ok \
+		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/abi/capture.ok \
 		$(if $(ENGINE_SH4),build/engine/abi/capture-sh4.ok) \
 		$(if $(SDL3_LIBS),build/engine/tests/input)
 	$(Q)build/engine/tests/replay
@@ -172,6 +176,7 @@ engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/
 	$(Q)$(DEVICE_RUN) build/engine/tests/device
 	$(Q)build/engine/tests/blend
 	$(Q)build/engine/tests/sound
+	$(Q)build/engine/tests/sfd
 	$(Q)$(if $(SDL3_LIBS),build/engine/tests/input)
 	@$(call status,pc,the disc's readers$(comma) a picture's lifetimes$(comma) the raster as its device fails$(comma) the blend list's resolve$(comma) sound$(comma)$(if $(SDL3_LIBS), the pads$(comma)) and the capture's layout in C17$(if $(ENGINE_SH4),$(comma) C++17 and SH-4,$(comma) C++17))
 .PHONY: engine-test-replay
