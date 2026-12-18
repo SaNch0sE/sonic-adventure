@@ -137,6 +137,26 @@ static uint32_t from_rows(const uint8_t *texels, uint32_t format, uint32_t w, ui
     return pair[x & 1];
 }
 
+/* plain rows, as a picture of a movie lies: each row made in ordinary memory, which the cache holds, then copied out
+ * whole. the GPU's memory, which the CPU writes past the cache, takes a row's copy far faster than a texel at a time */
+static void write_rows(const uint8_t *texels, const struct texels *t, uint8_t *to)
+{
+    uint32_t row[SIDE_MOST];
+    uint32_t w = t->width, across = t->linear, size = t->format == TEXELS_8888 ? 4 : 2;
+
+    memset(row, 0, sizeof row);
+    for (uint32_t y = 0; y < t->height; y++, texels += w * 2, to += across * size) {
+        if (t->format == TEXELS_8888) {
+            for (uint32_t x = 0; x < w; x += 2) {
+                yuv(u16(texels + x * 2), u16(texels + x * 2 + 2), row + x);
+            }
+        } else {
+            memcpy(row, texels, w * 2);
+        }
+        memcpy(to, row, across * size);
+    }
+}
+
 void texels_write(const uint8_t *chunk, const struct texels *t, void *to)
 {
     const uint8_t *texels = chunk + 16;
@@ -145,6 +165,10 @@ void texels_write(const uint8_t *chunk, const struct texels *t, void *to)
     struct layout l;
 
     layout_of(chunk, t->width, &l);
+    if (l.rows && t->linear) {
+        write_rows(texels, t, to);
+        return;
+    }
     if (l.rows) {
         uint32_t across = t->linear ? t->linear : t->width;
         uint32_t m = t->width < t->height ? t->width : t->height;
