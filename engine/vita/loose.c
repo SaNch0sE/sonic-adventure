@@ -163,15 +163,19 @@ uint32_t loose_triangles(const sa_triangles *t, const sa_point *points, const sa
             const sa_point *p = &points[t->form == SA_TRIANGLES_FAN && k == 0 ? 0 : first + k];
 
             if (t->flags & SA_TRIANGLES_SCREEN) {
-                on_screen(p->at[0], p->at[1], p->at[2], out->at);
+                /* the GPU keeps no depth past 1, which the Dreamcast's 1/z passes where a 2D draw lies nearer than 1, as
+                 * the title's logo does at 0.6. so the strip lies at 1 at the nearest, as a sprite of the screen's
+                 * own, and the sort still takes its own depth */
+                on_screen(p->at[0], p->at[1], p->at[2] > 1.0F ? p->at[2] : 1.0F, out->at);
+                zs[i] += p->at[2] / 3.0F;
             } else {
                 float world[3], view[3];
 
                 placed(t->object_to_world, p->at, world);
                 placed(v->world_to_view, world, view);
                 in_view(v, view, out->at);
+                zs[i] += out->at[2] / 3.0F;
             }
-            zs[i] += out->at[2] / 3.0F;
             out->uv[0] = p->uv[0];
             out->uv[1] = p->uv[1];
             out->base = p->color;
