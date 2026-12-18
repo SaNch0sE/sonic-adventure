@@ -82,6 +82,22 @@ engine-bitmap-queue: build/engine/tests/bitmap_queue
 	@$(call status,bitmap queue,a queued message window drawn before the frame's end shows its new page)
 .PHONY: engine-bitmap-queue
 
+# The port's skip, src/event/skip.c, for the host under NONMATCHING.
+# engine/tests/skip_guard.c links it with stand-ins for the game, and checks
+# that Start skips only on a fresh press past the event's first second
+SKIP_GUARD_TESTED := engine/tests/skip_guard.c src/event/skip.c
+build/engine/tests/skip_guard: $(SKIP_GUARD_TESTED) $(NATIVE_PRELUDE) engine/engine.mk $(ENGINE_CLANG)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -g -Wall -Wextra -Werror -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast \
+		-Wno-missing-field-initializers -DNONMATCHING $(REGION_CPP) -include engine/native/prelude.h -Isrc -I. \
+		-idirafter sdk/include -MD -MP -MF $@.d -o $@ $(SKIP_GUARD_TESTED) -lm
+-include build/engine/tests/skip_guard.d
+engine-test: engine-skip-guard
+engine-skip-guard: build/engine/tests/skip_guard
+	$(Q)build/engine/tests/skip_guard
+	@$(call status,skip guard,Start skips an event only on a fresh press past its first second)
+.PHONY: engine-skip-guard
+
 # The game's side of the ABI's mode. engine-test builds the game's frame end,
 # src/system/pace.c, for the host, under NONMATCHING and with the Dreamcast
 # engine's sa_dc.h, and links it with engine/tests/pace.c, an engine of the

@@ -33,6 +33,12 @@ int skip_owed;
 static Bool skip_pressed;
 /* Start's bit on the first pad at the last frame's end */
 static Uint32 start_held;
+/* the vsyncs an event has held control, counted up to SKIP_GUARD */
+static int control_vsyncs;
+
+/* a second: Start skips nothing until an event has held control this long.
+ * a tap meant for a menu or the scene before lands in it */
+#define SKIP_GUARD 60
 
 /* control has come back: the curtain lifts. after a collapse each slot
  * takes back its volume, and play takes back its pacing where the collapse
@@ -63,6 +69,12 @@ void skip_frame(void)
 
     start_held = start;
     skip_owed = 0;
+    if (!event_in_control()) {
+        control_vsyncs = 0;
+    } else if (control_vsyncs < SKIP_GUARD) {
+        control_vsyncs += frame_interval;
+        pressed = 0;
+    }
     if (!event_in_control()) {
         if (skip_pressed) {
             skip_end();
