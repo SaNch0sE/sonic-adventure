@@ -37,7 +37,7 @@ static struct {
     uint32_t lights, sprites, strips, pink; /* the CPU's, and sets whose texture is lacking */
     uint32_t runs, sorted, pieces, cut;
     uint32_t made; /* textures made on core 1 */
-    unsigned long long reading, swapping, making;
+    unsigned long long reading, swapping, making, drawing_ms, resting;
 } told;
 
 /* ---- shaders ---- */
@@ -1040,8 +1040,19 @@ static void blend_put(const float u[UNIFORMS][4], const struct scene_vertex *a, 
 
 static float point_zs[POINTS / 3]; /* the depths of the triangles about to be added */
 
+static void on_draw_timed(const sa_draw *d, struct scene_mesh *mesh, const struct scene_list *list,
+                          const struct scene_shade *shade, const sa_view *v);
 static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scene_list *list, const struct scene_shade *shade,
                     const sa_view *v)
+{
+    unsigned long long before = sceKernelGetSystemTimeWide();
+
+    on_draw_timed(d, mesh, list, shade, v);
+    told.drawing_ms += sceKernelGetSystemTimeWide() - before;
+}
+
+static void on_draw_timed(const sa_draw *d, struct scene_mesh *mesh, const struct scene_list *list,
+                          const struct scene_shade *shade, const sa_view *v)
 {
     const float *w = d->object_to_world, *look = v->world_to_view;
     const sa_shade *sh = &shade->shade;
@@ -1204,7 +1215,9 @@ static void on_end(const sa_cap_end *e)
     if (!drawing) {
         return;
     }
+    before = sceKernelGetSystemTimeWide();
     the_rest();
+    told.resting += sceKernelGetSystemTimeWide() - before;
     before = sceKernelGetSystemTimeWide();
     vita2d_end_drawing();
     vita2d_swap_buffers();
@@ -1259,6 +1272,30 @@ void gxm_wait(void)
     }
 }
 
+/* each WINDOW pictures, what core 1 spent on them: a part of the game, as the title, apart from the rest */
+#define WINDOW 120
+static void window_tell(void)
+{
+    static uint32_t pictures, sets, draws, sorted, sprites, strips, made;
+    static unsigned long long reading, making, drawing_ms, resting, swapping;
+
+    if (told.pictures - pictures < WINDOW) {
+        return;
+    }
+    fprintf(stderr, "picture: %u-%u: models %.2f ms, the see-through sorted and put %.2f, the swap %.2f\n", pictures,
+            told.pictures, (double)(told.drawing_ms - drawing_ms) / 1000 / WINDOW,
+            (double)(told.resting - resting) / 1000 / WINDOW, (double)(told.swapping - swapping) / 1000 / WINDOW);
+    fprintf(stderr, "picture: %u-%u: %.2f ms a picture on core 1, %.2f of it making %u textures; %u sets, %u draws, "
+            "%u sorted, %u sprites, %u strips a picture\n", pictures, told.pictures,
+            (double)(told.reading - reading) / 1000 / WINDOW, (double)(told.making - making) / 1000 / WINDOW,
+            told.made - made, (told.sets - sets) / WINDOW, (told.draws - draws) / WINDOW,
+            (told.sorted - sorted) / WINDOW, (told.sprites - sprites) / WINDOW, (told.strips - strips) / WINDOW);
+    pictures = told.pictures, sets = told.sets, draws = told.draws, sorted = told.sorted;
+    sprites = told.sprites, strips = told.strips, made = told.made;
+    reading = told.reading, making = told.making;
+    drawing_ms = told.drawing_ms, resting = told.resting, swapping = told.swapping;
+}
+
 static int draw_thread(SceSize size, void *unused)
 {
     uint32_t at = 0;
@@ -1272,6 +1309,7 @@ static int draw_thread(SceSize size, void *unused)
         before = sceKernelGetSystemTimeWide();
         scene_take(&sink, hand[at].records, hand[at].bytes);
         told.reading += sceKernelGetSystemTimeWide() - before;
+        window_tell();
         at ^= 1;
         sceKernelSignalSema(taken, 1);
     }
