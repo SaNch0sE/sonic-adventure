@@ -100,7 +100,7 @@ std::vector<uint8_t> programs()
     put32(b, 4, 1);
     put32(b, 8, static_cast<uint32_t>(b.size()));
     put32(b, 0x10, 0x5e0); /* the programs' table */
-    put32(b, 0x14, 7);
+    put32(b, 0x14, 8);
     put32(b, 0x5e0, 0x40); /* program 0 */
     put32(b, 0x40, 0x58); /* its layer 0 */
     put32(b, 0x58, 1); /* one split */
@@ -180,6 +180,16 @@ std::vector<uint8_t> programs()
     for (uint32_t i = 0; i < 400; i++) {
         put16(b, 0x800 + 2 * i, i & 1 ? 0xc000 : 0x4000);
     }
+    /* program 7: program 0's split from 0xba8 under a slow saw LFO on its
+     * level, LFOF 24 (14.4 Hz), 24 dB. the AICA reads its LFO's wave from a
+     * table of 256 steps, so the level holds for each 256th of the period,
+     * here 12 frames */
+    put32(b, 0x5fc, 0xb90);
+    put32(b, 0xb90, 0xba0);
+    put32(b, 0xba0, 1);
+    put32(b, 0xba4, 0xba8);
+    memcpy(b.data() + 0xba8, b.data() + s, 0x30);
+    put16(b, 0xba8 + 14, 24 << 10 | 7); /* LFOF 24, saw, 24 dB */
     /* a table of levels at 0x780: 127 but for volume 106's 115. volume 106
      * takes 24 steps of total level, 9 dB, where a bank without a table
      * takes 12 */
@@ -737,6 +747,18 @@ int check(pc::Sound &sound)
         return 17;
     }
     sound.render(lfo, 150);
+    /* a slow LFO's level holds through each step of its table, and moves
+     * between them */
+    sa_audio_command stepped[] = {midi(0, 0xc3, 7, 0), midi(0, 0x93, 60, 127)};
+
+    sound.submit(stepped, 2);
+    sound.render(lfo, 40);
+    if (lfo[2 * 2] != lfo[2 * 9] || lfo[2 * 2] == lfo[2 * 30]) {
+        fprintf(stderr, "sound: the slow LFO gives %d %d %d\n", lfo[2 * 2],
+                lfo[2 * 9], lfo[2 * 30]);
+        return 40;
+    }
+    sound.render(lfo, 400);
     /* the filter at 0x1600: a constant sample rises to its level over some
      * frames. unfiltered, it plays at its level at once */
     sa_audio_command closed[] = {midi(0, 0xc3, 4, 0), midi(0, 0x93, 60, 127)};
@@ -890,11 +912,11 @@ int faults(pc::Sound &sound)
     /* a bank that ends with its last split is whole, and a byte shorter
      * isn't */
     ends = good;
-    ends.resize(0xb88);
+    ends.resize(0xbd8);
     if (place(sound, SA_BANK_PROGRAMS, 1, there, ends) != SA_OK) {
         return 44;
     }
-    ends.resize(0xb87);
+    ends.resize(0xbd7);
     if (place(sound, SA_BANK_PROGRAMS, 1, there, ends) != SA_ERR_INVALID) {
         return 45;
     }
@@ -1353,10 +1375,10 @@ int refusals(pc::Sound &sound)
 }
 
 /* commands for port 0's channel 0, and the notes a sound that carries them
- * out in order leaves unplayed. a command takes program 0 or 7, or plays key
- * 60. programs()'s program 0 plays the key, and its bank holds no program 7.
+ * out in order leaves unplayed. a command takes program 0 or 8, or plays key
+ * 60. programs()'s program 0 plays the key, and its bank holds no program 8.
  * so the count tells a command lost, carried out twice or out of its place.
- * a batch of two or more ends on program 7 and a note, so the count tells
+ * a batch of two or more ends on program 8 and a note, so the count tells
  * its last command too */
 struct Script {
     uint32_t seed = 1;
@@ -1370,7 +1392,7 @@ struct Script {
         for (uint32_t left = count; left != 0; left--) {
             seed = seed * 1103515245 + 12345;
             if (left == 2 || (left != 1 && (seed >> 16) % 3 == 0)) {
-                program = left == 2 || (seed >> 20 & 1) != 0 ? 7 : 0;
+                program = left == 2 || (seed >> 20 & 1) != 0 ? 8 : 0;
                 commands.push_back(midi(0, 0xc0, program, 0));
             } else {
                 unplayed += program != 0;

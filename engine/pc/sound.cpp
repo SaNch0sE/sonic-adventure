@@ -997,12 +997,13 @@ int32_t Sound::loop_first(Voice &v)
 }
 
 /* the LFO's frame: pitch, a factor of the step, and gain. a wave is a saw,
- * square or triangle, or noise drawn anew each 256th of its period. pitch
- * swings both ways, and gain only falls, as far as its depth */
+ * square or triangle, or noise drawn anew each 256th of its period. as the
+ * AICA reads each from a table of 256 steps, its value holds through each
+ * 256th. pitch swings both ways, and gain only falls, as far as its depth */
 void Sound::lfo_frame(Voice &v, double &pitch, double &gain)
 {
-    double p = v.lfo, swing, fall;
-    uint32_t step = static_cast<uint32_t>(p * 256);
+    uint32_t step = static_cast<uint32_t>(v.lfo * 256);
+    double p = step / 256.0, swing, fall;
 
     if (step != v.noise_step) {
         v.noise = v.noise * 1103515245U + 12345U;
@@ -1192,6 +1193,11 @@ uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most, double rate,
     double y1 = v.filter_y1, y2 = v.filter_y2;
     uint32_t have = ~0U, n = 0;
     float a = 0, rise = 0;
+    /* the LFO's pitch and gain hold through each 256th of its period, its
+     * table's step, so they are worked out as the step changes */
+    uint32_t lfo_at = ~0U;
+    float lfo_gain = 1;
+    uint64_t lfo_advance = 0;
 
     for (; n < most; n++) {
         uint32_t at = static_cast<uint32_t>(position >> 32);
@@ -1228,8 +1234,6 @@ uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most, double rate,
             x = static_cast<float>(y);
         }
         if (LFO) {
-            float swing = 0, fall = 0;
-
             if (lfo >> 24 != v.noise_step) {
                 v.noise = v.noise * 1103515245U + 12345U;
                 v.noise_value = (v.noise >> 8 & 0xffff) / 32768.0 - 1.0;
@@ -1237,19 +1241,20 @@ uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most, double rate,
             }
             /* a triangle from 0 up, down through 0 and back, in turns of the
              * phase: its fold is the size of a signed number */
+            const uint32_t phase = lfo & 0xff000000U;
             auto wave = [&](int kind, bool both) {
                 const float whole = 1 / 4294967296.0F;
 
                 switch (kind) {
                 case WAVE_SAW:
                     return both ? static_cast<float>(
-                                      static_cast<int32_t>(lfo - (1U << 31))) *
+                                      static_cast<int32_t>(phase - (1U << 31))) *
                                       (2 * whole)
-                                : 1 - static_cast<float>(lfo) * whole;
+                                : 1 - static_cast<float>(phase) * whole;
                 case WAVE_SQUARE:
-                    return lfo < 1U << 31 ? 1.0F : both ? -1.0F : 0.0F;
+                    return phase < 1U << 31 ? 1.0F : both ? -1.0F : 0.0F;
                 case WAVE_TRIANGLE: {
-                    uint32_t turned = both ? lfo + (1U << 30) : lfo + (1U << 31);
+                    uint32_t turned = both ? phase + (1U << 30) : phase + (1U << 31);
                     uint32_t size =
                         turned < 1U << 31 ? turned : 0U - turned;
 
@@ -1261,16 +1266,23 @@ uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most, double rate,
                         both ? v.noise_value : (v.noise_value + 1) / 2);
                 }
             };
-            if (v.pitch_depth != 0) {
-                swing = wave(v.pitch_wave, true);
+            if (lfo >> 24 != lfo_at) {
+                float swing = 0, fall = 0;
+
+                lfo_at = lfo >> 24;
+                if (v.pitch_depth != 0) {
+                    swing = wave(v.pitch_wave, true);
+                }
+                if (v.level_depth != 0) {
+                    fall = wave(v.level_wave, false);
+                }
+                lfo_gain = v.level_depth != 0 ? envelope_gain(fall * level_depth) : 1;
+                lfo_advance = static_cast<uint64_t>(static_cast<uint32_t>(
+                                  step28 * small_exp2(swing * pitch_depth)))
+                              << 4;
             }
-            if (v.level_depth != 0) {
-                fall = wave(v.level_wave, false);
-                x *= envelope_gain(fall * level_depth);
-            }
-            position += static_cast<uint64_t>(static_cast<uint32_t>(
-                            step28 * small_exp2(swing * pitch_depth)))
-                        << 4;
+            x *= lfo_gain;
+            position += lfo_advance;
             lfo += lfo_step;
         } else {
             position += step;
