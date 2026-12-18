@@ -136,6 +136,10 @@ build/engine/tests/sound: engine/tests/sound.cpp engine/pc/sound.cpp engine/pc/d
 	$(Q)$(CXX) $(ENGINE_CXXFLAGS) -I$(ENGINE_INCLUDE) -Iengine/pc -o $@ $< engine/pc/sound.cpp engine/pc/dsp.cpp \
 		build/engine/tests/adx_dcd2.o
 # and the movies' file reader, sfd.c, with pl_mpeg, on a clip of its own
+build/engine/tests/vita_order: engine/tests/vita_order.c engine/vita/order.c engine/vita/order.h $(REPLAY_DEPS)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/vita_order.c engine/vita/order.c
+
 build/engine/tests/texels_rows: engine/tests/texels_rows.c engine/vita/texels.c engine/vita/texels.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/texels_rows.c engine/vita/texels.c
@@ -174,7 +178,7 @@ build/engine/abi/capture-sh4.ok:
 	$(Q)touch $@
 engine-test: engine-test-replay
 engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/engine/tests/device \
-		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/tests/texels_rows build/engine/abi/capture.ok \
+		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/tests/texels_rows build/engine/tests/vita_order build/engine/abi/capture.ok \
 		$(if $(ENGINE_SH4),build/engine/abi/capture-sh4.ok) \
 		$(if $(SDL3_LIBS),build/engine/tests/input)
 	$(Q)build/engine/tests/replay
@@ -184,6 +188,7 @@ engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/
 	$(Q)build/engine/tests/sound
 	$(Q)build/engine/tests/sfd
 	$(Q)build/engine/tests/texels_rows
+	$(Q)build/engine/tests/vita_order
 	$(Q)$(if $(SDL3_LIBS),build/engine/tests/input)
 	@$(call status,pc,the disc's readers$(comma) a picture's lifetimes$(comma) the raster as its device fails$(comma) the blend list's resolve$(comma) sound$(comma)$(if $(SDL3_LIBS), the pads$(comma)) and the capture's layout in C17$(if $(ENGINE_SH4),$(comma) C++17 and SH-4,$(comma) C++17))
 .PHONY: engine-test-replay

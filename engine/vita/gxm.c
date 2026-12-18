@@ -3,6 +3,7 @@
  *
  * depth is 1/z, as the PowerVR compares it, and larger is nearer */
 #include "gxm.h"
+#include "order.h"
 
 #include <arm_neon.h>
 #include <malloc.h>
@@ -529,10 +530,7 @@ static struct item {
     int16_t box[4]; /* where it lies on the screen: left, top, right, bottom */
     int32_t next; /* in its batch */
 } items[ITEMS];
-static struct place {
-    float z;
-    uint32_t item; /* and SCREEN */
-} places[ITEMS];
+static struct order_place places[ITEMS]; /* each item's depth, and its number and SCREEN */
 static uint32_t item_count;
 /* triangles drawn by one call. a triangle joins an earlier batch of its kind where nothing between them touches it */
 #define BATCHES 8192
@@ -580,7 +578,7 @@ static void item_put(float z, uint32_t what, uint32_t first, const float at[3][3
     }
     item->what = what & ~SCREEN;
     item->first = first;
-    places[item_count] = (struct place){z, item_count | (what & SCREEN)};
+    places[item_count] = (struct order_place){z, item_count | (what & SCREEN)};
     item_count++;
 }
 
@@ -834,32 +832,12 @@ static void run_add(uint32_t count, const sa_cap_material *m, uint32_t fog, uint
     points_count += count;
 }
 
-/* farther first. merge sort, which keeps the order given of those as far */
-static int goes_before(const struct place *a, const struct place *b)
+/* farther first, those as far in the order given, the screen's last (order.c) */
+static const struct order_place *places_sort(void)
 {
-    return (a->item ^ b->item) & SCREEN ? (b->item & SCREEN) != 0 : a->z >= b->z;
-}
+    static struct order_place other[ITEMS];
 
-static const struct place *places_sort(void)
-{
-    static struct place other[ITEMS];
-    struct place *from = places, *to = other;
-
-    for (uint32_t w = 1; w < item_count; w *= 2) {
-        for (uint32_t at = 0; at < item_count; at += 2 * w) {
-            uint32_t a = at, a_end = at + w < item_count ? at + w : item_count;
-            uint32_t b = a_end, b_end = at + 2 * w < item_count ? at + 2 * w : item_count;
-
-            for (uint32_t k = at; k < b_end; k++) {
-                to[k] = b >= b_end || (a < a_end && goes_before(&from[a], &from[b])) ? from[a++] : from[b++];
-            }
-        }
-        struct place *swap = from;
-
-        from = to;
-        to = swap;
-    }
-    return from;
+    return order_places(places, other, item_count, SCREEN);
 }
 
 static int touch(const int16_t a[4], const int16_t b[4])
@@ -868,7 +846,7 @@ static int touch(const int16_t a[4], const int16_t b[4])
 }
 
 /* the sorted triangles in batches. it returns their count */
-static uint32_t batches_make(const struct place *sorted)
+static uint32_t batches_make(const struct order_place *sorted)
 {
     uint32_t count = 0;
 
