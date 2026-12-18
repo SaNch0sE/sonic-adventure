@@ -55,9 +55,24 @@
 #ifdef NONMATCHING
 /* bits of a save's flags that the port keeps. each is set where its toggle,
  * 16:9 or 60 fps, was on as the save was last stored. no shipped code tests
- * or sets either bit */
+ * or sets either bit. a Japanese save keeps no languages, and takes 0x10 and
+ * 0x20. outside Japan those are the text's language, whose 1, Japanese,
+ * 0x10 was read as: the port takes the two bits left, 0x01 and 0x80 */
+#if REGION > REGION_JAPAN
+#define SAVE_WIDE 0x01
+#define SAVE_FAST 0x80
+#else
 #define SAVE_WIDE 0x10
 #define SAVE_FAST 0x20
+#endif
+#if REGION > REGION_JAPAN
+/* the port's bits lie apart from the game's own: SAVE_NO_MESSAGES and the
+ * two languages */
+_Static_assert(((SAVE_WIDE | SAVE_FAST) &
+                (SAVE_NO_MESSAGES | (SAVE_VOICE_MASK << SAVE_VOICE_SHIFT) |
+                 (SAVE_TEXT_MASK << SAVE_TEXT_SHIFT))) == 0,
+               "the port's bits of a save's flags lie in the game's own");
+#endif
 #endif
 
 /* a time as a save keeps it. frames counts sixtieths of a second, but
