@@ -2406,7 +2406,9 @@ class PlayMath(unittest.TestCase):
         # the tables, which the host's reference of each build writes. Each program links the objects of one
         # build: the fast path's test in either answer, asm2c.py's test the host's reference by PLAY_MATH, SA1's
         # adapter's test the slice's reference, and the slice the fast path
-        engine = {name: (ROOT / name).read_text() for name in tracked('engine')}
+        # engine/tests/data/ holds the tests' binary fixtures, which no make -n reads
+        engine = {name: (ROOT / name).read_text() for name in tracked('engine')
+                  if not name.startswith('engine/tests/data/')}
         with checkout({**PINNED, **SEARCHED, **engine, 'config/jp/advertise/splits.txt': ''}) as root:
             status, output = make(root, '-n', '-p', 'engine-play-math', 'engine-native-tools', 'CC=true')
         self.assertEqual(status, 0, output[:3000])
