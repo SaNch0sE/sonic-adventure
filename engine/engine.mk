@@ -146,13 +146,15 @@ engine-save: build/engine/tests/save
 # reaches. The link takes each name it lacks at 0, as owner.mk's link of
 # Kamui's frame does, so the test runs where that one does, on x86-64
 # Linux. texture.c includes a header for each of those tables, so each
-# object's .d file keeps its headers
+# object's .d file keeps its headers. its text table comes from make's stub,
+# written without the disc
 ifeq ($(HOST),Linux x86_64)
 TEXTURE_TESTED := engine/tests/texture.c src/system/texture.c
 TEXTURE_OBJ := $(TEXTURE_TESTED:%.c=build/engine/tests/texture-obj/%.o)
-$(TEXTURE_OBJ): build/engine/tests/texture-obj/%.o: %.c engine/engine.mk $(ENGINE_CC)
+$(TEXTURE_OBJ): build/engine/tests/texture-obj/%.o: %.c engine/engine.mk $(ENGINE_CC) | build/stub/src/system/texture/text.inc
 	$(Q)mkdir -p $(@D)
-	$(Q)$(CC) -std=gnu17 -Wall -Wextra -Werror -Wno-unused-variable -fno-pie -DNONMATCHING $(REGION_CPP) -Isrc -Imodules \
+	$(Q)$(CC) -std=gnu17 -Wall -Wextra -Werror -Wno-unused-variable -Wno-sign-compare -fno-pie -DNONMATCHING $(REGION_CPP) -Isrc -Imodules \
+		-Ibuild/stub/src \
 		-idirafter sdk/include -MD -MP -MF $(@:.o=.d) -c -o $@ $<
 -include $(TEXTURE_OBJ:.o=.d)
 build/engine/tests/texture: $(TEXTURE_OBJ)

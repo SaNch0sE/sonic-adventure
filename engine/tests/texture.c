@@ -22,6 +22,9 @@
  * start of those of over. before, inside and after keep their names in
  * elsewhere. named, under and over keep their records outside memory, and
  * so does slot, the stage's first slot's list */
+/* the text language load_texlist renames textures for. its stand-in's
+ * textures hold no names, so it is one no rename names */
+int text_language = -1;
 static NJS_TEXNAME elsewhere[1];
 static struct {
     NJS_TEXLIST before;
