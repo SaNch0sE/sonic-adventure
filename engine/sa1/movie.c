@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "native.h"
 #include "ninja/njkamui.h"
@@ -150,8 +151,32 @@ static int movie_open(struct player *p, const char *name)
     return 1;
 }
 
+/* where a movie's frames go: ns decoding, interleaving and loading, and the
+ * pictures decoded and shown, told at its close */
+static uint64_t spent_decode, spent_interleave, spent_load;
+static int spent_decoded, spent_shown;
+
+static uint64_t movie_now(void)
+{
+    struct timespec time;
+
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    return (uint64_t)time.tv_sec * 1000000000ULL + (uint64_t)time.tv_nsec;
+}
+
 static void movie_close(struct player *p)
 {
+    if (spent_shown > 0) {
+        fprintf(stderr,
+                "sa1: movie time: %d decoded %.2f ms each, %d shown, "
+                "interleave %.2f ms, load %.2f ms each\n",
+                spent_decoded,
+                spent_decoded ? spent_decode / 1e6 / spent_decoded : 0.0,
+                spent_shown, spent_interleave / 1e6 / spent_shown,
+                spent_load / 1e6 / spent_shown);
+    }
+    spent_decode = spent_interleave = spent_load = 0;
+    spent_decoded = spent_shown = 0;
     sfd_close(&p->sfd);
     memset(p, 0, sizeof *p);
 }
@@ -175,12 +200,18 @@ static void movie_picture(struct player *p, int number)
     uint16_t *grown;
     int w, h;
 
+    uint64_t t0 = movie_now(), t1, t2;
+
     while (p->decoded <= number) {
         if (!(frame = sfd_picture(&p->sfd))) {
+            spent_decode += movie_now() - t0;
             return;
         }
         p->decoded++;
+        spent_decoded++;
     }
+    t1 = movie_now();
+    spent_decode += t1 - t0;
     if (!frame) {
         return;
     }
@@ -202,6 +233,8 @@ static void movie_picture(struct player *p, int number)
             out[x + 1] = (uint16_t)(v[x / 2] | luma[x + 1] << 8);
         }
     }
+    t2 = movie_now();
+    spent_interleave += t2 - t1;
     if (p->shown >= 0) {
         njReleaseTexture(&movie_texlist);
     } else {
@@ -238,6 +271,8 @@ static void movie_picture(struct player *p, int number)
     njSetTextureName(&movie_name, &movie_info, MOVIE_INDEX,
                      NJD_TEXATTR_TYPE_MEMORY | NJD_TEXATTR_GLOBALINDEX);
     njLoadTexture(&movie_texlist);
+    spent_load += movie_now() - t2;
+    spent_shown++;
     p->shown = number;
 }
 

@@ -36,7 +36,8 @@ static struct {
     uint32_t pictures, draws, sets, shaders, errors, palettes;
     uint32_t lights, sprites, strips, pink; /* the CPU's, and sets whose texture is lacking */
     uint32_t runs, sorted, pieces, cut;
-    unsigned long long reading, swapping;
+    uint32_t made; /* textures made on core 1 */
+    unsigned long long reading, swapping, making;
 } told;
 
 /* ---- shaders ---- */
@@ -416,7 +417,11 @@ static struct gxm_texture *texture_of(uint32_t id)
         return NULL;
     }
     if (!named[at].texture && named[at].texels) {
+        unsigned long long before = sceKernelGetSystemTimeWide();
+
         named[at].texture = textures_make(named[at].texels, named[at].bytes);
+        told.making += sceKernelGetSystemTimeWide() - before;
+        told.made++;
         free(named[at].texels);
         named[at].texels = NULL;
     }
@@ -1390,6 +1395,8 @@ void gxm_report(void)
     fprintf(stderr, "picture: %u drawn; a picture: %u draws, %u sets, %.2f ms on core 1, %.2f of it the end and the swap\n",
             told.pictures, told.draws / told.pictures, told.sets / told.pictures,
             (double)told.reading / 1000 / told.pictures, (double)told.swapping / 1000 / told.pictures);
+    fprintf(stderr, "picture: %u textures made on core 1, %.2f ms each, %.2f ms a picture\n", told.made,
+            told.made ? (double)told.making / 1000 / told.made : 0.0, (double)told.making / 1000 / told.pictures);
     fprintf(stderr, "picture: the CPU placed %u sprites, %u strips, %u lit models, in %u runs; %u lacking textures; %u records refused\n",
             told.sprites, told.strips, told.lights, told.runs, told.pink, scene_counts.refused);
     fprintf(stderr, "picture: %u textures, %u KB, %u refused; %u meshes, at most %u, %u KB at most; %u shaders; %u palettes; %u errors\n",
