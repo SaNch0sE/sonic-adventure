@@ -1182,6 +1182,11 @@ static void begin_picture(void)
     if (camera_cut_since(tick - last_tick) && picture_number != 0) {
         picture.flags = SA_PICTURE_CUT;
     }
+    /* wide_apply sets the aspect between frames, so it holds for the whole
+     * picture */
+    if (port_draw_aspect != 1.0F) {
+        picture.flags |= SA_PICTURE_WIDE;
+    }
     tick_before = last_tick;
     last_tick = tick;
     picture_at = records_used;

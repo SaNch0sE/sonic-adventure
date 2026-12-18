@@ -622,7 +622,8 @@ static void palettes_ready(void)
 
 static void on_picture(const sa_cap_picture *p)
 {
-    const float width = SCREEN_H * 4.0F / 3.0F;
+    /* a 16:9 picture fills the screen. the Vita's 960 by 544 is 0.7% narrower than 16:9 */
+    const float width = p->flags & SA_PICTURE_WIDE ? (float)SCREEN_W : SCREEN_H * 4.0F / 3.0F;
     SceGxmContext *c;
     uint8_t *table;
 
@@ -635,7 +636,7 @@ static void on_picture(const sa_cap_picture *p)
         fragments[i].uniforms = NULL;
     }
     palettes_new = 1;
-    vita2d_set_clear_color(0xff000000U); /* the bars; background() fills the 4:3 */
+    vita2d_set_clear_color(0xff000000U); /* the bars; background() fills the picture */
     vita2d_start_drawing();
     vita2d_clear_screen();
     drawing = 1;
@@ -651,7 +652,7 @@ static void on_picture(const sa_cap_picture *p)
     sceGxmTextureSetVAddrMode(&fog_texture, SCE_GXM_TEXTURE_ADDR_CLAMP);
     color_of(fog_color, p->fog);
     fog_density = p->fog_density;
-    /* 4:3 in the middle */
+    /* 4:3 or 16:9 in the middle */
     sceGxmSetViewport(c, SCREEN_W / 2.0F, width / 2.0F, SCREEN_H / 2.0F, -SCREEN_H / 2.0F, 0.0F, 1.0F);
     sceGxmSetRegionClip(c, SCE_GXM_REGION_CLIP_OUTSIDE, (unsigned)((SCREEN_W - width) / 2), 0,
                         (unsigned)((SCREEN_W + width) / 2) - 1, SCREEN_H - 1);

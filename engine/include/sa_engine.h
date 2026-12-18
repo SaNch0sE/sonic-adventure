@@ -183,7 +183,10 @@ typedef struct sa_view {
 } sa_view;
 /* a picture's flags */
 enum {
-    SA_PICTURE_CUT = 0x1 /* the camera cut: blend nothing from before */
+    SA_PICTURE_CUT = 0x1, /* the camera cut: blend nothing from before */
+    /* the picture is 16:9: its 640 pixels hold a view a third wider, which
+     * a 16:9 screen stretches back to its shape */
+    SA_PICTURE_WIDE = 0x2
 };
 typedef struct sa_picture {
     sa_record_head head;

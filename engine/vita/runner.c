@@ -19,6 +19,7 @@
  *   wav=FILE       keep the sound played in FILE
  *   pace=1         each vsync waits for its time, as the console's: 59.94 a second
  *   math=1         first count the results that differ from play math's library
+ *   wide=1         16:9, as a played game has it
  *
  * nothing waits for a vsync and nothing is drawn, so the time between two frames' ends is the game's own work on its
  * core, less the disc's reads, which are told apart */
@@ -64,7 +65,7 @@ unsigned long native_vsyncs;
 void (*native_pace)(void);
 static unsigned long frames_wanted, trace_every, say_every;
 static void (*vsync_function)(void);
-static int cpu = 444, check_math, draw, hold, audible, echo = 1, pace;
+static int cpu = 444, check_math, draw, hold, audible, echo = 1, pace, wide;
 static char disc[256], keys[256], card[256], wav[256];
 /* no run.txt: the game is played */
 static int playing;
@@ -407,6 +408,7 @@ static void settings(void)
         else if (!strcmp(line, "wav")) snprintf(wav, sizeof wav, "%s", value);
         else if (!strcmp(line, "pace")) pace = atoi(value);
         else if (!strcmp(line, "math")) check_math = atoi(value);
+        else if (!strcmp(line, "wide")) wide = atoi(value);
         else if (!strcmp(line, "run")) fprintf(stderr, "run: %s\n", value);
         else fprintf(stderr, "run.txt: no setting %s\n", line);
     }
@@ -421,6 +423,7 @@ static void settings(void)
     draw = 2;
     audible = 1;
     pace = 1;
+    wide = 1;
     fprintf(stderr, "run: played, no run.txt\n");
 }
 
@@ -525,6 +528,9 @@ static int run(SceSize size, void *unused)
 
         native_sound_engine = audio_open(wav, echo) ? (struct sa_engine *)&any : NULL;
         told_memory("with the sound");
+    }
+    if (wide) {
+        sa1_wide_on();
     }
     native_threads_reserve();
     if ((lacking = sa1_statics_find())) {
