@@ -1507,11 +1507,38 @@ void bitmap_flush_queue(void)
     }
 }
 
+#ifdef NONMATCHING
+/* load bitmap's texture from its pixels, as bitmap_flush_queue does */
+static void bitmap_upload(struct bitmap *bitmap)
+{
+    NJS_TEXINFO info;
+
+    if (bitmap->texlist.textures != NULL) {
+        njReleaseTexture(&bitmap->texlist);
+    }
+    njSetTextureInfo(&info, bitmap->pixels, BITMAP_TEXFMT,
+                     bitmap->texture_width, bitmap->texture_height);
+    njSetTextureName(&bitmap->texname, &info, bitmap->index, BITMAP_TEXATTR);
+    bitmap->texlist.textures = &bitmap->texname;
+    bitmap->texlist.nbTexture = 1;
+    njLoadTexture(&bitmap->texlist);
+}
+#endif
+
 void bitmap_queue_add(struct bitmap *bitmap)
 {
     if (texture_queue_count >= QUEUE_SIZE) {
         return;
     }
+#ifdef NONMATCHING
+    /* the Dreamcast's TA draws a frame after its end flushes the queue, so
+     * the frame's draws show a queued bitmap's new pixels. the port's records
+     * name a texture as each draw is made, and a draw before the flush would
+     * show the old pixels: a page's first picture as it fades in showed the
+     * last page's text. the bitmap uploads now, and the queue still holds it
+     * for the split frame, which counts it, and for the flush */
+    bitmap_upload(bitmap);
+#endif
     texture_queue[texture_queue_count] = bitmap;
     ++texture_queue_count;
 }

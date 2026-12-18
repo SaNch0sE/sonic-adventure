@@ -62,6 +62,26 @@ engine-test: build/engine/abi/c build/engine/abi/c++ $(ENGINE_SH4) build/engine/
 	$(Q)build/engine/tests/runtime
 	@$(call status,engine,the runtime's core)
 
+# The message window's upload, src/system/util.c, on a host under
+# NONMATCHING: engine/tests/bitmap_queue.c links it with stand-ins for Ninja
+# and the game, and checks that a draw after a bitmap is queued shows its new
+# pixels, which on the Dreamcast the frame's end gave it. The stub fonts come
+# from make stub-bodies, and main.h's void main is util.c's warning
+BITMAP_QUEUE_TESTED := engine/tests/bitmap_queue.c src/system/util.c
+build/engine/tests/bitmap_queue: $(BITMAP_QUEUE_TESTED) src/system/bitmap.h $(NATIVE_PRELUDE) engine/engine.mk \
+		$(ENGINE_CLANG)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -g -Wall -Wextra -Werror -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast \
+		-Wno-missing-field-initializers -Wno-unused-variable -Wno-main-return-type -DNONMATCHING $(REGION_CPP) \
+		-include engine/native/prelude.h -Isrc -I. -Ibuild/stub/src -idirafter sdk/include -MD -MP -MF $@.d \
+		-o $@ $(BITMAP_QUEUE_TESTED)
+-include build/engine/tests/bitmap_queue.d
+engine-test: engine-bitmap-queue
+engine-bitmap-queue: build/engine/tests/bitmap_queue
+	$(Q)build/engine/tests/bitmap_queue
+	@$(call status,bitmap queue,a queued message window drawn before the frame's end shows its new page)
+.PHONY: engine-bitmap-queue
+
 # The game's side of the ABI's mode. engine-test builds the game's frame end,
 # src/system/pace.c, for the host, under NONMATCHING and with the Dreamcast
 # engine's sa_dc.h, and links it with engine/tests/pace.c, an engine of the
