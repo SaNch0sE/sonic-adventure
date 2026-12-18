@@ -613,6 +613,22 @@ int check(pc::Sound &sound)
     if (frames == 0 || frames >= 390) {
         return 8;
     }
+    /* a key struck again on its channel while it sounds lets the first go,
+     * as the driver keys off a channel's voice before it keys the next on.
+     * the two would add to 0x7fff */
+    sound.submit(&on, 1);
+    for (int i = 0; i < 10; i++) {
+        sound.render(frame, 1);
+    }
+    sound.submit(&on, 1);
+    for (int i = 0; i < 200; i++) {
+        sound.render(frame, 1);
+    }
+    if (frame[0] != 0x4000) {
+        fprintf(stderr, "sound: a key struck twice gives %d\n", frame[0]);
+        return 59;
+    }
+    heard(sound, first);
 
     /* ADPCM: the codes of +7 take the step to its most, 0x6000. a code of
      * -7's change is then held at 0x7fff. so the sample falls to 0 and not
@@ -1166,31 +1182,37 @@ int quietest(pc::Sound &sound)
     /* a bank with no table of levels adds 46 steps an octave below volume
      * 127. below volume 3 they pass 255, the most an addition takes. so
      * volume 1 plays as volume 0, the least, does. 32 notes of program 0
-     * there each stay under one step of the output. their sum passes one */
+     * there each stay under one step of the output. their sum passes one.
+     * they take keys 48 to 63 of channels 0 and 1, as a key struck again on
+     * its channel lets the first go. the sample is one level, whatever the
+     * key */
     std::vector<uint8_t> plain = programs();
     sa_audio_command set[] = {midi(1, 0xb0, 32, 1), midi(1, 0xc0, 0, 0),
-                              midi(1, 0xb0, 7, 1)};
-    sa_audio_command note = midi(1, 0x90, 60, 127);
-    sa_audio_command none = midi(1, 0xb0, 7, 0), full = midi(1, 0xb0, 7, 127);
+                              midi(1, 0xb0, 7, 1),  midi(1, 0xb1, 32, 1),
+                              midi(1, 0xc1, 0, 0),  midi(1, 0xb1, 7, 1)};
+    sa_audio_command none[] = {midi(1, 0xb0, 7, 0), midi(1, 0xb1, 7, 0)};
+    sa_audio_command full[] = {midi(1, 0xb0, 7, 127), midi(1, 0xb1, 7, 127)};
     int16_t at_one[2], at_none[2], first = 0;
 
     put32(plain, 0x1c, 0);
     if (place(sound, SA_BANK_PROGRAMS, 1, BANK + 0x8000, plain) != SA_OK ||
-        sound.submit(set, 3) != SA_OK) {
+        sound.submit(set, 6) != SA_OK) {
         return 57;
     }
-    for (int i = 0; i < 32; i++) {
+    for (uint32_t i = 0; i < 32; i++) {
+        sa_audio_command note = midi(1, 0x90 | i / 16, 48 + i % 16, 127);
+
         sound.submit(&note, 1);
     }
     sound.render(at_one, 1);
-    sound.submit(&none, 1);
+    sound.submit(none, 2);
     sound.render(at_none, 1);
     if (at_one[0] <= 1 || at_one[0] != at_none[0]) {
         fprintf(stderr, "sound: volume 1 gives %d, and 0 %d\n", at_one[0],
                 at_none[0]);
         return 58;
     }
-    sound.submit(&full, 1);
+    sound.submit(full, 2);
     (void)heard(sound, first);
     return 0;
 }

@@ -803,7 +803,12 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
     uint32_t size = place.bytes;
     bool played = false;
 
-    mix_voices();
+    /* the driver keys off the voice that sounds key on the channel before
+     * it keys the next on, so a key struck again lets the first go, at its
+     * release's rate. seen in Flycast's AICA: Emerald Coast's dolphin
+     * trigger strikes each of 30 channels once a second, and each strike
+     * keys off the copy struck a second before */
+    note_off(port, channel, key);
     if (size < 0x30 || memcmp(bank, "SMPB", 4) != 0) {
         unplayed_.fetch_add(1, std::memory_order_relaxed);
         return;
