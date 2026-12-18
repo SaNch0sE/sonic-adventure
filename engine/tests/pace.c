@@ -21,6 +21,8 @@ Uint32 _nj_wait_vsync_out_;
 Bool demo_playing;
 Bool recording_on;
 int frame_interval = 2;
+/* a 60 Hz display; PAL's 50 Hz one holds the frame to 30 */
+int display_mode = 0; /* DISPLAY_MODE_NTSC, main.h's, which declares the game's void main */
 int frame_step_count = 2;
 int port_toggles[TOGGLES] = {[TOGGLE_FAST] = TRUE};
 Sint16 stage_current = STAGE_BEACH;
@@ -117,6 +119,17 @@ static int check(void)
     frame_end(0, 4);
     CHECK(port_split_wanted == FALSE && measured_wanted == TRUE &&
           planned_wanted == FALSE && ended_late == 4);
+#if REGION > REGION_JAPAN
+    /* a 50 Hz display runs a third step every few frames, so it asks no 60
+     * where the engine would apply it */
+    engine_does = APPLIES;
+    display_mode = 1; /* DISPLAY_MODE_PAL50 */
+    frame_end(0, 5);
+    CHECK(port_split_wanted == FALSE && ended_late == 5);
+    display_mode = 0;
+    frame_end(0, 6);
+    CHECK(port_split_wanted == TRUE && ended_late == 6);
+#endif
     return 0;
 }
 
