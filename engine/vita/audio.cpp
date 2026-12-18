@@ -133,8 +133,35 @@ extern "C" void audio_close(void)
             static_cast<unsigned>(told.refused_by_port));
 }
 
+static FILE *command_log;
+extern "C" unsigned long native_vsyncs;
+
+extern "C" void audio_log_open(const char *path)
+{
+    static char held[1 << 16];
+
+    if ((command_log = fopen(path, "w"))) {
+        setvbuf(command_log, held, _IOFBF, sizeof held);
+    }
+}
+
+extern "C" void audio_log_flush(void)
+{
+    if (command_log) {
+        fflush(command_log);
+    }
+}
+
 extern "C" sa_result __wrap_sa_audio_submit(sa_engine *, const sa_audio_command *commands, uint32_t count)
 {
+    for (uint32_t i = 0; command_log && i < count; i++) {
+        const sa_audio_command &c = commands[i];
+
+        fprintf(command_log, "%lu kind %u key %u sound %ld value %08lx priority %ld updates %ld\n", native_vsyncs,
+                static_cast<unsigned>(c.kind), static_cast<unsigned>(c.key.id), static_cast<long>(c.sound),
+                static_cast<unsigned long>(static_cast<uint32_t>(c.value)), static_cast<long>(c.priority),
+                static_cast<long>(c.updates));
+    }
     return sound.submit(commands, count);
 }
 

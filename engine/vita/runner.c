@@ -21,6 +21,7 @@
  *   math=1         first count the results that differ from play math's library
  *   wide=1         16:9, as a played game has it
  *   pad=1          the Vita's own pad, as a played game reads it, where no keys are given
+ *   soundlog=1     each sound command, with its vsync, in DIRECTORY/sound_log.txt, written every 300 vsyncs
  *
  * nothing waits for a vsync and nothing is drawn, so the time between two frames' ends is the game's own work on its
  * core, less the disc's reads, which are told apart */
@@ -66,7 +67,7 @@ unsigned long native_vsyncs;
 void (*native_pace)(void);
 static unsigned long frames_wanted, trace_every, say_every;
 static void (*vsync_function)(void);
-static int cpu = 444, check_math, draw, hold, audible, echo = 1, pace, wide, live_pad;
+static int cpu = 444, check_math, draw, hold, audible, echo = 1, pace, wide, live_pad, sound_log;
 static char disc[256], keys[256], card[256], wav[256];
 /* no run.txt: the game is played */
 static int playing;
@@ -242,6 +243,9 @@ static void wait_vsync(void)
 void native_vsync(void)
 {
     native_vsyncs++;
+    if (sound_log && native_vsyncs % 300 == 0) {
+        audio_log_flush();
+    }
     if (pace) {
         wait_vsync();
     }
@@ -411,6 +415,7 @@ static void settings(void)
         else if (!strcmp(line, "math")) check_math = atoi(value);
         else if (!strcmp(line, "wide")) wide = atoi(value);
         else if (!strcmp(line, "pad")) live_pad = atoi(value);
+        else if (!strcmp(line, "soundlog")) sound_log = atoi(value);
         else if (!strcmp(line, "run")) fprintf(stderr, "run: %s\n", value);
         else fprintf(stderr, "run.txt: no setting %s\n", line);
     }
@@ -529,6 +534,9 @@ static int run(SceSize size, void *unused)
         static char any;
 
         native_sound_engine = audio_open(wav, echo) ? (struct sa_engine *)&any : NULL;
+        if (sound_log) {
+            audio_log_open(DIRECTORY "/sound_log.txt");
+        }
         told_memory("with the sound");
     }
     if (wide) {
