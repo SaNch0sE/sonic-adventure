@@ -730,6 +730,13 @@ void Scene::placed(const sa_triangles &t, const sa_point *points,
                                 : w[j * 4] * p.at[0] + w[j * 4 + 1] * p.at[1] +
                                       w[j * 4 + 2] * p.at[2] + w[j * 4 + 3];
             }
+            /* the GPU keeps no depth past 1, which the Dreamcast's 1/z
+             * passes where a 2D draw lies nearer than 1, as the title's logo
+             * does at 0.6. so the strip lies at 1 at the nearest, as a sprite
+             * of the screen's own, and the sort still takes its own depth */
+            if (screen && out.at[2] < 1.0F) {
+                out.at[2] = 1.0F;
+            }
             out.uv[0] = p.uv[0];
             out.uv[1] = p.uv[1];
             out.base = rgba(p.color);
@@ -737,7 +744,9 @@ void Scene::placed(const sa_triangles &t, const sa_point *points,
         }
         if (blended) {
             float z = screen
-                          ? (tri[0].at[2] + tri[1].at[2] + tri[2].at[2]) / 3.0F
+                          ? (points[corner[0]].at[2] + points[corner[1]].at[2] +
+                             points[corner[2]].at[2]) /
+                                3.0F
                           : (view_z(tri[0].at) + view_z(tri[1].at) +
                              view_z(tri[2].at)) /
                                 3.0F;
