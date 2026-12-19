@@ -40,6 +40,8 @@ static struct image_folder folders[FOLDERS];
 static struct record root;
 unsigned long long (*image_clock)(void);
 unsigned long long image_spent;
+/* the reads of the track and the bytes they took, counted from the start */
+unsigned long image_reads, image_bytes;
 
 /* size bytes of the disc's data from byte from of sector on, 1 where all came */
 static int take(uint32_t sector, uint32_t from, void *to, uint32_t size)
@@ -60,6 +62,8 @@ static int take(uint32_t sector, uint32_t from, void *to, uint32_t size)
             fread(raw, RAW, count, track) != count) {
             return 0;
         }
+        image_reads++;
+        image_bytes += count * RAW;
         for (uint32_t i = 0; i < count; i++) {
             uint32_t part = DATA - from < size ? DATA - from : size;
 

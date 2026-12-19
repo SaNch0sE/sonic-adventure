@@ -14,6 +14,7 @@ int image_open(const char *path, unsigned first);
 /* the time reads took so far, in microseconds, where a clock is set */
 extern unsigned long long (*image_clock)(void);
 extern unsigned long long image_spent;
+extern unsigned long image_reads, image_bytes;
 
 FILE *image_fopen(const char *path, const char *mode);
 struct image_folder *image_opendir(const char *path);

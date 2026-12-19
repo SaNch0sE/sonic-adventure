@@ -120,10 +120,11 @@ static void log_open(void)
 /* ---- the frames' times ---- */
 #define FRAMES 40000
 static struct {
-    uint32_t work, read;
+    uint32_t work, read, reads, kb;
 } times[FRAMES];
 static int frame_count;
 static unsigned long long frame_began, frame_read, frame_waited;
+static unsigned long frame_reads, frame_bytes;
 
 static unsigned long long now(void)
 {
@@ -138,8 +139,12 @@ void native_hook_frame_end(void)
         uint32_t read = (uint32_t)(image_spent - frame_read);
 
         times[frame_count].work = (uint32_t)(at - frame_began) - read - (uint32_t)(waited - frame_waited);
+        times[frame_count].reads = (uint32_t)(image_reads - frame_reads);
+        times[frame_count].kb = (uint32_t)((image_bytes - frame_bytes) >> 10);
         times[frame_count++].read = read;
     }
+    frame_reads = image_reads;
+    frame_bytes = image_bytes;
     frame_read = image_spent;
     frame_waited = waited;
     frame_began = now();
@@ -168,7 +173,8 @@ static void tell_times(void)
     }
     for (int i = 0, told = 0; i < frame_count && told < 40; i++) {
         if (times[i].work > 33333) {
-            fprintf(stderr, "time: frame %d took %.1f ms and %.1f of the disc's\n", i, times[i].work / 1000.0, times[i].read / 1000.0);
+            fprintf(stderr, "time: frame %d took %.1f ms and %.1f of the disc's, %u reads of %u KB\n", i,
+                    times[i].work / 1000.0, times[i].read / 1000.0, (unsigned)times[i].reads, (unsigned)times[i].kb);
             told++;
         }
     }
