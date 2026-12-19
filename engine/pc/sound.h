@@ -129,9 +129,13 @@ struct Sequence {
 
 /* an ADX stream: its file's bytes and where its decoder stands */
 struct Stream {
-    uint8_t *data; /* its own, from malloc, or null */
+    uint8_t *data; /* its own, from malloc, or null; under window its ring */
     uint32_t bytes;
     uint32_t filled; /* of bytes, those come so far: stream_more adds more */
+    /* under window, the bytes come in the order they play into the ring:
+     * written of them so far, and read of them decoded */
+    bool window;
+    uint32_t written, read;
     bool playing;
     bool ending; /* the file has run out: following repeats current */
     uint32_t channels, rate, samples, offset;
@@ -263,6 +267,7 @@ private:
     Voice voices_[VOICES] = {};
     Channel channels_[PORTS][CHANNELS] = {};
     Stream streams_[STREAMS] = {};
+    uint8_t *rings_[STREAMS] = {}; /* each stream's SA_STREAM_RING bytes */
     /* the DSP, the fx programs and outputs banks, and each output's level,
      * pan and gain each side */
     Dsp dsp_;

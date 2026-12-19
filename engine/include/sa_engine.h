@@ -657,6 +657,15 @@ sa_result sa_audio_stream(sa_engine *engine, uint32_t stream, const void *data,
 sa_result sa_audio_stream_part(sa_engine *engine, uint32_t stream,
                                const void *data, uint32_t bytes,
                                uint32_t total);
+/* a total of SA_STREAM_WINDOW streams a file of any length through a ring of
+ * the stream's own, which holds SA_STREAM_RING bytes: data and the bytes
+ * sa_audio_stream_more adds come in the order they play, the header and the
+ * blocks to the loop's end, then the loop's blocks over and over, and the
+ * stream holds none of the file whole. the sender keeps what it has sent
+ * past what has played within the ring. where it sends more, the engine
+ * keeps none of it and counts it refused */
+#define SA_STREAM_WINDOW 0xffffffffu
+#define SA_STREAM_RING (1u << 20)
 sa_result sa_audio_stream_more(sa_engine *engine, uint32_t stream,
                                const void *data, uint32_t bytes);
 

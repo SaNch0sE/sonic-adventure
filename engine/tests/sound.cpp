@@ -611,6 +611,64 @@ int check(pc::Sound &sound)
     }
     sound.submit(&stop, 1);
 
+    /* a long file streams through a ring of its own: the game sends its bytes
+     * in the order they play, its header and blocks to the loop's end, then
+     * the loop's blocks over and over, a part at a time, and the stream holds
+     * none of the file whole. it plays as the whole file does: to sample
+     * 768, then from 256 to there over and over. looped()'s loop runs over
+     * blocks 8 to 23 */
+    {
+    std::vector<uint8_t> ring_file = looped(1, 0x34);
+    const uint32_t group = 36, head = 0x34;
+    std::vector<uint8_t> order(ring_file.begin(), ring_file.begin() + head + 24 * group);
+
+    for (int pass = 0; pass < 4; pass++) {
+        order.insert(order.end(), ring_file.begin() + head + 8 * group,
+                     ring_file.begin() + head + 24 * group);
+    }
+    const uint32_t ring_first = head + 6 * group;
+    const uint32_t ring_frames = 768 + 2 * 512 + 100;
+    std::vector<int16_t> rung(2 * ring_frames);
+    const uint32_t starved_before = sound.stats().starved;
+
+    if (sound.stream(0, order.data(), ring_first, SA_STREAM_WINDOW) != SA_OK) {
+        return 95;
+    }
+    /* the rest in parts of 5 blocks, each sent before the samples it holds
+     * play */
+    uint32_t sent = ring_first, done = 0;
+
+    while (done < ring_frames) {
+        uint32_t step = ring_frames - done < 64 ? ring_frames - done : 64;
+
+        while (sent < order.size() && sent < head + (done / 32 + 6) * group) {
+            uint32_t piece = static_cast<uint32_t>(order.size()) - sent;
+
+            piece = piece < 5 * group ? piece : 5 * group;
+            if (sound.stream_more(0, order.data() + sent, piece) != SA_OK) {
+                return 96;
+            }
+            sent += piece;
+        }
+        sound.render(rung.data() + 2 * done, step);
+        done += step;
+    }
+    for (uint32_t i = 0; i < ring_frames; i++) {
+        uint32_t at = i >= 768 ? 256 + (i - 768) % 512 : i;
+
+        if (rung[2 * i] != left[at] || rung[2 * i + 1] != right[at]) {
+            fprintf(stderr, "sound: a ring's frame %u is %d %d, the file's %d %d\n",
+                    i, rung[2 * i], rung[2 * i + 1], left[at], right[at]);
+            return 97;
+        }
+    }
+    if (sound.stats().starved != starved_before) {
+        fprintf(stderr, "sound: a ring starved %u ring_frames\n", sound.stats().starved - starved_before);
+        return 98;
+    }
+    sound.submit(&stop, 1);
+    }
+
     /* a note: bank 0's program 0 on port 0's channel 3 */
     std::vector<uint8_t> bank = programs();
     sa_audio_bank place = {SA_BANK_PROGRAMS, 0, BANK,

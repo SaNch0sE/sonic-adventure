@@ -1,3 +1,4 @@
+#include <cstdio>
 /* the PC backend's sound, as sound.h says. a program bank is SEGA's SMPB as
  * the driver reads it. it holds a header, programs of up to four layers, and
  * in each layer splits of 48 bytes. a split holds the AICA's channel
@@ -316,6 +317,12 @@ bool Sound::create()
     memory_ = static_cast<uint8_t *>(calloc(SOUND_MEMORY, 1));
     bytes_ = static_cast<uint8_t *>(malloc(SOUND_BYTES));
     queue_ = static_cast<Entry *>(calloc(QUEUE, sizeof(Entry)));
+    bool rings = true;
+
+    for (uint8_t *&ring : rings_) {
+        ring = static_cast<uint8_t *>(malloc(SA_STREAM_RING));
+        rings = rings && ring;
+    }
     for (Stream &s : streams_) {
         s.gain = 1;
     }
@@ -327,7 +334,7 @@ bool Sound::create()
             c = Channel{};
         }
     }
-    bool made = memory_ && bytes_ && queue_;
+    bool made = memory_ && bytes_ && queue_ && rings;
 
     if (!made) {
         destroy();
@@ -348,8 +355,15 @@ void Sound::destroy()
     memory_ = bytes_ = nullptr;
     queue_ = nullptr;
     for (Stream &s : streams_) {
-        free(s.data);
+        if (!s.window) {
+            free(s.data);
+        }
         s.data = nullptr;
+        s.window = false;
+    }
+    for (uint8_t *&ring : rings_) {
+        free(ring);
+        ring = nullptr;
     }
 }
 
@@ -457,16 +471,20 @@ sa_result Sound::stream(uint32_t index, const void *data, uint32_t bytes,
 {
     Entry entry{};
 
+    bool window = total == SA_STREAM_WINDOW;
+
     total = total ? total : bytes;
-    if (index >= STREAMS || total > STREAM_BYTES || bytes > total ||
-        data == nullptr) {
+    if (index >= STREAMS || data == nullptr ||
+        (window ? bytes > SA_STREAM_RING
+                : total > STREAM_BYTES || bytes > total)) {
         return SA_ERR_INVALID;
     }
     entry.what = ENTRY_STREAM;
     entry.stream = index;
     entry.stream_bytes = bytes;
     entry.stream_total = total;
-    entry.stream_data = static_cast<uint8_t *>(malloc(total ? total : 1));
+    entry.stream_data =
+        static_cast<uint8_t *>(malloc(window ? bytes : total ? total : 1));
     if (!entry.stream_data) {
         lose(nullptr, 1);
         return SA_ERR_FULL;
@@ -549,7 +567,18 @@ void Sound::drain()
         } else if (e.what == ENTRY_STREAM_MORE) {
             Stream &s = streams_[e.stream];
 
-            if (s.data && bytes <= s.bytes - s.filled) {
+            if (s.window) {
+                if (bytes > SA_STREAM_RING - (s.written - s.read)) {
+                    refused_.fetch_add(1, std::memory_order_relaxed);
+                } else {
+                    uint32_t at = s.written % SA_STREAM_RING;
+                    uint32_t first = SA_STREAM_RING - at < bytes ? SA_STREAM_RING - at : bytes;
+
+                    memcpy(s.data + at, data, first);
+                    memcpy(s.data, data + first, bytes - first);
+                    s.written += bytes;
+                }
+            } else if (s.data && bytes <= s.bytes - s.filled) {
                 memcpy(s.data + s.filled, data, bytes);
                 s.filled += bytes;
             }
@@ -1499,7 +1528,19 @@ void Sound::start_stream(uint32_t index, uint8_t *data, uint32_t bytes,
 {
     Stream &s = streams_[index];
 
-    free(s.data);
+    if (!s.window) {
+        free(s.data);
+    }
+    s.window = total == SA_STREAM_WINDOW;
+    if (s.window) {
+        /* the first bytes go to the ring's start, and the header is read
+         * from them before data goes */
+        memcpy(rings_[index], data, bytes);
+        free(data);
+        data = rings_[index];
+        s.written = bytes;
+        total = bytes;
+    }
     s.data = data;
     s.bytes = total;
     s.filled = bytes;
@@ -1513,6 +1554,7 @@ void Sound::start_stream(uint32_t index, uint8_t *data, uint32_t bytes,
         return;
     }
     s.offset = big16(data + 2) + 4;
+    s.read = s.offset;
     s.channels = data[7];
     s.rate = big32(data + 8);
     s.samples = big32(data + 12);
@@ -1561,19 +1603,33 @@ bool Sound::stream_decode(Stream &s)
             memcpy(s.history, s.loop_history, sizeof s.history);
         }
     }
+    /* under window the ring holds the blocks in the order they play, and
+     * this is the next */
+    uint8_t ringed[STREAM_CHANNELS * ADX_BLOCK];
+    uint32_t group = s.channels * ADX_BLOCK;
+
+    if (s.window) {
+        if (s.written - s.read < group) {
+            return false;
+        }
+        for (uint32_t i = 0; i < group; i++) {
+            ringed[i] = s.data[(s.read + i) % SA_STREAM_RING];
+        }
+    }
     for (uint32_t ch = 0; ch < s.channels; ch++) {
         uint32_t at = s.offset + (block * s.channels + ch) * ADX_BLOCK;
         int32_t newer = s.history[ch][0], older = s.history[ch][1];
+        const uint8_t *from = s.window ? ringed + ch * ADX_BLOCK : s.data + at;
 
         /* a scale with its top bit set ends the data, as adx_dcda.c's
          * SCALE_END does */
-        if (at + ADX_BLOCK > s.filled || (s.data[at] & 0x80)) {
+        if ((!s.window && at + ADX_BLOCK > s.filled) || (from[0] & 0x80)) {
             return false;
         }
-        int32_t gain = static_cast<int32_t>(big16(s.data + at) & 0x1fff) + 1;
+        int32_t gain = static_cast<int32_t>(big16(from) & 0x1fff) + 1;
 
         for (uint32_t i = 0; i < ADX_CODES; i++) {
-            int8_t byte = static_cast<int8_t>(s.data[at + 2 + i / 2]);
+            int8_t byte = static_cast<int8_t>(from[2 + i / 2]);
             int32_t code = i & 1 ? ADX_STEP[byte & 15] : byte >> 4;
             int32_t x =
                 clamp16(gain * code + ((s.k0 * newer + s.k1 * older) >> 12));
@@ -1584,6 +1640,9 @@ bool Sound::stream_decode(Stream &s)
         }
         s.history[ch][0] = newer;
         s.history[ch][1] = older;
+    }
+    if (s.window) {
+        s.read += group;
     }
     return true;
 }
@@ -1596,7 +1655,7 @@ bool Sound::stream_starved(const Stream &s) const
 {
     double ahead = s.position + s.rate / RATE;
 
-    if (s.filled >= s.bytes || s.ending || ahead < 1.0) {
+    if ((!s.window && s.filled >= s.bytes) || s.ending || ahead < 1.0) {
         return false;
     }
     uint32_t last = s.next + static_cast<uint32_t>(ahead) - 1;
@@ -1613,6 +1672,9 @@ bool Sound::stream_starved(const Stream &s) const
     }
     uint32_t block = last / ADX_CODES;
 
+    if (s.window) {
+        return s.written - s.read < s.channels * ADX_BLOCK;
+    }
     return s.offset + (block + 1) * s.channels * ADX_BLOCK > s.filled;
 }
 
