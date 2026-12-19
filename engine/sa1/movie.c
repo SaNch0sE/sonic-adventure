@@ -417,14 +417,16 @@ static void movie_run(int list, int current)
 {
     struct player p = {0};
     Sint32 ncount, tscale;
+    uint64_t opened = movie_now();
 
     if (!movie_open(&p, movies[current].file)) {
         movie_close(&p);
         movie_result = 0;
         return;
     }
-    fprintf(stderr, "sa1: movie %s, %d pictures, at vsync %lu\n",
-            movies[current].file, p.pictures, native_vsyncs);
+    fprintf(stderr, "sa1: movie %s, %d pictures, at vsync %lu, opened in %.0f ms\n",
+            movies[current].file, p.pictures, native_vsyncs,
+            (double)(movie_now() - opened) / 1e6);
     p.bright = BRIGHT;
     movie_fade_start(&p, current);
     for (int i = 0; i < SHOWN_FRAMES; i++) {
