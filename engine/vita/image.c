@@ -250,8 +250,11 @@ FILE *image_fopen(const char *path, const char *mode)
 #else
     file = fopencookie(s, "rb", (cookie_io_functions_t){stream_read, NULL, stream_seek, stream_close});
 #endif
+    /* the C library refills a buffered stream a buffer at a time, so a
+     * buffer of a sector made each read of the game's a read of the card
+     * for a sector. a buffer of STEP sectors takes STEP at a read */
     if (file) {
-        setvbuf(file, NULL, _IOFBF, DATA);
+        setvbuf(file, NULL, _IOFBF, STEP * DATA);
     } else {
         free(s);
     }
