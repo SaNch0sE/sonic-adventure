@@ -349,4 +349,6 @@ void (*_nj_motion_callback_)(NJS_OBJECT *obj);
  * FALSE at boot */
 Float port_wide_anchor;
 Int port_wide_cover;
+/* port.h's zoom: FALSE at boot, and after each picture */
+Int port_wide_zoom;
 #endif

@@ -1104,6 +1104,9 @@ static sa_view view_now(void)
  * draw on the screen needs no view of its own, and then takes SA_VIEWS. a
  * view counts each draw it places, so a caller asks once nothing else can
  * lose its draw */
+/* where each of the open picture's view records starts in records */
+static size_t views_at[SA_VIEWS];
+
 static uint8_t view_id(int placed)
 {
     sa_view now = view_now();
@@ -1120,11 +1123,31 @@ static uint8_t view_id(int placed)
         }
         views[view_count] = now;
         views_placed[view_count] = 0;
+        views_at[view_count] = records_used;
         id = ++view_count;
         emit(SA_REC_VIEW, &given, sizeof given, NULL, 0);
     }
     views_placed[id - 1] += placed != 0;
     return (uint8_t)id;
+}
+
+/* under port.h's port_wide_zoom, scale the open picture's views by the 4/3
+ * its backdrop took: each view's record, and views, which the picture's own
+ * view comes from. a draw on the screen reads no focal, so all may scale */
+static void picture_views_zoom(void)
+{
+    if (!port_wide_zoom) {
+        return;
+    }
+    port_wide_zoom = FALSE;
+    for (uint32_t i = 0; i < view_count; i++) {
+        size_t at = views_at[i] + offsetof(sa_picture_view, value) +
+                    offsetof(sa_view, focal);
+
+        views[i].focal[0] /= port_draw_aspect;
+        views[i].focal[1] /= port_draw_aspect;
+        memcpy(records + at, views[i].focal, sizeof views[i].focal);
+    }
 }
 
 /* write the open picture's own view into its record, as its end knows it. it
@@ -2781,6 +2804,7 @@ void sa1_picture_end(void)
                           .draws = picture_draws,
                           .lost = picture_lost};
 
+        picture_views_zoom();
         picture_view_settle();
         picture_back_settle();
         emit(SA_CAP_END, &end, sizeof end, NULL, 0);

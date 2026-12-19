@@ -89,6 +89,11 @@ static void event_picture_draw(struct task *task)
     port_wide_cover = TRUE;
     if (!port_wide_squeezes()) {
         event_picture_sprite.sy = 1.0F / port_draw_aspect;
+        /* a backdrop is the set the 3D scene stands in: the scene takes
+         * its 4/3 too, so that the two stay together */
+        if (port_draw_aspect != 1.0F && work->depth <= STILL_LIMIT) {
+            port_wide_zoom = TRUE;
+        }
     }
 #endif
     njDrawSprite2D(&event_picture_sprite, 0, work->depth, work->attr);

@@ -46,6 +46,8 @@ READERS = {
         ('engine/sa1/ninja.c', 'easy_out'),
         ('engine/sa1/ninja.c', 'full_out'),
         ('engine/sa1/ninja.c', 'simple_out'),
+        ('engine/sa1/records.c', 'begin_picture'),
+        ('engine/sa1/records.c', 'picture_views_zoom'),
         ('engine/sa1/records.c', 'sa1_record_sprite'),
         ('engine/sa1/sprites.c', 'facing_sent'),
         ('engine/sa1/sprites.c', 'plane_sent'),

@@ -82,6 +82,12 @@ extern Int port_split_wanted;
 #define WIDE_RIGHT 320.0F
 extern Float port_wide_anchor;
 extern Int port_wide_cover;
+/* TRUE once an event's backdrop has filled the 16:9 screen in the open
+ * picture, by 4/3 in y about the middle. the backdrop is the set the 3D
+ * scene stands in, so the host's recorder scales the picture's views by
+ * 4/3 too as the picture ends, and sets it back to FALSE. the Dreamcast's
+ * pillarbox never fills, and its engine leaves it be */
+extern Int port_wide_zoom;
 /* the window's aspect, 1 or 3/4, which frame_end sets between frames */
 extern Float port_view_aspect;
 /* x on the screen, as Ninja projects a point, moved to where the window
