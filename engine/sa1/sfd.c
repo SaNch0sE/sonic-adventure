@@ -18,53 +18,92 @@
 #include "pl_mpeg.h"
 #pragma clang diagnostic pop
 
-/* the sound's first room; it doubles as it fills */
-#define SOUND_ROOM (1 << 20)
+/* the sound's thread's nap where it has read what was asked */
+#define SOUND_NAP_US 2000
 
-/* read the file once through: keep the sound packets' bytes, and count the
- * pictures by their start code, 0 0 1 0, which may span two packets */
-static int scan_file(struct sfd *s, FILE *scan)
+static size_t sound_load(const size_t *at)
 {
-    plm_buffer_t *in = plm_buffer_create_with_file(scan, 1);
-    plm_demux_t *demux = in ? plm_demux_create(in, 1) : NULL;
-    plm_packet_t *packet;
-    size_t room = SOUND_ROOM;
-    unsigned int last = 0xffffffffU; /* the last bytes of video, newest low */
+    return __atomic_load_n(at, __ATOMIC_ACQUIRE);
+}
 
-    if (!demux) {
-        if (in) {
-            plm_buffer_destroy(in);
-        } else {
-            fclose(scan);
+/* read the first reading's sound packets into the pieces, as far as asked */
+static void sound_run(void *arg)
+{
+    struct sfd *s = arg;
+    plm_packet_t *packet;
+    size_t got = 0;
+
+    while (!__atomic_load_n(&s->sound_stop, __ATOMIC_ACQUIRE)) {
+        if (got >= sound_load(&s->sound_want)) {
+            native_nap_us(SOUND_NAP_US);
+            continue;
         }
+        if (!(packet = plm_demux_decode(s->sound_demux))) {
+            break;
+        }
+        if (packet->type != PLM_DEMUX_PACKET_AUDIO_1) {
+            continue;
+        }
+        for (size_t done = 0; done < packet->length;) {
+            size_t piece = got / SFD_SOUND_PIECE, within = got % SFD_SOUND_PIECE;
+            size_t part = SFD_SOUND_PIECE - within;
+
+            if (piece >= SFD_SOUND_PIECES ||
+                (!s->pieces[piece] &&
+                 !(s->pieces[piece] = malloc(SFD_SOUND_PIECE)))) {
+                __atomic_store_n(&s->sound_ended, 1, __ATOMIC_RELEASE);
+                return;
+            }
+            if (part > packet->length - done) {
+                part = packet->length - done;
+            }
+            memcpy(s->pieces[piece] + within, packet->data + done, part);
+            done += part;
+            got += part;
+        }
+        __atomic_store_n(&s->sound_got, got, __ATOMIC_RELEASE);
+    }
+    __atomic_store_n(&s->sound_ended, 1, __ATOMIC_RELEASE);
+}
+
+size_t sfd_sound_got(struct sfd *s)
+{
+    return sound_load(&s->sound_got);
+}
+
+int sfd_sound_ended(struct sfd *s)
+{
+    return __atomic_load_n(&s->sound_ended, __ATOMIC_ACQUIRE);
+}
+
+size_t sfd_sound_copy(struct sfd *s, size_t at, void *to, size_t size)
+{
+    size_t got = sfd_sound_got(s), done = 0;
+    unsigned char *out = to;
+
+    if (at >= got) {
         return 0;
     }
-    s->sound = malloc(room);
-    while (s->sound && (packet = plm_demux_decode(demux))) {
-        if (packet->type == PLM_DEMUX_PACKET_VIDEO_1) {
-            for (size_t i = 0; i < packet->length; i++) {
-                last = last << 8 | packet->data[i];
-                s->pictures += last == 0x00000100U;
-            }
-        } else if (packet->type == PLM_DEMUX_PACKET_AUDIO_1) {
-            if (s->sound_bytes + packet->length > room) {
-                unsigned char *grown;
-
-                room = 2 * (s->sound_bytes + packet->length);
-                grown = realloc(s->sound, room);
-                if (!grown) {
-                    free(s->sound);
-                    s->sound = NULL;
-                    break;
-                }
-                s->sound = grown;
-            }
-            memcpy(s->sound + s->sound_bytes, packet->data, packet->length);
-            s->sound_bytes += packet->length;
-        }
+    if (size > got - at) {
+        size = got - at;
     }
-    plm_demux_destroy(demux);
-    return s->sound != NULL;
+    while (done < size) {
+        size_t piece = (at + done) / SFD_SOUND_PIECE;
+        size_t within = (at + done) % SFD_SOUND_PIECE;
+        size_t part = SFD_SOUND_PIECE - within;
+
+        if (part > size - done) {
+            part = size - done;
+        }
+        memcpy(out + done, s->pieces[piece] + within, part);
+        done += part;
+    }
+    return done;
+}
+
+void sfd_sound_want(struct sfd *s, size_t bytes)
+{
+    __atomic_store_n(&s->sound_want, bytes, __ATOMIC_RELEASE);
 }
 
 /* the video stream's load: the next video packet of the second reading, or
@@ -97,9 +136,15 @@ int sfd_open(struct sfd *s, FILE *scan, FILE *play)
         }
         return 0;
     }
-    if (!scan_file(s, scan)) {
+    in = plm_buffer_create_with_file(scan, 1);
+    s->sound_demux = in ? plm_demux_create(in, 1) : NULL;
+    if (!s->sound_demux) {
+        if (in) {
+            plm_buffer_destroy(in);
+        } else {
+            fclose(scan);
+        }
         fclose(play);
-        sfd_close(s);
         return 0;
     }
     in = plm_buffer_create_with_file(play, 1);
@@ -123,7 +168,12 @@ int sfd_open(struct sfd *s, FILE *scan, FILE *play)
         return 0;
     }
     s->rate = plm_video_get_framerate(s->video);
-    if (!(s->rate > 0) || s->pictures == 0) {
+    if (!(s->rate > 0)) {
+        sfd_close(s);
+        return 0;
+    }
+    s->sound_want = SFD_SOUND_FIRST;
+    if (!(s->sound_thread = native_spare_start("movie sound", sound_run, s))) {
         sfd_close(s);
         return 0;
     }
@@ -154,6 +204,16 @@ plm_frame_t *sfd_picture(struct sfd *s)
 
 void sfd_close(struct sfd *s)
 {
+    if (s->sound_thread) {
+        __atomic_store_n(&s->sound_stop, 1, __ATOMIC_RELEASE);
+        native_spare_join(s->sound_thread);
+    }
+    if (s->sound_demux) {
+        plm_demux_destroy(s->sound_demux);
+    }
+    for (int i = 0; i < SFD_SOUND_PIECES; i++) {
+        free(s->pieces[i]);
+    }
     if (s->video) {
         plm_video_destroy(s->video);
     }
@@ -163,7 +223,6 @@ void sfd_close(struct sfd *s)
     if (s->demux) {
         plm_demux_destroy(s->demux);
     }
-    free(s->sound);
     memset(s, 0, sizeof *s);
 }
 

@@ -649,6 +649,16 @@ sa_result sa_audio_load(sa_engine *engine, const sa_audio_bank *bank);
  * queue has no room for, as sa_audio_submit says */
 sa_result sa_audio_stream(sa_engine *engine, uint32_t stream, const void *data,
                           uint32_t bytes);
+/* as sa_audio_stream, for a file of total bytes of which data holds the
+ * first bytes. sa_audio_stream_more adds the next bytes of the file of the
+ * stream last started on stream, copied during the call. where the samples
+ * due next lie past the bytes come, the stream holds silent until they come,
+ * and goes on from the same sample. a movie's sound so plays as it is read */
+sa_result sa_audio_stream_part(sa_engine *engine, uint32_t stream,
+                               const void *data, uint32_t bytes,
+                               uint32_t total);
+sa_result sa_audio_stream_more(sa_engine *engine, uint32_t stream,
+                               const void *data, uint32_t bytes);
 
 /* what a resource's bytes hold. each is a layout of the engine's own and no
  * file's, but SA_FORMAT_PVR holds a file's bytes */

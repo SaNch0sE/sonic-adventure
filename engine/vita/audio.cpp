@@ -127,10 +127,12 @@ extern "C" void audio_close(void)
     for (uint32_t n : told.spread) {
         fprintf(stderr, " %u", static_cast<unsigned>(n));
     }
-    fprintf(stderr, "\nsound: at most %u voices and %u queued; %u refused, %u notes unplayed, %u blocks the port refused\n",
+    fprintf(stderr,
+            "\nsound: at most %u voices and %u queued; %u refused, %u notes unplayed, %u blocks the port refused, "
+            "%u frames a stream waited for its bytes\n",
             static_cast<unsigned>(stats.most_voices), static_cast<unsigned>(stats.most_queued),
             static_cast<unsigned>(stats.refused), static_cast<unsigned>(stats.unplayed),
-            static_cast<unsigned>(told.refused_by_port));
+            static_cast<unsigned>(told.refused_by_port), static_cast<unsigned>(stats.starved));
 }
 
 static FILE *command_log;
@@ -193,4 +195,15 @@ extern "C" sa_result __wrap_sa_audio_load(sa_engine *, const sa_audio_bank *bank
 extern "C" sa_result __wrap_sa_audio_stream(sa_engine *, uint32_t stream, const void *data, uint32_t bytes)
 {
     return sound.stream(stream, data, bytes);
+}
+
+extern "C" sa_result __wrap_sa_audio_stream_part(sa_engine *, uint32_t stream, const void *data, uint32_t bytes,
+                                                 uint32_t total)
+{
+    return sound.stream(stream, data, bytes, total);
+}
+
+extern "C" sa_result __wrap_sa_audio_stream_more(sa_engine *, uint32_t stream, const void *data, uint32_t bytes)
+{
+    return sound.stream_more(stream, data, bytes);
 }

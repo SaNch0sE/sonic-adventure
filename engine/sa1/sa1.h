@@ -78,5 +78,13 @@ void sa1_simple_light(double light[3], float *ambient, float *diffuse);
 /* TRUE where the held bytes at adx hold an ADX file whole, by the length its
  * header gives. sound.c's ADXT_StartMem reads a file to that length */
 int sa1_adx_whole(const void *adx, size_t held);
+/* the length of the ADX file whose first held bytes lie at adx, by its
+ * header, or 0 where they hold no header of one */
+size_t sa1_adx_size(const void *adx, size_t held);
+/* start adxt, an ADXT, on the ADX file whose first held bytes lie at adx, copied
+ * during the call; sa1_adx_more adds the next bytes. a movie's sound so
+ * plays as it is read. bytes that start no ADX file stop the stream */
+void sa1_adx_start_part(void *adxt, const void *adx, size_t held);
+void sa1_adx_more(void *adxt, const void *more, size_t size);
 
 #endif

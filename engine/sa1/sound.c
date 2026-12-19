@@ -499,10 +499,17 @@ static int loops(size_t size)
     return first < end && end <= big32(bytes + ADX_SAMPLES);
 }
 
+/* start a stream of the size bytes read, of a file of total bytes, heard
+ * wait_ms after. bytes that aren't an ADX file start nothing, and what the
+ * stream played before stops */
+static void start_part(struct talk *talk, size_t size, size_t total,
+                       int32_t wait_ms);
+
 /* start a stream of the size bytes read, heard wait_ms after. bytes that
  * aren't an ADX file start nothing, and what the stream played before
  * stops */
-static void start(struct talk *talk, size_t size, int32_t wait_ms)
+static void start_part(struct talk *talk, size_t size, size_t total,
+                       int32_t wait_ms)
 {
     uint32_t game;
 
@@ -524,10 +531,21 @@ static void start(struct talk *talk, size_t size, int32_t wait_ms)
                     0);
         }
         game = native_fpu_host();
-        sa_audio_stream(native_sound_engine, (uint32_t)talk->stream, bytes,
-                        (uint32_t)size);
+        if (total > size) {
+            sa_audio_stream_part(native_sound_engine,
+                                 (uint32_t)talk->stream, bytes,
+                                 (uint32_t)size, (uint32_t)total);
+        } else {
+            sa_audio_stream(native_sound_engine, (uint32_t)talk->stream,
+                            bytes, (uint32_t)size);
+        }
         native_fpu_game(game);
     }
+}
+
+static void start(struct talk *talk, size_t size, int32_t wait_ms)
+{
+    start_part(talk, size, size, wait_ms);
 }
 
 /* the samples a stream has played by the vsyncs since its time began. it has
@@ -640,6 +658,53 @@ void ADXT_StartMem(ADXT adxt, void *adxdat)
     }
     memcpy(bytes, adxdat, size);
     start((struct talk *)adxt, size, 0);
+}
+
+size_t sa1_adx_size(const void *adx, size_t held)
+{
+    return held >= ADX_SAMPLES + 4 ? adx_size(adx) : 0;
+}
+
+/* as ADXT_StartMem, from the first held bytes of the file: the header's,
+ * by which the stream knows the whole's length, and a block or more */
+void sa1_adx_start_part(void *adxt, const void *adx, size_t held)
+{
+    size_t size = sa1_adx_size(adx, held);
+
+    if (!adxt) {
+        return;
+    }
+    if (size == 0) {
+        ADXT_Stop(adxt);
+        return;
+    }
+    held = held < size ? held : size;
+    if (held > bytes_room) {
+        uint8_t *more = realloc(bytes, held);
+
+        if (!more) {
+            ADXT_Stop(adxt);
+            return;
+        }
+        bytes = more;
+        bytes_room = held;
+    }
+    memcpy(bytes, adx, held);
+    start_part((struct talk *)adxt, held, size, 0);
+}
+
+void sa1_adx_more(void *adxt, const void *more, size_t size)
+{
+    struct talk *talk = (struct talk *)adxt;
+    uint32_t game;
+
+    if (!talk || !native_sound_engine || size == 0) {
+        return;
+    }
+    game = native_fpu_host();
+    sa_audio_stream_more(native_sound_engine, (uint32_t)talk->stream, more,
+                         (uint32_t)size);
+    native_fpu_game(game);
 }
 
 void ADXT_StartAfs(ADXT adxt, Sint32 patid, Sint32 fid)

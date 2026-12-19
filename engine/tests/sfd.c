@@ -1,10 +1,12 @@
 /* sfd.c, a movie read from its file a piece at a time: its sound's bytes
- * gathered whole, its pictures counted, then decoded as they're asked for.
+ * read on a thread of their own, as far ahead as asked, and its pictures
+ * decoded as they're asked for.
  * engine/tests/data/clip.mpg is the test's own, a second of ffmpeg's test
  * pattern, 64 by 48 at 30 a second, its sound MP2 where an SFD's is ADX: 30
  * pictures. the test reads it whole into memory too, as movie.c did, and
  * holds sfd.c to what that reading finds, and to all 30 pictures, ffprobe's
  * count */
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -163,19 +165,42 @@ int main(void)
     if (!sfd_open(&s, fopen(CLIP, "rb"), fopen(CLIP, "rb"))) {
         return 1;
     }
-    if (s.pictures != PICTURES) {
-        fprintf(stderr, "sfd: %d pictures counted\n", s.pictures);
-        return 2;
-    }
     if (s.rate != 30.0) {
         fprintf(stderr, "sfd: %g pictures a second\n", s.rate);
         return 3;
     }
-    if (s.sound_bytes != audio_bytes ||
-        memcmp(s.sound, audio, audio_bytes) != 0) {
-        fprintf(stderr, "sfd: %zu sound bytes, of %zu\n", s.sound_bytes,
-                audio_bytes);
-        return 4;
+    /* the sound comes while the pictures are decoded: each piece, as it
+     * comes, is the reading in memory's */
+    {
+        unsigned char *piece = malloc(audio_bytes + 1);
+        size_t at = 0;
+
+        sfd_sound_want(&s, SIZE_MAX);
+        while (!sfd_sound_ended(&s) || at < sfd_sound_got(&s)) {
+            size_t to = sfd_sound_got(&s);
+
+            if (to > audio_bytes ||
+                sfd_sound_copy(&s, at, piece, to - at) != to - at ||
+                memcmp(piece, audio + at, to - at) != 0) {
+                fprintf(stderr, "sfd: the sound from %zu to %zu differs\n", at,
+                        to);
+                return 4;
+            }
+            at = to;
+            if ((frame = sfd_picture(&s))) {
+                if (got >= PICTURES ||
+                    (got < pictures && sum(frame) != sums[got])) {
+                    fprintf(stderr, "sfd: picture %d differs\n", got);
+                    return 5;
+                }
+                got++;
+            }
+        }
+        free(piece);
+        if (at != audio_bytes) {
+            fprintf(stderr, "sfd: %zu sound bytes, of %zu\n", at, audio_bytes);
+            return 4;
+        }
     }
     while ((frame = sfd_picture(&s))) {
         if (got >= PICTURES || (got < pictures && sum(frame) != sums[got])) {
@@ -187,6 +212,21 @@ int main(void)
     if (got != PICTURES) {
         fprintf(stderr, "sfd: %d pictures decoded\n", got);
         return 6;
+    }
+    sfd_close(&s);
+
+    /* asked for a little, the sound's thread reads a packet past it and
+     * rests: a movie's sound stays a few seconds ahead of its use */
+    if (!sfd_open(&s, fopen(CLIP, "rb"), fopen(CLIP, "rb"))) {
+        return 1;
+    }
+    sfd_sound_want(&s, 100);
+    native_nap_us(50000);
+    if (sfd_sound_got(&s) < 100 || sfd_sound_got(&s) >= audio_bytes ||
+        sfd_sound_ended(&s)) {
+        fprintf(stderr, "sfd: asked for 100 sound bytes, %zu came\n",
+                sfd_sound_got(&s));
+        return 2;
     }
     sfd_close(&s);
 
@@ -220,7 +260,7 @@ int main(void)
             fwrite(bytes, 1, (size_t)size, copy[i]);
             rewind(copy[i]);
         }
-        if (!sfd_open(&s, copy[0], copy[1]) || s.pictures != PICTURES) {
+        if (!sfd_open(&s, copy[0], copy[1])) {
             fprintf(stderr, "sfd: no video named, no movie\n");
             return 8;
         }

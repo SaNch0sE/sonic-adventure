@@ -19,6 +19,7 @@
 #include "sa1.h"
 
 #include "sfd.h"
+#include "spare.h"
 
 /* a movie of the lists: its file and its fades, as MOVIE.BIN's movies */
 struct movie {
@@ -84,13 +85,20 @@ static const int lists[9][3] = {
 #define TEXFMT_YUV422 0x03
 #define MOVIE_INDEX 0x7fff0000U
 
-/* a movie as it plays: its pictures, by pl_mpeg, and its sound's file,
- * which sfd holds */
+/* the sound a movie waits for before its first picture: an ADX header and a
+ * second and more of its blocks. the sound's thread then reads SOUND_LEAD
+ * past what the stream has been given, some seconds ahead */
+#define SOUND_FIRST (64 * 1024)
+#define SOUND_LEAD (512 * 1024)
+
+/* a movie as it plays: its pictures, by pl_mpeg, and its sound's file, which
+ * sfd reads as it plays */
 struct player {
     struct sfd sfd;
     struct sfd_ahead ahead; /* its pictures, decoded on a spare thread */
-    uint8_t *adx;
-    int pictures, decoded;
+    size_t sound_total; /* its ADX file's length, 0 where it holds none */
+    size_t sound_given; /* the bytes the stream has been given */
+    int decoded;
     double rate; /* pictures a second */
     ADXT talk;
     /* the picture the texture holds, -1 for none */
@@ -134,26 +142,70 @@ void sbExitSystem(void);
 void set_character_number(int16_t number);
 void stage_set_stage_act(uint8_t stage, uint8_t act);
 
-/* open name's file: sfd.c reads it a piece at a time, gathering its ADX
- * file whole. p->adx is null where the sound's bytes hold no ADX file whole,
- * since ADXT_StartMem reads one to the length its header gives. it returns 0
- * where it can't read the file, or finds no pictures or frame rate */
+/* open name's file: sfd.c reads it a piece at a time, its sound on a thread
+ * of its own. it waits for the sound's first SOUND_FIRST bytes, or all where
+ * there are fewer. p->sound_total is 0 where they start no ADX file. it
+ * returns 0 where it can't read the file, or finds no frame rate */
 static int movie_open(struct player *p, const char *name)
 {
+    unsigned char head[64];
+
     if (!sfd_open(&p->sfd, native_disc_file(name), native_disc_file(name))) {
         return 0;
     }
+    while (sfd_sound_got(&p->sfd) < SOUND_FIRST &&
+           !sfd_sound_ended(&p->sfd)) {
+        native_nap_us(1000);
+    }
+    p->sound_total =
+        sa1_adx_size(head, sfd_sound_copy(&p->sfd, 0, head, sizeof head));
+    p->sound_given = 0;
     if (!sfd_ahead_start(&p->ahead, &p->sfd)) {
         sfd_close(&p->sfd);
         return 0;
     }
-    p->pictures = p->sfd.pictures;
     p->rate = p->sfd.rate;
-    p->adx = sa1_adx_whole(p->sfd.sound, p->sfd.sound_bytes) ? p->sfd.sound
-                                                              : NULL;
     p->decoded = 0;
     p->shown = -1;
     return 1;
+}
+
+/* start the movie's sound on what has come of it, a header and more */
+static void movie_sound_start(struct player *p)
+{
+    size_t got = sfd_sound_got(&p->sfd);
+    unsigned char *first;
+
+    got = got < p->sound_total ? got : p->sound_total;
+    if (!(first = malloc(got))) {
+        ADXT_Stop(p->talk);
+        return;
+    }
+    sfd_sound_copy(&p->sfd, 0, first, got);
+    sa1_adx_start_part(p->talk, first, got);
+    free(first);
+    p->sound_given = got;
+    sfd_sound_want(&p->sfd, p->sound_given + SOUND_LEAD);
+}
+
+/* give the stream the sound's bytes come since, and let the sound's thread
+ * read on */
+static void movie_sound_feed(struct player *p)
+{
+    static unsigned char piece[16 * 1024];
+    size_t got = sfd_sound_got(&p->sfd);
+
+    got = got < p->sound_total ? got : p->sound_total;
+    while (p->sound_given < got) {
+        size_t size = got - p->sound_given < sizeof piece
+                          ? got - p->sound_given
+                          : sizeof piece;
+
+        size = sfd_sound_copy(&p->sfd, p->sound_given, piece, size);
+        sa1_adx_more(p->talk, piece, size);
+        p->sound_given += size;
+    }
+    sfd_sound_want(&p->sfd, p->sound_given + SOUND_LEAD);
 }
 
 /* where a movie's frames go: ns taking pictures from the ring and loading
@@ -272,8 +324,9 @@ static void movie_draw(struct player *p, int list, double time)
     }
     color = 0xff000000U |
             (uint32_t)(movie_frame < START_FRAMES ? 0 : bright) * 0x010101U;
-    if (number >= p->pictures) {
-        number = p->pictures - 1;
+    /* past the last picture, the last stays */
+    if (sfd_ahead_ended(&p->ahead)) {
+        number = p->shown;
     }
     if (number != p->shown) {
         movie_picture(p, number);
@@ -424,8 +477,8 @@ static void movie_run(int list, int current)
         movie_result = 0;
         return;
     }
-    fprintf(stderr, "sa1: movie %s, %d pictures, at vsync %lu, opened in %.0f ms\n",
-            movies[current].file, p.pictures, native_vsyncs,
+    fprintf(stderr, "sa1: movie %s, at vsync %lu, opened in %.0f ms\n",
+            movies[current].file, native_vsyncs,
             (double)(movie_now() - opened) / 1e6);
     p.bright = BRIGHT;
     movie_fade_start(&p, current);
@@ -440,20 +493,22 @@ static void movie_run(int list, int current)
         movie_wait();
         movie_frame++;
         if (movie_frame == START_FRAMES) {
-            /* a movie with no whole ADX file, or no ADXT for it, stops the
-             * list. so does one whose file ADXT_StartMem starts no sound
-             * from. in MOVIE.BIN, an ADX that fails to decode does. p.volume
-             * is 0 unless a skip has lowered it */
-            if (!p.adx || !(p.talk = ADXT_Create(2, NULL, 0))) {
+            /* a movie whose sound starts no ADX file, or with no ADXT for
+             * it, stops the list. so does one whose sound starts no stream.
+             * in MOVIE.BIN, an ADX that fails to decode does. p.volume is 0
+             * unless a skip has lowered it */
+            if (!p.sound_total || !(p.talk = ADXT_Create(2, NULL, 0))) {
                 movie_result = 0;
                 break;
             }
             ADXT_SetOutVol(p.talk, p.volume);
-            ADXT_StartMem(p.talk, p.adx);
+            movie_sound_start(&p);
             if (ADXT_GetStat(p.talk) == ADXT_STAT_STOP) {
                 movie_result = 0;
                 break;
             }
+        } else if (p.talk) {
+            movie_sound_feed(&p);
         }
         pad_scan();
         if (pad_quit_pressed(0)) {

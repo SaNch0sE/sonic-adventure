@@ -198,6 +198,8 @@ void overlay_draw(void)
 static struct {
     int stops, streams, banks;
     sa_audio_bank bank;
+    /* the last part's bytes and its file's, and the bytes added since */
+    uint32_t part_bytes, part_total, more_bytes;
 } heard;
 sa_result sa_audio_submit(sa_engine *engine, const sa_audio_command *commands,
                           uint32_t count)
@@ -220,6 +222,23 @@ sa_result sa_audio_stream(sa_engine *engine, uint32_t stream, const void *data,
 {
     (void)engine, (void)stream, (void)data, (void)bytes;
     heard.streams++;
+    return SA_OK;
+}
+sa_result sa_audio_stream_part(sa_engine *engine, uint32_t stream,
+                               const void *data, uint32_t bytes, uint32_t total)
+{
+    (void)engine, (void)stream, (void)data;
+    heard.streams++;
+    heard.part_bytes = bytes;
+    heard.part_total = total;
+    heard.more_bytes = 0;
+    return SA_OK;
+}
+sa_result sa_audio_stream_more(sa_engine *engine, uint32_t stream,
+                               const void *data, uint32_t bytes)
+{
+    (void)engine, (void)stream, (void)data;
+    heard.more_bytes += bytes;
     return SA_OK;
 }
 /* any name opens the bytes a test gave, or no file where it gave none */
@@ -2707,6 +2726,37 @@ static void stream_from_memory(void)
           !sa1_adx_whole(half_marked, sizeof half_marked));
 }
 
+/* a movie's sound starts from its first bytes, as they come off the disc: the
+ * engine hears the part and the whole file's length, by the header, then the
+ * bytes added. bytes that hold no header stop the stream, as ADXT_StartMem's
+ * do. a part that holds the whole file starts it whole */
+static void stream_in_parts(void)
+{
+    static uint8_t adx[0x2c + 2 * 18] = {[0] = 0x80,  [3] = 0x28,  [7] = 2,
+                                         [10] = 0xac, [11] = 0x44, [15] = 32};
+    ADXT sound;
+
+    native_sound_engine = (struct sa_engine *)&heard;
+    memset(&heard, 0, sizeof heard);
+    CHECK((sound = ADXT_Create(2, NULL, 0)) != NULL);
+    CHECK(sa1_adx_size(adx, sizeof adx) == sizeof adx &&
+          sa1_adx_size(adx, 15) == 0);
+    sa1_adx_start_part(sound, adx, 0x2c + 18);
+    CHECK(ADXT_GetStat(sound) == ADXT_STAT_PLAYING && heard.streams == 1 &&
+          heard.part_bytes == 0x2c + 18 && heard.part_total == sizeof adx);
+    sa1_adx_more(sound, adx + 0x2c + 18, 18);
+    CHECK(heard.more_bytes == 18);
+    sa1_adx_start_part(sound, adx, 10);
+    CHECK(ADXT_GetStat(sound) == ADXT_STAT_STOP && heard.streams == 1 &&
+          heard.stops == 1);
+    heard.part_total = 0;
+    sa1_adx_start_part(sound, adx, sizeof adx);
+    CHECK(ADXT_GetStat(sound) == ADXT_STAT_PLAYING && heard.streams == 2 &&
+          heard.part_total == 0);
+    ADXT_Destroy(sound);
+    native_sound_engine = NULL;
+}
+
 /* a multi unit's download gives each bank its place in sound memory, then its
  * bytes. it sends the bytes through a block it takes and lets go. with no
  * block free, each bank takes its place and none its bytes */
@@ -2836,6 +2886,7 @@ int main(int argc, char **argv)
     stream_loops();
     stream_refused();
     stream_from_memory();
+    stream_in_parts();
     multi_unit();
     readout_band();
     names_at_the_bound();

@@ -153,3 +153,5 @@ sa_present_mode                      engine       *        the picture's aspect 
 sa_audio_submit                      engine       *        the sound commands the adapter hands the engine (engine/sa1/sound.c)
 sa_audio_load                        engine       *        a sound bank, as the adapter loads one
 sa_audio_stream                      engine       *        a voice's bytes, as the adapter streams them
+sa_audio_stream_part                 engine       *        a movie's sound's first bytes, as the adapter starts it
+sa_audio_stream_more                 engine       *        a movie's sound's next bytes, as they come off the disc

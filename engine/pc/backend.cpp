@@ -787,6 +787,30 @@ sa_result sa_audio_stream(sa_engine *engine, uint32_t stream, const void *data,
                         : SA_ERR_UNSUPPORTED;
 }
 
+sa_result sa_audio_stream_part(sa_engine *engine, uint32_t stream,
+                               const void *data, uint32_t bytes, uint32_t total)
+{
+    if (engine == nullptr) {
+        return SA_ERR_INVALID;
+    }
+    Backend &b = backend(*engine);
+
+    return b.sound_made ? b.sound.stream(stream, data, bytes, total)
+                        : SA_ERR_UNSUPPORTED;
+}
+
+sa_result sa_audio_stream_more(sa_engine *engine, uint32_t stream,
+                               const void *data, uint32_t bytes)
+{
+    if (engine == nullptr) {
+        return SA_ERR_INVALID;
+    }
+    Backend &b = backend(*engine);
+
+    return b.sound_made ? b.sound.stream_more(stream, data, bytes)
+                        : SA_ERR_UNSUPPORTED;
+}
+
 sa_result sa_pc_audio_render(sa_engine *engine, int16_t *out, uint32_t frames)
 {
     if (engine == nullptr || (out == nullptr && frames != 0)) {
