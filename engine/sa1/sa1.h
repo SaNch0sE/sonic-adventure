@@ -86,5 +86,9 @@ size_t sa1_adx_size(const void *adx, size_t held);
  * plays as it is read. bytes that start no ADX file stop the stream */
 void sa1_adx_start_part(void *adxt, const void *adx, size_t held);
 void sa1_adx_more(void *adxt, const void *more, size_t size);
+/* stop the threads of the movie playing, if one is: its pictures' decoder
+ * and its sound's reader. a run that ends calls it before it exits, so no
+ * thread of the movie's reads on as the process goes */
+void sa1_movie_stop(void);
 
 #endif

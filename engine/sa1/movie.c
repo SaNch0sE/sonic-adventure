@@ -222,8 +222,23 @@ static uint64_t movie_now(void)
     return (uint64_t)time.tv_sec * 1000000000ULL + (uint64_t)time.tv_nsec;
 }
 
+/* the movie playing, whose threads sa1_movie_stop stops */
+static struct player *playing;
+
+void sa1_movie_stop(void)
+{
+    if (playing) {
+        if (playing->ahead.sfd) {
+            sfd_ahead_stop(&playing->ahead);
+        }
+        sfd_close(&playing->sfd);
+        playing = NULL;
+    }
+}
+
 static void movie_close(struct player *p)
 {
+    playing = NULL;
     if (spent_shown > 0) {
         fprintf(stderr,
                 "sa1: movie time: %d shown, %d late; take %.2f ms, load %.2f "
@@ -477,6 +492,7 @@ static void movie_run(int list, int current)
         movie_result = 0;
         return;
     }
+    playing = &p;
     fprintf(stderr, "sa1: movie %s, at vsync %lu, opened in %.0f ms\n",
             movies[current].file, native_vsyncs,
             (double)(movie_now() - opened) / 1e6);

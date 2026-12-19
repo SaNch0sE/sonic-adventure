@@ -47,6 +47,9 @@
 #include "native.h"
 #include "play_math.h"
 
+/* movie.c: stop the playing movie's threads */
+void sa1_movie_stop(void);
+
 #define DIRECTORY "ux0:data/sonicnative"
 #define RAM 0x8c000000U
 /* main RAM, then the window engine/tools/vita.py gives the console's hardware */
@@ -198,6 +201,7 @@ void native_report(const char *why)
 static void end_run(const char *why, int status) __attribute__((noreturn));
 static void end_run(const char *why, int status)
 {
+    sa1_movie_stop();
     native_fpu_host();
     if (status == 0 && draw > 1) {
         gxm_wait();
