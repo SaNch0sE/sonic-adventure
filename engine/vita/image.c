@@ -7,6 +7,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#ifdef __vita__
+#include <psp2/kernel/threadmgr.h>
+#else
+#include <pthread.h>
+#endif
 
 #define RAW 2352
 #define HEAD 16
@@ -43,8 +48,20 @@ unsigned long long image_spent;
 /* the reads of the track and the bytes they took, counted from the start */
 unsigned long image_reads, image_bytes;
 
+/* the track's place and raw[] serve one read at a time: a movie's pictures and its sound are read on two threads.
+ * files are opened on one thread, as the folders' records load on their first read */
+#ifdef __vita__
+static SceKernelLwMutexWork lock;
+#define LOCK() sceKernelLockLwMutex(&lock, 1, NULL)
+#define UNLOCK() sceKernelUnlockLwMutex(&lock, 1)
+#else
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+#define LOCK() pthread_mutex_lock(&lock)
+#define UNLOCK() pthread_mutex_unlock(&lock)
+#endif
+
 /* size bytes of the disc's data from byte from of sector on, 1 where all came */
-static int take(uint32_t sector, uint32_t from, void *to, uint32_t size)
+static int take_locked(uint32_t sector, uint32_t from, void *to, uint32_t size)
 {
     static uint8_t raw[STEP * RAW];
     unsigned long long began = image_clock ? image_clock() : 0;
@@ -80,6 +97,16 @@ static int take(uint32_t sector, uint32_t from, void *to, uint32_t size)
     return 1;
 }
 
+static int take(uint32_t sector, uint32_t from, void *to, uint32_t size)
+{
+    int took;
+
+    LOCK();
+    took = take_locked(sector, from, to, size);
+    UNLOCK();
+    return took;
+}
+
 static uint32_t word(const uint8_t *at)
 {
     return at[0] | at[1] << 8 | at[2] << 16 | (uint32_t)at[3] << 24;
@@ -108,6 +135,11 @@ int image_open(const char *path, unsigned first)
         return 0;
     }
     setvbuf(track, NULL, _IONBF, 0);
+#ifdef __vita__
+    if (sceKernelCreateLwMutex(&lock, "image", 0, 0, NULL) < 0) {
+        return 0;
+    }
+#endif
     track_first = first;
     if (!take(first + 16, 0, volume, sizeof volume) || memcmp(volume + 1, "CD001", 5) != 0) {
         return 0;

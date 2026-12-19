@@ -1,6 +1,8 @@
 /* image TRACK FIRST DIR: each file of the disc's root and its folders, read whole through image.c and in pieces, is
- * DIR's. prints the files it held */
+ * DIR's. so are two big files read at once on two threads, as a movie's pictures and its sound are. prints the files
+ * it held */
 #include <dirent.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -60,6 +62,54 @@ static void walk(const char *disc, const char *host)
     if (folder) image_closedir(folder);
 }
 
+/* a file read on a thread of its own, against the host's copy, in pieces of sizes the other thread's don't share */
+struct alone {
+    const char *disc, *host;
+    size_t first;
+    int same;
+};
+
+static void *read_alone(void *arg)
+{
+    struct alone *t = arg;
+    FILE *a = image_fopen(t->disc, "rb"), *b = fopen(t->host, "rb");
+    char *x = malloc(200000), *y = malloc(200000);
+    size_t step = t->first;
+
+    t->same = a && b && x && y;
+    while (t->same) {
+        size_t i = fread(x, 1, step, a), j = fread(y, 1, step, b);
+
+        t->same = i == j && !memcmp(x, y, i);
+        if (!i) {
+            break;
+        }
+        step = step * 13 % 200000 + 1;
+    }
+    if (a) fclose(a);
+    if (b) fclose(b);
+    free(x), free(y);
+    return NULL;
+}
+
+static int read_two(const char *host)
+{
+    char h1[512], h2[512];
+    struct alone t[2] = {{"/SONICAD/SAH448_6.SFD", h1, 2353, 0}, {"/SONICAD/AMY.ADX", h2, 4099, 0}};
+    pthread_t thread[2];
+
+    snprintf(h1, sizeof h1, "%s/SONICAD/SAH448_6.SFD", host);
+    snprintf(h2, sizeof h2, "%s/SONICAD/AMY.ADX", host);
+    for (int i = 0; i < 2; i++) {
+        pthread_create(&thread[i], NULL, read_alone, &t[i]);
+    }
+    for (int i = 0; i < 2; i++) {
+        pthread_join(thread[i], NULL);
+    }
+    printf("two at once: %s, %s\n", t[0].same ? "same" : "differs", t[1].same ? "same" : "differs");
+    return t[0].same && t[1].same;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 4 || !image_open(argv[1], (unsigned)atoi(argv[2]))) {
@@ -67,5 +117,5 @@ int main(int argc, char **argv)
     }
     walk("", argv[3]);
     printf("%d files, %d differ\n", files, wrong);
-    return !files || wrong;
+    return !files || wrong || !read_two(argv[3]);
 }
