@@ -147,11 +147,59 @@ static void save_new_file_round_trip(void)
     CHECK(back.wide == 0);
 }
 
+static void new_file_format(void)
+{
+    const char *name = "new_file_format";
+    struct port_settings s = {0};
+    remove(PATH);
+    CHECK(settings_ini_save(PATH, &s) == 1);
+    slurp_back();
+    CHECK(!strcmp(got, "; Sonic Adventure (Vita) settings. The in-game menu (Select) writes this file.\n"
+                       "[video]\naspect = 4:3        ; 4:3 (original) or 16:9\n"));
+    s.wide = 1;
+    remove(PATH);
+    CHECK(settings_ini_save(PATH, &s) == 1);
+    slurp_back();
+    CHECK(!strcmp(got, "; Sonic Adventure (Vita) settings. The in-game menu (Select) writes this file.\n"
+                       "[video]\naspect = 16:9        ; 4:3 (original) or 16:9\n"));
+}
+
+static void duplicate_aspect_last_wins(void)
+{
+    const char *name = "duplicate_aspect_last_wins";
+    struct port_settings s = {0}, back;
+    put("[video]\naspect = 4:3\naspect = 16:9\n");
+    CHECK(settings_ini_load(PATH, &back) == 1);
+    CHECK(back.wide == 1);
+    CHECK(settings_ini_save(PATH, &s) == 1);
+    slurp_back();
+    CHECK(!strcmp(got, "[video]\naspect = 4:3\naspect = 4:3\n"));
+    CHECK(settings_ini_load(PATH, &back) == 1);
+    CHECK(back.wide == 0);
+}
+
+static void save_over_existing(void)
+{
+    const char *name = "save_over_existing";
+    struct port_settings s = {1}, back;
+    remove(PATH);
+    CHECK(settings_ini_save(PATH, &s) == 1);
+    s.wide = 0;
+    CHECK(settings_ini_save(PATH, &s) == 1);
+    CHECK(settings_ini_load(PATH, &back) == 1);
+    CHECK(back.wide == 0);
+    FILE *t = fopen(PATH ".tmp", "rb");
+    CHECK(t == NULL);
+    if (t)
+        fclose(t);
+}
+
 int main(void)
 {
     void (*tests[])(void) = {missing_file_is_4_3, reads_16_9, spacing_crlf_comment, unknown_value_is_4_3,
                              key_outside_video_ignored, save_keeps_other_lines, save_adds_section,
-                             save_adds_key_to_section, save_keeps_crlf, save_new_file_round_trip};
+                             save_adds_key_to_section, save_keeps_crlf, save_new_file_round_trip,
+                             new_file_format, duplicate_aspect_last_wins, save_over_existing};
     for (count = 0; count < (int)(sizeof tests / sizeof *tests); count++)
         tests[count]();
     remove(PATH);

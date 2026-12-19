@@ -7,7 +7,7 @@
 
 enum { LINE_OTHER, LINE_VIDEO, LINE_SECTION, LINE_ASPECT };
 
-#define HEADER "; sonic adventure vita port settings\n"
+#define HEADER "; Sonic Adventure (Vita) settings. The in-game menu (Select) writes this file.\n"
 
 static int is_blank(char c)
 {
@@ -82,6 +82,23 @@ static char *slurp(const char *path, size_t *len)
     return buf;
 }
 
+/* the start of the last aspect line inside [video], or NULL */
+static const char *last_aspect(const char *buf, size_t len)
+{
+    const char *last = NULL;
+    int in_video = 0;
+    for (const char *p = buf, *end = buf + len; p < end;) {
+        const char *next = line_end(p, end), *vs, *ve;
+        int kind = classify(p, next, &vs, &ve);
+        if (kind == LINE_VIDEO || kind == LINE_SECTION)
+            in_video = kind == LINE_VIDEO;
+        else if (kind == LINE_ASPECT && in_video)
+            last = p;
+        p = next;
+    }
+    return last;
+}
+
 int settings_ini_load(const char *path, struct port_settings *out)
 {
     out->wide = 0;
@@ -108,17 +125,25 @@ static void put_aspect(FILE *f, const struct port_settings *s)
     fputs(s->wide ? "aspect = 16:9\n" : "aspect = 4:3\n", f);
 }
 
+/* a new file's line, with the note on its values */
+static void put_new_aspect(FILE *f, const struct port_settings *s)
+{
+    fputs(s->wide ? "aspect = 16:9" : "aspect = 4:3", f);
+    fputs("        ; 4:3 (original) or 16:9\n", f);
+}
+
 static int write_file(FILE *f, const char *buf, size_t len, const struct port_settings *s)
 {
     int in_video = 0, done = 0;
+    const char *target = last_aspect(buf, len);
     for (const char *p = buf, *end = buf + len; p < end;) {
         const char *next = line_end(p, end), *vs = NULL, *ve = NULL;
         int kind = classify(p, next, &vs, &ve);
-        if (in_video && !done && kind == LINE_SECTION)
+        if (in_video && !target && !done && kind == LINE_SECTION)
             put_aspect(f, s), done = 1;
         if (kind == LINE_VIDEO || kind == LINE_SECTION)
             in_video = kind == LINE_VIDEO;
-        if (kind == LINE_ASPECT && in_video && !done) {
+        if (p == target) {
             fwrite(p, 1, vs - p, f);
             fputs(s->wide ? "16:9" : "4:3", f);
             fwrite(ve, 1, next - ve, f);
@@ -160,12 +185,13 @@ int settings_ini_save(const char *path, const struct port_settings *s)
     }
     int ok = 1;
     if (!len)
-        fputs(HEADER "[video]\n", f), put_aspect(f, s);
+        fputs(HEADER "[video]\n", f), put_new_aspect(f, s);
     else
         ok = write_file(f, buf, len, s);
     free(buf);
     ok = fclose(f) == 0 && ok;
-    if (ok && rename(tmp, path) != 0)
+    /* the Vita's rename may refuse to replace a file */
+    if (ok && rename(tmp, path) != 0 && (remove(path) != 0 || rename(tmp, path) != 0))
         ok = 0;
     if (!ok)
         remove(tmp);
