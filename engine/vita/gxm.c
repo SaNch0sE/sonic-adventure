@@ -82,6 +82,7 @@ static const char fragment_source[] =
     "#if DECAL\n  r = t;\n#else\n  r = t * vc;\n#endif\n"
     "#if OFFSET\n  r.rgb = saturate(r.rgb + vo.rgb);\n#endif\n"
     "#endif\n"
+    "#if CUT\n  if (r.a < 0.996f) discard;\n#endif\n"
     "#if FOG == 0 || FOG == 3\n"
     "  float z = clamp(density / vt.z, 1.0f, 255.99f);\n"
     "  float e = floor(log2(z));\n"
@@ -95,7 +96,7 @@ static const char fragment_source[] =
     "  return r;\n"
     "}\n";
 
-enum { KEY_TEXTURE = 1, KEY_SOLID = 2, KEY_DECAL = 4, KEY_OFFSET = 8, KEY_FOG = 4 /* its shift */, KEYS = 64 };
+enum { KEY_TEXTURE = 1, KEY_SOLID = 2, KEY_DECAL = 4, KEY_OFFSET = 8, KEY_FOG = 4 /* its shift */, KEY_CUT = 64, KEYS = 128 };
 struct fragment {
     const SceGxmProgram *program;
     SceGxmShaderPatcherId id;
@@ -204,9 +205,9 @@ static struct fragment *fragment_of(uint32_t key)
         return f->state == 1 ? f : NULL;
     }
     f->state = 2;
-    snprintf(source, sizeof source, "#define TEXTURED %d\n#define SOLID %d\n#define DECAL %d\n#define OFFSET %d\n#define FOG %u\n%s",
+    snprintf(source, sizeof source, "#define TEXTURED %d\n#define SOLID %d\n#define DECAL %d\n#define OFFSET %d\n#define FOG %u\n#define CUT %d\n%s",
              (key & KEY_TEXTURE) != 0, (key & KEY_SOLID) != 0, (key & KEY_DECAL) != 0, (key & KEY_OFFSET) != 0,
-             (unsigned)(key >> KEY_FOG), fragment_source);
+             (unsigned)(key >> KEY_FOG & 3U), (key & KEY_CUT) != 0, fragment_source);
     f->program = program_of(key, source, SHARK_FRAGMENT_SHADER);
     if (!f->program || sceGxmShaderPatcherRegisterProgram(vita2d_get_shader_patcher(), f->program, &f->id) < 0) {
         return NULL;
@@ -667,19 +668,20 @@ static void on_picture(const sa_cap_picture *p)
     background(p->clear);
 }
 
-static struct look look_of(const sa_cap_material *m, int under, uint32_t fog, uint32_t depth, int no_write)
+/* cut: the solid pixels alone of a see-through material, drawn as the opaque are: see solid_first */
+static struct look look_cut(const sa_cap_material *m, int under, uint32_t fog, uint32_t depth, int no_write, int cut)
 {
     static const uint32_t depths[8] = {SCE_GXM_DEPTH_FUNC_NEVER, SCE_GXM_DEPTH_FUNC_LESS, SCE_GXM_DEPTH_FUNC_EQUAL,
         SCE_GXM_DEPTH_FUNC_LESS_EQUAL, SCE_GXM_DEPTH_FUNC_GREATER, SCE_GXM_DEPTH_FUNC_NOT_EQUAL,
         SCE_GXM_DEPTH_FUNC_GREATER_EQUAL, SCE_GXM_DEPTH_FUNC_ALWAYS};
-    int blend = (m->flags & SA_MAT_BLEND) != 0;
+    int blend = (m->flags & SA_MAT_BLEND) != 0 && !cut;
     struct fragment *f;
     struct look look;
 
     memset(&look, 0, sizeof look);
     look.textured = m->flags & SA_MAT_TEXTURE && texture_make(m, &look.texture);
     f = fragment_of((look.textured ? KEY_TEXTURE : 0) | (blend ? 0 : KEY_SOLID) | (m->flags & SA_MAT_DECAL ? KEY_DECAL : 0) |
-                    (m->flags & SA_MAT_OFFSET ? KEY_OFFSET : 0) | (fog & 3U) << KEY_FOG);
+                    (m->flags & SA_MAT_OFFSET ? KEY_OFFSET : 0) | (fog & 3U) << KEY_FOG | (cut ? KEY_CUT : 0));
     look.program = f ? blended(f, under, blend, m->src, m->dst) : NULL;
     if (f && (f->color || f->density)) {
         if (!f->uniforms && (f->uniforms = frame_room(sceGxmProgramGetDefaultUniformBufferSize(f->program)))) {
@@ -690,8 +692,25 @@ static struct look look_of(const sa_cap_material *m, int under, uint32_t fog, ui
     }
     look.cull = (m->flags & SA_MAT_CULL) != 0;
     look.depth = blend ? SCE_GXM_DEPTH_FUNC_GREATER_EQUAL : depths[depth & 7];
+    look.depth = cut ? SCE_GXM_DEPTH_FUNC_GREATER_EQUAL : look.depth;
     look.write = !blend && !no_write;
     return look;
+}
+
+static struct look look_of(const sa_cap_material *m, int under, uint32_t fog, uint32_t depth, int no_write)
+{
+    return look_cut(m, under, fog, depth, no_write, 0);
+}
+
+/* the PowerVR sorts a see-through model's triangles by each pixel's depth, and the blend list by each triangle's: where
+ * a pupil's triangles meet the eye's white, the white's could be drawn last and cover the pupil. a textured material
+ * blended by its alpha, at full alpha, has solid pixels (the pupil's middle) and soft ones (its rim): the solid are drawn
+ * first, with the opaque, tested and kept in the depth as theirs, and the whole later in the blend list as before. for a
+ * solid pixel this is what each pixel's sort draws */
+static int solid_first(const sa_cap_material *m, uint32_t fog)
+{
+    return (m->flags & (SA_MAT_BLEND | SA_MAT_TEXTURE)) == (SA_MAT_BLEND | SA_MAT_TEXTURE) && m->src == 4 && m->dst == 5 &&
+           m->alpha == 255 && (fog & 3U) != 3;
 }
 
 /* set what differs, and draw count of indices. uniforms and palettes are the models' */
@@ -1131,6 +1150,12 @@ static void on_draw_timed(const sa_draw *d, struct scene_mesh *mesh, const struc
         if (!blend) {
             put(&what, MODELS, mesh->vertices, made, palette_table, mesh->indices + mesh->sets[i].first, mesh->sets[i].count);
         } else if (later_count < LATER) {
+            if (solid_first(m, sh->fog) && !no_write) {
+                struct look solid = look_cut(m, MODELS, sh->fog, sh->depth, 0, 1);
+
+                put(&solid, MODELS, mesh->vertices, made, palette_table, mesh->indices + mesh->sets[i].first,
+                    mesh->sets[i].count);
+            }
             const struct mesh_copy *copy = copy_of(mesh);
 
             for (uint32_t k = mesh->sets[i].first, over = k + mesh->sets[i].count; k < over; k += 3) {
