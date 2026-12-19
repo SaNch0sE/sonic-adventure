@@ -231,6 +231,7 @@ typedef struct sa_pc_sound_stats {
     uint32_t most_queued; /* of SA_PC_SOUND_QUEUE */
     uint32_t most_voices; /* of 64 */
     uint32_t unplayed; /* notes with no program, and sequences, unheard */
+    uint32_t starved; /* frames a stream held silent for bytes not yet come */
 } sa_pc_sound_stats;
 #define SA_PC_SOUND_QUEUE 4096U
 sa_result sa_pc_sound_stats_read(sa_engine *engine, sa_pc_sound_stats *stats);

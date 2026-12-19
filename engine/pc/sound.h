@@ -131,6 +131,7 @@ struct Sequence {
 struct Stream {
     uint8_t *data; /* its own, from malloc, or null */
     uint32_t bytes;
+    uint32_t filled; /* of bytes, those come so far: stream_more adds more */
     bool playing;
     bool ending; /* the file has run out: following repeats current */
     uint32_t channels, rate, samples, offset;
@@ -166,7 +167,7 @@ struct Entry {
     sa_audio_bank bank; /* its bytes lie in the byte ring, not at data */
     uint32_t stream;
     uint8_t *stream_data; /* a stream's own copy, which start_stream takes */
-    uint32_t stream_bytes;
+    uint32_t stream_bytes, stream_total; /* the bytes come, of its file's */
     uint64_t at, end; /* its bytes in the ring, unwrapped. end is 0 for none */
 };
 
@@ -177,7 +178,13 @@ public:
     /* the game's thread */
     sa_result submit(const sa_audio_command *commands, uint32_t count);
     sa_result load(const sa_audio_bank &bank);
-    sa_result stream(uint32_t index, const void *data, uint32_t bytes);
+    /* a stream of a file of total bytes, of which data's bytes have come.
+     * total 0 is bytes. stream_more adds the next bytes of the stream last
+     * started on index. where the next sample's block hasn't come, the
+     * stream holds silent until it has */
+    sa_result stream(uint32_t index, const void *data, uint32_t bytes,
+                     uint32_t total = 0);
+    sa_result stream_more(uint32_t index, const void *data, uint32_t bytes);
     /* the render's thread: carry out the queue, then render frames of two
      * int16_t */
     void render(int16_t *out, uint32_t frames);
@@ -211,7 +218,9 @@ private:
     void tune(Voice &voice) const;
     void gains(Voice &voice) const;
     int added_level(const Voice &voice, int x) const;
-    void start_stream(uint32_t index, uint8_t *data, uint32_t bytes);
+    void start_stream(uint32_t index, uint8_t *data, uint32_t bytes,
+                      uint32_t total);
+    bool stream_starved(const Stream &stream) const;
     int32_t sample(Voice &voice, uint32_t at);
     int32_t loop_first(Voice &voice);
     bool voice_frame(Voice &voice, float &out);
@@ -272,7 +281,7 @@ private:
     std::atomic<uint32_t> lost_{0};
     std::atomic<uint64_t> lost_banks_[2][BANKS / 64] = {};
     std::atomic<uint32_t> refused_{0}, most_queued_{0};
-    std::atomic<uint32_t> most_voices_{0}, unplayed_{0};
+    std::atomic<uint32_t> most_voices_{0}, unplayed_{0}, starved_{0};
 };
 
 } // namespace pc

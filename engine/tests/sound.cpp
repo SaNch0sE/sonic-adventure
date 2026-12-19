@@ -567,6 +567,50 @@ int check(pc::Sound &sound)
         }
     }
 
+    /* a stream may start with a part of its file and take the rest later, as
+     * a movie's sound comes off the disc. it plays the part, holds silent
+     * where the next sample's block hasn't come, and goes on from that
+     * sample once it has. a frame takes the sample two past the one it
+     * plays, so the part of HALF samples plays its first HALF - 2 */
+    std::vector<uint8_t> grown = adx();
+    const uint32_t half = 32 * (PAIRS / 2);
+    const uint32_t part = 0x34 + 36 * (PAIRS / 2);
+    std::vector<int16_t> held(2 * (32 * PAIRS + 8));
+
+    if (sound.stream(0, grown.data(), part,
+                     static_cast<uint32_t>(grown.size())) != SA_OK) {
+        return 91;
+    }
+    sound.render(held.data(), half - 2 + 100);
+    for (uint32_t i = 0; i < half - 2 + 100; i++) {
+        int16_t l = i < half - 2 ? left[i] : 0;
+        int16_t r = i < half - 2 ? right[i] : 0;
+
+        if (held[2 * i] != l || held[2 * i + 1] != r) {
+            fprintf(stderr, "sound: a part's frame %u is %d %d\n", i,
+                    held[2 * i], held[2 * i + 1]);
+            return 92;
+        }
+    }
+    if (sound.stream_more(0, grown.data() + part,
+                          static_cast<uint32_t>(grown.size() - part)) !=
+        SA_OK) {
+        return 93;
+    }
+    sound.render(held.data(), 32 * PAIRS - (half - 2) + 8);
+    for (uint32_t i = 0; i < 32 * PAIRS - (half - 2) + 8; i++) {
+        uint32_t at = half - 2 + i;
+        int16_t l = at < 32 * PAIRS ? left[at] : 0;
+        int16_t r = at < 32 * PAIRS ? right[at] : 0;
+
+        if (held[2 * i] != l || held[2 * i + 1] != r) {
+            fprintf(stderr, "sound: the rest's frame %u is %d %d, the game's %d %d\n",
+                    i, held[2 * i], held[2 * i + 1], l, r);
+            return 94;
+        }
+    }
+    sound.submit(&stop, 1);
+
     /* a note: bank 0's program 0 on port 0's channel 3 */
     std::vector<uint8_t> bank = programs();
     sa_audio_bank place = {SA_BANK_PROGRAMS, 0, BANK,

@@ -16,7 +16,7 @@
 namespace pc {
 namespace {
 
-enum { ENTRY_COMMAND = 1, ENTRY_BANK = 2, ENTRY_STREAM = 3 };
+enum { ENTRY_COMMAND = 1, ENTRY_BANK = 2, ENTRY_STREAM = 3, ENTRY_STREAM_MORE = 4 };
 enum { PHASE_ATTACK, PHASE_DECAY1, PHASE_DECAY2, PHASE_RELEASE };
 enum { FORMAT_PCM16 = 0, FORMAT_PCM8 = 1, FORMAT_ADPCM = 2 };
 
@@ -452,17 +452,21 @@ sa_result Sound::load(const sa_audio_bank &bank)
     return push(entry, bank.data, bank.bytes) ? SA_OK : SA_ERR_FULL;
 }
 
-sa_result Sound::stream(uint32_t index, const void *data, uint32_t bytes)
+sa_result Sound::stream(uint32_t index, const void *data, uint32_t bytes,
+                         uint32_t total)
 {
     Entry entry{};
 
-    if (index >= STREAMS || bytes > STREAM_BYTES || data == nullptr) {
+    total = total ? total : bytes;
+    if (index >= STREAMS || total > STREAM_BYTES || bytes > total ||
+        data == nullptr) {
         return SA_ERR_INVALID;
     }
     entry.what = ENTRY_STREAM;
     entry.stream = index;
     entry.stream_bytes = bytes;
-    entry.stream_data = static_cast<uint8_t *>(malloc(bytes ? bytes : 1));
+    entry.stream_total = total;
+    entry.stream_data = static_cast<uint8_t *>(malloc(total ? total : 1));
     if (!entry.stream_data) {
         lose(nullptr, 1);
         return SA_ERR_FULL;
@@ -475,6 +479,19 @@ sa_result Sound::stream(uint32_t index, const void *data, uint32_t bytes)
     return SA_OK;
 }
 
+/* the bytes come through the ring, as a bank's do */
+sa_result Sound::stream_more(uint32_t index, const void *data, uint32_t bytes)
+{
+    Entry entry{};
+
+    if (index >= STREAMS || (bytes && data == nullptr)) {
+        return SA_ERR_INVALID;
+    }
+    entry.what = ENTRY_STREAM_MORE;
+    entry.stream = index;
+    return bytes == 0 || push(entry, data, bytes) ? SA_OK : SA_ERR_FULL;
+}
+
 sa_pc_sound_stats Sound::stats() const
 {
     sa_pc_sound_stats s{};
@@ -483,6 +500,7 @@ sa_pc_sound_stats Sound::stats() const
     s.most_queued = most_queued_.load(std::memory_order_relaxed);
     s.most_voices = most_voices_.load(std::memory_order_relaxed);
     s.unplayed = unplayed_.load(std::memory_order_relaxed);
+    s.starved = starved_.load(std::memory_order_relaxed);
     return s;
 }
 
@@ -525,8 +543,16 @@ void Sound::drain()
                 fx_outputs_ = Place{e.bank.address, bytes};
             }
         } else if (e.what == ENTRY_STREAM) {
-            start_stream(e.stream, e.stream_data, e.stream_bytes);
+            start_stream(e.stream, e.stream_data, e.stream_bytes,
+                         e.stream_total);
             e.stream_data = nullptr;
+        } else if (e.what == ENTRY_STREAM_MORE) {
+            Stream &s = streams_[e.stream];
+
+            if (s.data && bytes <= s.bytes - s.filled) {
+                memcpy(s.data + s.filled, data, bytes);
+                s.filled += bytes;
+            }
         } else {
             const sa_audio_command &c = e.command;
             uint32_t id = c.key.id;
@@ -1468,13 +1494,15 @@ void Sound::mix_voices()
  * lie at one place whatever version the header gives, as adx_dcd.c's
  * ADX_DecodeInfoExLoop reads them. a rate of 0 plays no sample, and
  * ADX_GetCoefficient would divide by it */
-void Sound::start_stream(uint32_t index, uint8_t *data, uint32_t bytes)
+void Sound::start_stream(uint32_t index, uint8_t *data, uint32_t bytes,
+                         uint32_t total)
 {
     Stream &s = streams_[index];
 
     free(s.data);
     s.data = data;
-    s.bytes = bytes;
+    s.bytes = total;
+    s.filled = bytes;
 
     s.lead = wait_[index] > 0 ? wait_[index] * RATE / 1000 : 0;
     wait_[index] = 0;
@@ -1539,7 +1567,7 @@ bool Sound::stream_decode(Stream &s)
 
         /* a scale with its top bit set ends the data, as adx_dcda.c's
          * SCALE_END does */
-        if (at + ADX_BLOCK > s.bytes || (s.data[at] & 0x80)) {
+        if (at + ADX_BLOCK > s.filled || (s.data[at] & 0x80)) {
             return false;
         }
         int32_t gain = static_cast<int32_t>(big16(s.data + at) & 0x1fff) + 1;
@@ -1562,6 +1590,32 @@ bool Sound::stream_decode(Stream &s)
 
 /* the next sample of each channel, wrapping from the loop's end to its
  * start. it returns false at the stream's end */
+/* whether the samples this frame takes lie in a block whose bytes haven't
+ * all come. a frame takes the samples its step carries the position past */
+bool Sound::stream_starved(const Stream &s) const
+{
+    double ahead = s.position + s.rate / RATE;
+
+    if (s.filled >= s.bytes || s.ending || ahead < 1.0) {
+        return false;
+    }
+    uint32_t last = s.next + static_cast<uint32_t>(ahead) - 1;
+
+    if (s.loops && last >= s.loop_end) {
+        last = s.loop_start;
+    }
+    if (!s.loops && last >= s.samples) {
+        return false;
+    }
+    if (s.block_at != ~0U && last >= s.block_at &&
+        last < s.block_at + ADX_CODES) {
+        return false;
+    }
+    uint32_t block = last / ADX_CODES;
+
+    return s.offset + (block + 1) * s.channels * ADX_BLOCK > s.filled;
+}
+
 bool Sound::stream_take(Stream &s, int16_t *out)
 {
     if (s.loops && s.next >= s.loop_end) {
@@ -1590,6 +1644,10 @@ void Sound::stream_frame(Stream &s, float &left, float &right)
 {
     if (s.lead >= 1) {
         s.lead--;
+        return;
+    }
+    if (stream_starved(s)) {
+        starved_.fetch_add(1, std::memory_order_relaxed);
         return;
     }
     uint32_t right_channel = s.channels > 1 ? 1 : 0;
