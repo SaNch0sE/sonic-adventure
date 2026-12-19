@@ -140,6 +140,10 @@ build/engine/tests/vita_order: engine/tests/vita_order.c engine/vita/order.c eng
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/vita_order.c engine/vita/order.c
 
+build/engine/tests/settings_ini: engine/tests/settings_ini.c engine/sa1/settings_ini.c engine/sa1/settings_ini.h $(REPLAY_DEPS)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/sa1 -o $@ engine/tests/settings_ini.c engine/sa1/settings_ini.c
+
 build/engine/tests/texels_rows: engine/tests/texels_rows.c engine/vita/texels.c engine/vita/texels.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/texels_rows.c engine/vita/texels.c
@@ -178,7 +182,7 @@ build/engine/abi/capture-sh4.ok:
 	$(Q)touch $@
 engine-test: engine-test-replay
 engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/engine/tests/device \
-		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/tests/texels_rows build/engine/tests/vita_order build/engine/abi/capture.ok \
+		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/tests/settings_ini build/engine/tests/texels_rows build/engine/tests/vita_order build/engine/abi/capture.ok \
 		$(if $(ENGINE_SH4),build/engine/abi/capture-sh4.ok) \
 		$(if $(SDL3_LIBS),build/engine/tests/input)
 	$(Q)build/engine/tests/replay
@@ -187,6 +191,7 @@ engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/
 	$(Q)build/engine/tests/blend
 	$(Q)build/engine/tests/sound
 	$(Q)build/engine/tests/sfd
+	$(Q)build/engine/tests/settings_ini
 	$(Q)build/engine/tests/texels_rows
 	$(Q)build/engine/tests/vita_order
 	$(Q)$(if $(SDL3_LIBS),build/engine/tests/input)
