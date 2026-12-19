@@ -19,7 +19,8 @@
  *   wav=FILE       keep the sound played in FILE
  *   pace=1         each vsync waits for its time, as the console's: 59.94 a second
  *   math=1         first count the results that differ from play math's library
- *   wide=1         16:9, as a played game has it
+ *   wide=1         16:9, over what settings gives
+ *   settings=PATH  the settings.ini 16:9 starts from; a played game has DIRECTORY/settings.ini
  *   pad=1          the Vita's own pad, as a played game reads it, where no keys are given
  *   movie=N        story movie list N, 1 to 8, once in the opening's place
  *   dolphin=V      from vsync V, the dolphin trigger's sound every 2 vsyncs, as Sonic standing in it asks
@@ -44,6 +45,7 @@
 #include "gxm.h"
 #include "image.h"
 #include "pad.h"
+#include "../sa1/settings_ini.h"
 #include "native.h"
 #include "play_math.h"
 
@@ -74,7 +76,11 @@ static unsigned long frames_wanted, trace_every, say_every;
 static void (*vsync_function)(void);
 static int cpu = 444, check_math, draw, hold, audible, echo = 1, pace, wide, live_pad, sound_log;
 static unsigned long dolphin_from;
-static char disc[256], keys[256], card[256], wav[256];
+static char disc[256], keys[256], card[256], wav[256], settings_file[256];
+/* wide= in run.txt, which wins over the settings file */
+static int wide_given;
+/* the settings file the runner loaded, or NULL where a test run gave none */
+const char *vita_settings_path;
 /* no run.txt: the game is played */
 static int playing;
 #define PLAYED_DISC "ux0:data/flycast/games/Sonic Adventure (Europe)/track03.bin"
@@ -429,7 +435,8 @@ static void settings(void)
         else if (!strcmp(line, "wav")) snprintf(wav, sizeof wav, "%s", value);
         else if (!strcmp(line, "pace")) pace = atoi(value);
         else if (!strcmp(line, "math")) check_math = atoi(value);
-        else if (!strcmp(line, "wide")) wide = atoi(value);
+        else if (!strcmp(line, "wide")) wide = atoi(value), wide_given = 1;
+        else if (!strcmp(line, "settings")) snprintf(settings_file, sizeof settings_file, "%s", value);
         else if (!strcmp(line, "pad")) live_pad = atoi(value);
         else if (!strcmp(line, "soundlog")) sound_log = atoi(value);
         else if (!strcmp(line, "movie")) native_movie_list = atoi(value);
@@ -448,8 +455,19 @@ static void settings(void)
     draw = 2;
     audible = 1;
     pace = 1;
-    wide = 1;
+    snprintf(settings_file, sizeof settings_file, "%s", DIRECTORY "/settings.ini");
     fprintf(stderr, "run: played, no run.txt\n");
+}
+
+/* the chord flipped 16:9: the file keeps it, its other lines as they were */
+static void settings_wide_save(int on)
+{
+    struct port_settings now;
+
+    settings_ini_load(vita_settings_path, &now);
+    now.wide = on;
+    fprintf(stderr, "settings: %s aspect %s, %s\n", vita_settings_path, on ? "16:9" : "4:3",
+            settings_ini_save(vita_settings_path, &now) ? "saved" : "not saved");
 }
 
 /* a played game with no card of its own starts from a copy of the recompiled app's card, which is the same 128 KB
@@ -557,8 +575,22 @@ static int run(SceSize size, void *unused)
         }
         told_memory("with the sound");
     }
+    if (settings_file[0]) {
+        struct port_settings loaded;
+        int found = settings_ini_load(settings_file, &loaded);
+
+        vita_settings_path = settings_file;
+        fprintf(stderr, "settings: %s %s, aspect %s\n", settings_file, found ? "read" : "missing", loaded.wide ? "16:9" : "4:3");
+        if (!wide_given) {
+            wide = loaded.wide;
+        }
+        sa1_wide_changed = settings_wide_save;
+    }
     if (wide) {
         sa1_wide_on();
+    } else if (vita_settings_path) {
+        /* the saves' own 16:9 flag is never read here */
+        sa1_wide_set(0);
     }
     native_threads_reserve();
     if ((lacking = sa1_statics_find())) {

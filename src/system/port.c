@@ -82,7 +82,12 @@ void port_curtain_advance(void)
 
 void port_chord(PDS_PERIPHERAL *pad)
 {
+#ifdef DREAMCAST
     static const Uint32 buttons[TOGGLES] = {PDD_DGT_KU, PDD_DGT_KR, PDD_DGT_KD};
+#else
+    /* the aspect is settings.ini's, so Right flips nothing here */
+    static const Uint32 buttons[TOGGLES] = {PDD_DGT_KU, 0, PDD_DGT_KD};
+#endif
     Uint32 fresh;
     int i;
 

@@ -213,6 +213,11 @@ void sa1_trace(FILE *stream);
 /* switch on the 16:9 or 60 fps toggle, as save_load does for a save that
  * kept it on */
 void sa1_wide_on(void);
+/* 16:9 on or off, and a save never decides it after this */
+void sa1_wide_set(int on);
+/* called with the new state when the chord flips 16:9 (and when the settings
+ * panel closes after a change). NULL where nothing keeps it */
+extern void (*sa1_wide_changed)(int on);
 void sa1_fast_on(void);
 /* play.c's figures for the readout, the port's on-screen timing display.
  * waited_ns is the time the game's thread waited out vsyncs. device_ns is
