@@ -427,6 +427,14 @@ struct talk {
     unsigned long started; /* the vsync its time counts from */
     uint32_t rate, samples; /* the file's, from its header */
     int loops;
+    /* a long file streams through the engine's ring (SA_STREAM_WINDOW): its
+     * file, open while it feeds, the bytes of a block of all channels, where
+     * the blocks start, the loop's blocks first to last and its samples, the
+     * file's offset of the next byte to send and the end of what is sent,
+     * and the bytes sent in the order they play */
+    FILE *feed;
+    uint32_t group, offset, first_block, last_block, loop_start, loop_end;
+    uint32_t at, end, sent;
 };
 static struct talk talks[STREAMS];
 static uint8_t *bytes;
@@ -559,6 +567,143 @@ static uint32_t played(const struct talk *talk)
                       talk->rate * VSYNC_NS / 1000000000ULL);
 }
 
+/* a file longer than this streams through the engine's ring. its first part
+ * is FEED_FIRST bytes, and each frame sends at most FEED_PIECES parts of
+ * FEED_PIECE more, keeping FEED_SLACK of the ring's room unsent: time the
+ * engine's output runs behind the vsyncs played counts */
+#define FEED_LONG (SA_STREAM_RING / 2)
+#define FEED_FIRST (256 * 1024)
+#define FEED_PIECE (16 * 1024)
+#define FEED_PIECES 2
+#define FEED_SLACK (256 * 1024)
+static uint8_t feed_piece[FEED_PIECE];
+
+static void feed_close(struct talk *talk)
+{
+    if (talk->feed) {
+        fclose(talk->feed);
+        talk->feed = NULL;
+    }
+}
+
+/* the bytes the engine has decoded by now, at the least, in the order they
+ * play: the header, each block to the loop's last, then the loop's blocks
+ * over and over */
+static uint32_t feed_played(const struct talk *talk)
+{
+    uint64_t p = played(talk), blocks;
+
+    if (!talk->loops || p < talk->loop_end) {
+        blocks = p / ADX_BLOCK_SAMPLES;
+    } else {
+        uint64_t length = talk->loop_end - talk->loop_start;
+        uint64_t passes = (p - talk->loop_end) / length;
+        uint64_t into = talk->loop_start + (p - talk->loop_end) % length;
+
+        blocks = talk->last_block + 1 +
+                 passes * (talk->last_block - talk->first_block + 1) +
+                 into / ADX_BLOCK_SAMPLES - talk->first_block;
+    }
+    return (uint32_t)(talk->offset + blocks * talk->group);
+}
+
+/* send what the ring has room for: from the file's next byte to the end of
+ * what is sent, and after the loop's last block, from its first again. a
+ * file without a loop closes once its last block is sent */
+static void feed(struct talk *talk)
+{
+    uint32_t room = SA_STREAM_RING - FEED_SLACK;
+
+    for (int i = 0; i < FEED_PIECES && talk->feed; i++) {
+        uint32_t ahead = talk->sent - feed_played(talk);
+        uint32_t size = talk->end - talk->at;
+
+        if (ahead + FEED_PIECE > room) {
+            return;
+        }
+        if (size == 0) {
+            if (!talk->loops) {
+                feed_close(talk);
+                return;
+            }
+            talk->at = talk->offset + talk->first_block * talk->group;
+            size = talk->end - talk->at;
+            /* the file reads through a buffer (image.c), which a seek
+             * empties: it seeks only where the loop starts again */
+            if (fseek(talk->feed, (long)talk->at, SEEK_SET) != 0) {
+                feed_close(talk);
+                return;
+            }
+        }
+        size = size < FEED_PIECE ? size : FEED_PIECE;
+        if (fread(feed_piece, 1, size, talk->feed) != size) {
+            fprintf(stderr, "sa1: a stream's file reads short at %u\n",
+                    (unsigned)talk->at);
+            feed_close(talk);
+            return;
+        }
+        sa1_adx_more(talk, feed_piece, size);
+        talk->at += size;
+        talk->sent += size;
+    }
+}
+
+/* start a long file through the ring: its header and first blocks now, the
+ * rest as it plays. it returns 0 where the file isn't long or isn't ADX, and
+ * then starts nothing */
+static int feed_start(struct talk *talk, const char *name)
+{
+    FILE *file = native_disc_file(name);
+    long length = 0;
+    size_t got;
+
+    if (!file || fseek(file, 0, SEEK_END) != 0 ||
+        (length = ftell(file)) <= (long)FEED_LONG || fseek(file, 0, SEEK_SET) != 0) {
+        if (file) {
+            fclose(file);
+        }
+        return 0;
+    }
+    if (bytes_room < FEED_FIRST) {
+        uint8_t *more = realloc(bytes, FEED_FIRST);
+
+        if (!more) {
+            fclose(file);
+            return 0;
+        }
+        bytes = more;
+        bytes_room = FEED_FIRST;
+    }
+    got = fread(bytes, 1, FEED_FIRST, file);
+    if (got < ADX_LOOP_HEAD || (bytes[0] << 8 | bytes[1]) != ADX_MARK ||
+        bytes[ADX_CHANNELS] == 0) {
+        fclose(file);
+        return 0;
+    }
+    talk->offset = big16(bytes + ADX_DATA) + ADX_DTOFS_BASE;
+    talk->group = (uint32_t)bytes[ADX_CHANNELS] * ADX_BLOCK;
+    talk->loops = loops(got);
+    talk->samples = big32(bytes + ADX_SAMPLES);
+    if (talk->loops) {
+        talk->loop_start = big32(bytes + ADX_LOOP_START);
+        talk->loop_end = big32(bytes + ADX_LOOP_END);
+        talk->first_block = talk->loop_start / ADX_BLOCK_SAMPLES;
+        talk->last_block = (talk->loop_end - 1) / ADX_BLOCK_SAMPLES;
+        talk->end = talk->offset + (talk->last_block + 1) * talk->group;
+    } else {
+        talk->end = talk->offset + (talk->samples + ADX_BLOCK_SAMPLES - 1) /
+                                       ADX_BLOCK_SAMPLES * talk->group;
+    }
+    if (talk->end > (uint32_t)length) {
+        talk->end = (uint32_t)length;
+    }
+    got = got < talk->end ? got : talk->end;
+    talk->feed = file;
+    talk->at = talk->sent = (uint32_t)got;
+    start_part(talk, got, SA_STREAM_WINDOW, READ_AHEAD_MS);
+    return 1;
+}
+
 void ADXT_Init(void)
 {
 }
@@ -570,6 +715,12 @@ void ADXT_ConfigVsyncSvr(Sint32 flag)
 
 void ADXT_ExecServer(void)
 {
+    for (int i = 0; i < STREAMS; i++) {
+        if (talks[i].used && talks[i].feed &&
+            talks[i].stat == ADXT_STAT_PLAYING) {
+            feed(&talks[i]);
+        }
+    }
 }
 
 void ADXT_EntryErrFunc(void (*func)(void *obj, char *msg), void *obj)
@@ -605,7 +756,12 @@ void ADXT_Destroy(ADXT adxt)
 void ADXT_StartFname(ADXT adxt, char *fname)
 {
     if (adxt) {
-        start((struct talk *)adxt, read_bytes(fname, 0, 0), READ_AHEAD_MS);
+        struct talk *talk = (struct talk *)adxt;
+
+        feed_close(talk);
+        if (!feed_start(talk, fname)) {
+            start(talk, read_bytes(fname, 0, 0), READ_AHEAD_MS);
+        }
     }
 }
 
@@ -724,6 +880,9 @@ void ADXT_Stop(ADXT adxt)
 {
     struct talk *talk = (struct talk *)adxt;
 
+    if (talk) {
+        feed_close(talk);
+    }
     if (talk && talk->stat != ADXT_STAT_STOP) {
         talk->stat = ADXT_STAT_STOP;
         command(SA_AUDIO_STREAM_STOP, (uint32_t)talk->stream, 0, 0, 0, 0);
