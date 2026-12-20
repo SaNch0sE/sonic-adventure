@@ -103,6 +103,31 @@ static int ask_open(void)
     return 0;
 }
 
+/* a vsync of the wait for the game's pause, which the stage's Start test
+ * takes at a frame's end. an end of the act, or Start that ends the pause
+ * again, refuses the panel: it opens only over the game's pause screen. the
+ * ask never outlives the wait */
+static int pausing(void)
+{
+    if (!in_stage() || (!stage_paused() && !stage_in_play())) {
+        port_pause_cancel();
+        state = PANEL_CLOSED;
+        fprintf(stderr, "panel: refused\n");
+        return 0;
+    }
+    if (native_vsyncs - pausing_at < PANEL_PAUSE_VSYNCS) {
+        return 0;
+    }
+    port_pause_cancel();
+    if (!stage_paused() || sa1_movie_playing()) {
+        state = PANEL_CLOSED;
+        fprintf(stderr, "panel: refused\n");
+        return 0;
+    }
+    open_panel();
+    return 1;
+}
+
 int sa1_panel_vsync(uint32_t held)
 {
     uint32_t press = held & ~last_held;
@@ -112,11 +137,7 @@ int sa1_panel_vsync(uint32_t held)
     case PANEL_CLOSED:
         return press & PAD_PORT_SELECT ? ask_open() : 0;
     case PANEL_PAUSING:
-        if (native_vsyncs - pausing_at < PANEL_PAUSE_VSYNCS) {
-            return 0;
-        }
-        open_panel();
-        return 1;
+        return pausing();
     case PANEL_OPEN:
         break;
     }

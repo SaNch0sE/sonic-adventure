@@ -10,9 +10,11 @@
  *         if (native_panel_draw) native_panel_draw(sa1_panel_view());
  *     }
  *
- * in play, Select first asks the game's own pause (port_pause_request), lets
- * the game run PANEL_PAUSE_VSYNCS so its pause screen shows, then opens. the
- * panel closes on Circle or Select, and leaves the game's pause screen up */
+ * in play, Select first asks the game's own pause (port_pause_request): the
+ * stage's Start test takes the ask at the frame's end, after any end of the
+ * act. the game runs PANEL_PAUSE_VSYNCS meanwhile, so its pause screen shows,
+ * and the panel then opens only if the stage is paused; else it is refused.
+ * the panel closes on Circle or Select, and leaves the game's pause screen up */
 #ifndef SA1_PANEL_H
 #define SA1_PANEL_H
 

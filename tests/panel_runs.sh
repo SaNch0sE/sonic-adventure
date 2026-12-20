@@ -95,6 +95,27 @@ frames() {
 
 count() { grep -c "$2" "$T/$1.log"; }
 
+# loudness NAME FROM TO: the half-second windows of NAME's WAV between two
+# vsyncs: their count, and their least and most RMS
+loudness() {
+    python3 - "$T/$1.wav" "$2" "$3" <<'EOF'
+import array, math, sys, wave
+w = wave.open(sys.argv[1])
+rate = w.getframerate()
+data = array.array("h", w.readframes(w.getnframes()))
+vsync = 16683350e-9
+start = int(int(sys.argv[2]) * vsync * rate)
+end = int(int(sys.argv[3]) * vsync * rate)
+half = rate // 2
+rms = []
+for at in range(start, end - half + 1, half):
+    window = data[2 * at:2 * (at + half)]
+    rms.append(math.sqrt(sum(s * s for s in window) / max(len(window), 1)))
+print("%d %.0f %.0f" % (len(rms), min(rms) if rms else 0, max(rms) if rms else 0))
+EOF
+}
+
+
 # menu: Select at character select (its song playing from about vsync 1300)
 # opens the panel; Right flips the aspect and Circle closes it. the game is
 # frozen meanwhile: 60 frames fewer. on the PC the card's save sets the aspect
@@ -107,14 +128,15 @@ closed=$(grep -o 'panel: closed after [0-9]* vsyncs, aspect [^ ]* ([a-z]*)' "$T/
 after=$(echo "$closed" | sed -n 's/.*after \([0-9]*\) vsyncs.*/\1/p')
 if [ "$(count menu 'panel: open (menu)')" = 1 ] &&
     echo "$closed" | grep -q 'aspect [0-9:]* (changed)' &&
-    [ -n "$after" ] && [ "$after" -ge 58 ] && [ "$after" -le 61 ]; then
+    [ -n "$after" ] && [ "$after" -ge 58 ] && [ "$after" -le 60 ]; then
     pass menu "open (menu), $closed"
 else
     fail menu "$(grep 'panel:' "$T/menu.log" | tr '\n' ';')"
 fi
 m=$(($(frames menu 1800) - $(frames menu 1200)))
 p=$(($(frames plain 1800) - $(frames plain 1200)))
-if [ $((p - m)) -ge 58 ] && [ $((p - m)) -le 62 ]; then
+# the frames the freeze cost are the vsyncs the panel counted
+if [ "$((p - m))" = "${after:-x}" ]; then
     pass frozen "frames 1200-1800: $m with the panel, $p without"
 else
     fail frozen "frames 1200-1800: $m with the panel, $p without"
@@ -130,18 +152,42 @@ else
     fail cutscene "$(grep 'panel:' "$T/event.log" | tr '\n' ';') game_mode $mode"
 fi
 
-# gameplay: Select in Mystic Ruins asks the game's pause, opens after it,
-# and Circle leaves the pause screen up
+# gameplay: Select in Mystic Ruins asks the game's pause, opens once the
+# game has paused, and Circle leaves the pause screen up. play runs two
+# vsyncs a frame, with a wait between its steps: Select on each of a frame's
+# two vsyncs, so one reaches the panel between frames and one mid-frame
+START=8
+for at in "$SA_RIDE_AT" $((SA_RIDE_AT + 1)); do
+    keys "$SA_RIDE_KEYS" "$T/ride$at.keys" "$at" $SELECT 10 $((at + 60)) $CIRCLE 6
+    run ride$at "$SA_CARD" "$T/ride$at.keys" $((at + 200))
+    if [ "$(count ride$at 'panel: pause asked')" = 1 ] &&
+        [ "$(count ride$at 'panel: open (pause)')" = 1 ] &&
+        grep -q 'panel: closed after .* (kept)' "$T/ride$at.log" &&
+        grep -q 'panel: stage_paused 1' "$T/ride$at.log" &&
+        [ "$(count ride$at 'panel: refused')" = 0 ]; then
+        pass "gameplay at $at" "$(grep 'panel:' "$T/ride$at.log" | tr '\n' ';')"
+    else
+        fail "gameplay at $at" "$(grep 'panel:' "$T/ride$at.log" | tr '\n' ';')"
+    fi
+done
+
+# unpaused: Start 3 vsyncs after Select ends the game's pause while the panel
+# waits for it. the panel doesn't open, and the sound after it is as loud as
+# a run with neither button's
 at=$SA_RIDE_AT
-keys "$SA_RIDE_KEYS" "$T/ride.keys" "$at" $SELECT 10 $((at + 60)) $CIRCLE 6
-run ride "$SA_CARD" "$T/ride.keys" $((at + 200))
-if grep -q 'panel: pause asked' "$T/ride.log" &&
-    grep -q 'panel: open (pause)' "$T/ride.log" &&
-    grep -q 'panel: closed after .* (kept)' "$T/ride.log" &&
-    grep -q 'panel: stage_paused 1' "$T/ride.log"; then
-    pass gameplay "$(grep 'panel:' "$T/ride.log" | tr '\n' ';')"
+keys "$SA_RIDE_KEYS" "$T/unpause.keys" "$at" $SELECT 3 $((at + 3)) $START 4
+cp "$SA_RIDE_KEYS" "$T/ride.keys"
+run unpause "$SA_CARD" "$T/unpause.keys" $((at + 400)) --audio "$T/unpause.wav"
+run ride "$SA_CARD" "$T/ride.keys" $((at + 400)) --audio "$T/ride.wav"
+set -- $(loudness unpause $((at + 60)) $((at + 390)))
+quiet=${2%.*}
+set -- $(loudness ride $((at + 60)) $((at + 390)))
+plain=${2%.*}
+if [ "$(count unpause 'panel: refused')" = 1 ] && [ "$(count unpause 'panel: open')" = 0 ] &&
+    [ "$(count unpause 'panel: pause asked')" = 1 ] && [ "$quiet" -gt $((plain / 2)) ]; then
+    pass unpaused "$(grep 'panel:' "$T/unpause.log" | tr '\n' ';') least RMS $quiet (without the buttons $plain)"
 else
-    fail gameplay "$(grep 'panel:' "$T/ride.log" | tr '\n' ';')"
+    fail unpaused "$(grep 'panel:' "$T/unpause.log" | tr '\n' ';') least RMS $quiet (without the buttons $plain)"
 fi
 
 # fade-in: Select where Start can't pause is refused, and the game's pause
@@ -172,22 +218,7 @@ fi
 # loudness (RMS) in each half second it is open stays above 1000
 keys "$SA_MENU_KEYS" "$T/audio.keys" 1500 $SELECT 10 2700 $CIRCLE 6
 run audio "$SA_CARD" "$T/audio.keys" 2900 --audio "$T/audio.wav"
-loud=$(python3 - "$T/audio.wav" 1510 2690 <<'EOF'
-import array, math, sys, wave
-w = wave.open(sys.argv[1])
-rate = w.getframerate()
-data = array.array("h", w.readframes(w.getnframes()))
-vsync = 16683350e-9
-start = int(int(sys.argv[2]) * vsync * rate)
-end = int(int(sys.argv[3]) * vsync * rate)
-half = rate // 2
-rms = []
-for at in range(start, end - half + 1, half):
-    window = data[2 * at:2 * (at + half)]
-    rms.append(math.sqrt(sum(s * s for s in window) / max(len(window), 1)))
-print("%d %.0f %.0f" % (len(rms), min(rms) if rms else 0, max(rms) if rms else 0))
-EOF
-)
+loud=$(loudness audio 1510 2690)
 set -- $loud
 if [ "$(count audio 'panel: open (menu)')" = 1 ] && [ "${1:-0}" -ge 38 ] &&
     [ "${2%.*}" -gt 1000 ]; then
