@@ -200,7 +200,7 @@ void sa1_names_report(void);
  * null */
 const char *sa1_statics_find(void);
 /* hand port_chord the first pad's record after each sample a live pad or a
- * script gives */
+ * script gives. outside the Dreamcast port_chord leaves it as it is */
 void sa1_chord(void *pad);
 /* TRUE leaves out of the records what names a draw across pictures, and the
  * act's scene, for a reader that shows each picture as it is: a draw's
@@ -215,8 +215,8 @@ void sa1_trace(FILE *stream);
 void sa1_wide_on(void);
 /* 16:9 on or off, and a save never decides it after this */
 void sa1_wide_set(int on);
-/* called with the new state when the chord flips 16:9 (and when the settings
- * panel closes after a change). NULL where nothing keeps it */
+/* called with the new state when the settings panel closes after a change
+ * to 16:9. NULL where nothing keeps it */
 extern void (*sa1_wide_changed)(int on);
 void sa1_fast_on(void);
 /* play.c's figures for the readout, the port's on-screen timing display.
