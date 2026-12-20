@@ -84,12 +84,13 @@ static void load(int slot)
 }
 
 /* the flags that writer, save_store, save_update or save_reset, leaves in
- * slot, or -1 where a save then fails its checksum */
+ * slot, or -1 where a save then fails its checksum. flags is signed, and
+ * outside Japan SAVE_FAST is its top bit, so they are read unsigned */
 static int store(int slot, void (*writer)(void))
 {
     save_slot = slot;
     writer();
-    return save_check_all(saves) ? saves[slot].flags : -1;
+    return save_check_all(saves) ? (Uint8)saves[slot].flags : -1;
 }
 
 /* hold the chord with a press of direction, then let go of it all */
