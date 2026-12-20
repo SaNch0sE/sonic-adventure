@@ -43,6 +43,8 @@
  *                    game splits then shows step 0's picture and step 1's;
  *                    30, the default, leaves it off,
  *                    whatever a save holds
+ *   panel_graphics 1 the settings panel's Graphics tab, the Vita's, for the
+ *                    tests (tests/panel_runs.sh): the PC draws no filter
  *
  * the file's other lines bind a window's pads, with their dead zone and
  * rumble, as engine/pc/input.h names them.
@@ -54,7 +56,9 @@
 #include <string.h>
 #include <time.h>
 
+#include "filters.h"
 #include "native.h"
+#include "panel.h"
 #include "sa_capture.h"
 #include "sa_client.h"
 #include "sa_engine.h"
@@ -108,7 +112,7 @@ static sa_pc_options options = {.flags = SA_PC_WINDOW | SA_PC_SOUND,
                                 .title = "Sonic Adventure"};
 static const char *build_root = NATIVE_BUILD_IMAGES;
 static int paced = 1;
-static int wide, fast;
+static int wide, fast, panel_graphics;
 static const char *pictures_dir;
 static FILE *video, *times, *audio;
 /* the frames of sound the audio file holds, and the time their render took */
@@ -219,6 +223,10 @@ static int setting(const char *name, const char *value)
     if (!strcmp(name, "fps")) {
         fast = !strcmp(value, "60");
         return fast || !strcmp(value, "30") ? 1 : -1;
+    }
+    if (!strcmp(name, "panel_graphics")) {
+        panel_graphics = !strcmp(value, "1");
+        return panel_graphics || !strcmp(value, "0") ? 1 : -1;
     }
     return 0;
 }
@@ -727,6 +735,10 @@ void native_play_open(const char *disc, int recorded)
     }
     if (fast) {
         sa1_fast_on();
+    }
+    if (panel_graphics) {
+        native_panel_graphics = 1;
+        filter_defaults(&port_filter);
     }
     next_vsync = now_ns();
     native_picture_sink = give_picture;

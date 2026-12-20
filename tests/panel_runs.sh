@@ -2,7 +2,9 @@
 # The settings panel's rules, headless on the PC (engine/sa1/panel.c): Select
 # opens it in the menus and freezes the game, a cutscene refuses it, gameplay
 # goes through the game's own pause, a held Select doesn't reopen it, and the
-# music keeps playing while it is open.
+# music keeps playing while it is open. with the Vita's Graphics tab (play's
+# --panel_graphics 1), R and L switch tabs and never reach the game, and the
+# filter and its tuning change; without it, R does nothing.
 #
 # It plays build/engine/native/play (REGION=eu make pc) from key scripts. The
 # inputs come from the environment, since they are a player's own:
@@ -32,7 +34,11 @@ done
 
 SELECT=100000 # PAD_PORT_SELECT, in the key scripts' hex
 RIGHT=80
+DOWN=20
 CIRCLE=2
+TAB_L=20000 # PDD_DGT_TL
+TAB_R=10000 # PDD_DGT_TR
+GRAPHICS="--panel_graphics 1" # the Vita's Graphics tab, on the PC for these runs
 failures=0
 
 pass() { echo "PASS $1: $2"; }
@@ -225,6 +231,58 @@ if [ "$(count audio 'panel: open (menu)')" = 1 ] && [ "${1:-0}" -ge 38 ] &&
     pass audio "$1 windows, RMS min $2 max $3"
 else
     fail audio "$1 windows, RMS min ${2:-} max ${3:-}; $(grep 'panel:' "$T/audio.log" | tr '\n' ';')"
+fi
+
+# graphics: with the Graphics tab (the Vita's; here --panel_graphics 1),
+# R at character select goes to Graphics, Right picks Trinitron after Off,
+# and Circle keeps it
+keys "$SA_MENU_KEYS" "$T/graphics.keys" 1500 $SELECT 10 1515 $TAB_R 5 1525 $RIGHT 5 1535 $CIRCLE 5
+run graphics "$SA_CARD" "$T/graphics.keys" 1700 $GRAPHICS
+if [ "$(count graphics 'panel: tab graphics')" = 1 ] &&
+    grep -q 'panel: closed after .*, filter trinitron (changed' "$T/graphics.log"; then
+    pass graphics "$(grep 'panel:' "$T/graphics.log" | tr '\n' ';')"
+else
+    fail graphics "$(grep 'panel:' "$T/graphics.log" | tr '\n' ';')"
+fi
+
+# tuning: Down to Trinitron's Scanlines and Right twice: 10 points each from
+# its default, the other rows at theirs
+keys "$SA_MENU_KEYS" "$T/tuning.keys" 1500 $SELECT 10 1515 $TAB_R 5 1525 $RIGHT 5 \
+    1535 $DOWN 5 1545 $RIGHT 5 1555 $RIGHT 5 1565 $CIRCLE 5
+run tuning "$SA_CARD" "$T/tuning.keys" 1700 $GRAPHICS
+want='filter trinitron (changed: scanlines 70 mask 40 curve 20 brightness 50 lines 240)'
+if grep -qF "$want" "$T/tuning.log"; then
+    pass tuning "$(grep 'panel:' "$T/tuning.log" | tr '\n' ';')"
+else
+    fail tuning "$(grep 'panel:' "$T/tuning.log" | tr '\n' ';')"
+fi
+
+# tabs in pause: in Mystic Ruins' pause, R and L only switch the panel's
+# tabs. the game, frozen meanwhile, never sees them: 10 vsyncs after the
+# panel closes it is still on its pause screen, its cursor on Continue, and
+# its pad has had no L or R pressed
+at=$SA_RIDE_AT
+keys "$SA_RIDE_KEYS" "$T/tabs.keys" "$at" $SELECT 10 $((at + 40)) $TAB_R 5 \
+    $((at + 50)) $TAB_L 5 $((at + 60)) $CIRCLE 6
+run tabs "$SA_CARD" "$T/tabs.keys" $((at + 200)) $GRAPHICS
+if [ "$(count tabs 'panel: open (pause)')" = 1 ] &&
+    [ "$(count tabs 'panel: tab graphics')" = 1 ] &&
+    [ "$(count tabs 'panel: tab display')" = 1 ] &&
+    grep -q 'panel: closed after .*, filter off (kept)' "$T/tabs.log" &&
+    grep -q 'panel: 10 vsyncs after close: stage_paused 1, pause_choice 0, L/R pressed 0' "$T/tabs.log"; then
+    pass "tabs in pause" "$(grep 'panel:' "$T/tabs.log" | tr '\n' ';')"
+else
+    fail "tabs in pause" "$(grep 'panel:' "$T/tabs.log" | tr '\n' ';')"
+fi
+
+# no tabs: without the Graphics tab (the PC's own play) R does nothing
+keys "$SA_MENU_KEYS" "$T/notabs.keys" 1500 $SELECT 10 1515 $TAB_R 5 1525 $CIRCLE 5
+run notabs "$SA_CARD" "$T/notabs.keys" 1700
+if [ "$(count notabs 'panel: tab')" = 0 ] &&
+    grep -q 'panel: closed after .*, filter off (kept)' "$T/notabs.log"; then
+    pass "no tabs" "$(grep 'panel:' "$T/notabs.log" | tr '\n' ';')"
+else
+    fail "no tabs" "$(grep 'panel:' "$T/notabs.log" | tr '\n' ';')"
 fi
 
 echo "panel_runs: $failures failed (logs in $T)"

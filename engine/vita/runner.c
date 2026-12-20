@@ -783,6 +783,7 @@ static int run(SceSize size, void *unused)
         native_picture_sink = draw > 1 && gxm_open() ? gxm_picture : drop_picture;
         if (native_picture_sink == gxm_picture) {
             native_panel_draw = gxm_hold_show;
+            native_panel_graphics = 1;
             filter_drawn = 1;
         }
         told_memory("with the picture");
