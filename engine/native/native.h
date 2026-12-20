@@ -213,6 +213,11 @@ void sa1_trace(FILE *stream);
 /* switch on the 16:9 or 60 fps toggle, as save_load does for a save that
  * kept it on */
 void sa1_wide_on(void);
+/* 16:9 on or off, and a save never decides it after this */
+void sa1_wide_set(int on);
+/* called with the new state when the chord flips 16:9 (and when the settings
+ * panel closes after a change). NULL where nothing keeps it */
+extern void (*sa1_wide_changed)(int on);
 void sa1_fast_on(void);
 /* play.c's figures for the readout, the port's on-screen timing display.
  * waited_ns is the time the game's thread waited out vsyncs. device_ns is
@@ -236,6 +241,19 @@ struct native_pad {
 void native_pad_record(void *pad);
 void native_keys_open(const char *path);
 extern int native_scripted;
+/* a port-only button in a host's held word, above every one of Shinobi's
+ * PDD_DGT bits (the triggers are bits 16 and 17): the Vita's Select, and bit
+ * 0x100000 of a key script's buttons. pdExecPeripheralServer copies the
+ * port's bits into native_port_buttons and clears them from the record the
+ * game reads, so the game never sees them */
+#define PAD_PORT_SELECT 0x00100000u
+#define PAD_PORT_BUTTONS PAD_PORT_SELECT
+extern uint32_t native_port_buttons;
+/* the first pad's held word as the last read left it: the game's buttons
+ * with the port's. native_pad_poll reads the pad first, as the game's wait
+ * would, without the chord, for a loop that holds the game */
+uint32_t native_pad_held(void);
+uint32_t native_pad_poll(void);
 /* read the program's own symbols, once. it returns 0 once they are read.
  * else it returns -1 for a file it can't read, and 1 for one with no symbol
  * table. native_symbol gives an object's address by its name, or null.

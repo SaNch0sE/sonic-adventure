@@ -236,6 +236,11 @@ void sa1_movie_stop(void)
     }
 }
 
+int sa1_movie_playing(void)
+{
+    return playing != NULL;
+}
+
 static void movie_close(struct player *p)
 {
     playing = NULL;

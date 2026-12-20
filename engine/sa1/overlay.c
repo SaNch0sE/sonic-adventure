@@ -312,6 +312,9 @@ void overlay_note(int toggle)
                   : port_toggles[toggle]   ? "ON"
                                            : "OFF");
     note.left = NOTE_VSYNCS;
+    if (toggle == TOGGLE_WIDE && sa1_wide_changed) {
+        sa1_wide_changed(port_toggles[TOGGLE_WIDE]);
+    }
 }
 
 /* the Dreamcast gives port_chord the first pad after each serve of the
@@ -330,10 +333,17 @@ void sa1_chord(void *record)
     port_chord(record);
 }
 
+void (*sa1_wide_changed)(int on);
+
+void sa1_wide_set(int on)
+{
+    port_toggles[TOGGLE_WIDE] = on ? TRUE : FALSE;
+    port_chosen[TOGGLE_WIDE] = TRUE;
+}
+
 void sa1_wide_on(void)
 {
-    port_toggles[TOGGLE_WIDE] = TRUE;
-    port_chosen[TOGGLE_WIDE] = TRUE;
+    sa1_wide_set(1);
 }
 
 void sa1_fast_on(void)

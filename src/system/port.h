@@ -630,5 +630,18 @@ void skip_frame(void);
  * steps left, which ends the wait after this step */
 int skip_wait(int left);
 
+/* the settings panel's way into the game's pause (engine/sa1/panel.c). it
+ * runs in the vsync wait, which in play may fall between a frame's two steps.
+ * where the stage plays and Start could pause it (no demo, pause_enabled at
+ * 1, no event in control), port_pause_request asks the pause and returns
+ * TRUE; else it asks nothing and returns FALSE. the ask is a press of Start
+ * to the stage's own Start tests, which take it at the frame's end in their
+ * own order: an end of the act in that frame comes first, and then the ask
+ * stays untaken. port_pause_take returns TRUE once for an ask and forgets
+ * it. port_pause_cancel forgets an ask not taken, so none pauses later */
+Bool port_pause_request(void);
+Bool port_pause_take(void);
+void port_pause_cancel(void);
+
 #endif
 #endif

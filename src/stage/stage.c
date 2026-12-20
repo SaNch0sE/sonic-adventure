@@ -811,6 +811,10 @@ static struct return_point *returns[CHARACTER_COUNT] = {
 /* how the act ends, for the stage's step to act on */
 static Sint16 stage_end_kind = STAGE_END_NONE;
 static Sint16 pause_enabled = 1; /* 1 lets start open the pause menu */
+#ifdef NONMATCHING
+/* TRUE while the settings panel's ask of the pause waits for a Start test */
+static Bool pause_asked;
+#endif
 /* where the player comes back to the field, or NULL; stage_place_player
  * uses it once */
 static struct return_point *return_point = NULL;
@@ -1626,7 +1630,12 @@ Sint16 stage_step_action(void)
             pad_disable();
             time_stop();
             pause_enabled = 0;
+#ifdef NONMATCHING
+        } else if ((per_info[0]->press & PDD_DGT_ST) || demo_event_ended ||
+                   pause_asked) {
+#else
         } else if ((per_info[0]->press & PDD_DGT_ST) || demo_event_ended) {
+#endif
             if (recording_kind != RECORDING_OFF) {
                 if (demo_event >= 0 && demo_event_ended) {
                     stop_ended();
@@ -1637,7 +1646,11 @@ Sint16 stage_step_action(void)
                 if (!demo_event_ended) {
                     recording_kind = RECORDING_OFF;
                 }
+#ifdef NONMATCHING
+            } else if (port_pause_take() || (pad_records[0].on & PDD_DGT_ST)) {
+#else
             } else if (pad_records[0].on & PDD_DGT_ST) {
+#endif
                 if (pause_enabled == 1 && !event_in_control()) {
                     sound_play(SE_PAUSE, 0, 0, 0);
                     pause_choice = PAUSE_CONTINUE;
@@ -2201,7 +2214,12 @@ Sint16 stage_step_action(void)
             pad_disable();
             time_stop();
             pause_enabled = 0;
+#ifdef NONMATCHING
+        } else if ((per_info[0]->press & PDD_DGT_ST) || demo_event_ended ||
+                   pause_asked) {
+#else
         } else if ((per_info[0]->press & PDD_DGT_ST) || demo_event_ended) {
+#endif
             if (recording_kind != RECORDING_OFF) {
                 if (demo_event >= 0 && demo_event_ended) {
                     stop_ended();
@@ -2212,7 +2230,11 @@ Sint16 stage_step_action(void)
                 if (!demo_event_ended) {
                     recording_kind = RECORDING_OFF;
                 }
+#ifdef NONMATCHING
+            } else if (port_pause_take() || (pad_records[0].on & PDD_DGT_ST)) {
+#else
             } else if (pad_records[0].on & PDD_DGT_ST) {
+#endif
                 if (pause_enabled == 1 && !event_in_control()) {
                     sound_play(SE_PAUSE, 0, 0, 0);
                     pause_choice = PAUSE_CONTINUE;
@@ -2893,7 +2915,12 @@ Sint16 stage_step_field(void)
             pad_disable();
             time_stop();
             pause_enabled = 0;
+#ifdef NONMATCHING
+        } else if ((per_info[0]->press & PDD_DGT_ST) || demo_event_ended ||
+                   pause_asked) {
+#else
         } else if ((per_info[0]->press & PDD_DGT_ST) || demo_event_ended) {
+#endif
             if (recording_kind != RECORDING_OFF) {
                 if (demo_event >= 0 && demo_event_ended) {
                     stop_play();
@@ -2905,7 +2932,11 @@ Sint16 stage_step_field(void)
                 if (!demo_event_ended) {
                     recording_kind = RECORDING_OFF;
                 }
+#ifdef NONMATCHING
+            } else if (port_pause_take() || (pad_records[0].on & PDD_DGT_ST)) {
+#else
             } else if (pad_records[0].on & PDD_DGT_ST) {
+#endif
                 if (pause_enabled == 1 && !event_in_control()) {
                     sound_play(SE_PAUSE, 0, 0, 0);
                     pause_choice = PAUSE_CONTINUE;
@@ -3345,7 +3376,12 @@ Sint16 stage_step_field(void)
             pad_disable();
             time_stop();
             pause_enabled = 0;
+#ifdef NONMATCHING
+        } else if ((per_info[0]->press & PDD_DGT_ST) || demo_event_ended ||
+                   pause_asked) {
+#else
         } else if ((per_info[0]->press & PDD_DGT_ST) || demo_event_ended) {
+#endif
             if (recording_kind != RECORDING_OFF) {
                 if (demo_event >= 0 && demo_event_ended) {
                     stop_play();
@@ -3357,7 +3393,11 @@ Sint16 stage_step_field(void)
                 if (!demo_event_ended) {
                     recording_kind = RECORDING_OFF;
                 }
+#ifdef NONMATCHING
+            } else if (port_pause_take() || (pad_records[0].on & PDD_DGT_ST)) {
+#else
             } else if (pad_records[0].on & PDD_DGT_ST) {
+#endif
                 if (pause_enabled == 1 && !event_in_control()) {
                     sound_play(SE_PAUSE, 0, 0, 0);
                     pause_choice = PAUSE_CONTINUE;
@@ -5036,5 +5076,28 @@ Bool stage_playing(void)
 Bool stage_in_play(void)
 {
     return stage_mode == STAGE_PLAY || stage_mode == STAGE_FADE_IN;
+}
+
+Bool port_pause_request(void)
+{
+    if (stage_mode != STAGE_PLAY || recording_kind != RECORDING_OFF ||
+        pause_enabled != 1 || event_in_control()) {
+        return FALSE;
+    }
+    pause_asked = TRUE;
+    return TRUE;
+}
+
+Bool port_pause_take(void)
+{
+    Bool asked = pause_asked;
+
+    pause_asked = FALSE;
+    return asked;
+}
+
+void port_pause_cancel(void)
+{
+    pause_asked = FALSE;
 }
 #endif

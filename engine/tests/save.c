@@ -103,6 +103,15 @@ static void chord(Uint32 direction)
     port_chord(&pad);
 }
 
+/* what the Dreamcast's chord does for right. the Vita and PC builds give the
+ * chord no 16:9, which settings.ini and the settings panel choose, but a save
+ * still leaves a 16:9 the player chose alone */
+static void wide_chord(void)
+{
+    port_toggles[TOGGLE_WIDE] = !port_toggles[TOGGLE_WIDE];
+    port_chosen[TOGGLE_WIDE] = TRUE;
+}
+
 /* a boot: each toggle off, and none set by the player */
 static void boot(void)
 {
@@ -121,7 +130,7 @@ static int check(void)
     /* the chord turns 16:9 on, and a reset writes every save. each keeps
      * 16:9 on and 60 fps off, and its checksum. at the next boot, a load of
      * one turns 16:9 on again */
-    chord(PDD_DGT_KR);
+    wide_chord();
     save_reset_all();
     for (slot = 0; slot < SAVE_COUNT; slot++) {
         CHECK(saves[slot].flags == SAVE_WIDE);
@@ -135,7 +144,7 @@ static int check(void)
      * save. the chord turns 16:9 off and 60 fps on for the second save, then
      * 60 fps off for the third */
     CHECK(store(WIDE_SAVE, save_reset) == SAVE_WIDE);
-    chord(PDD_DGT_KR);
+    wide_chord();
     chord(PDD_DGT_KD);
     saves[FAST_SAVE].flags |= SAVE_NO_MESSAGES;
     CHECK(store(FAST_SAVE, save_store) == (SAVE_NO_MESSAGES | SAVE_FAST));
@@ -150,7 +159,7 @@ static int check(void)
     CHECK(!port_toggles[TOGGLE_WIDE] && port_toggles[TOGGLE_FAST]);
     /* the chord turns 16:9 on, the one toggle the player has set. a load of
      * the save with neither leaves 16:9 on, and turns 60 fps off */
-    chord(PDD_DGT_KR);
+    wide_chord();
     load(NEITHER_SAVE);
     CHECK(port_toggles[TOGGLE_WIDE] && !port_toggles[TOGGLE_FAST]);
     /* at the next boot the chord turns 60 fps on alone. a load of the save
@@ -162,7 +171,7 @@ static int check(void)
     /* the chord turns 16:9 off, and the player has set both. a load of the
      * save that holds the opposite of each leaves both, and a store keeps
      * them */
-    chord(PDD_DGT_KR);
+    wide_chord();
     load(WIDE_SAVE);
     CHECK(!port_toggles[TOGGLE_WIDE] && port_toggles[TOGGLE_FAST]);
     CHECK(store(NEITHER_SAVE, save_store) == SAVE_FAST);

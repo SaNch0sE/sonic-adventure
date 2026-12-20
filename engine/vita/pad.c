@@ -25,6 +25,8 @@ static const struct {
     {SCE_CTRL_TRIANGLE, DC_Y}, {SCE_CTRL_START, DC_START}, {SCE_CTRL_UP, DC_UP},
     {SCE_CTRL_DOWN, DC_DOWN},  {SCE_CTRL_LEFT, DC_LEFT}, {SCE_CTRL_RIGHT, DC_RIGHT},
     {SCE_CTRL_LTRIGGER, DC_L}, {SCE_CTRL_RTRIGGER, DC_R},
+    /* the port's own, which pads.c keeps from the game */
+    {SCE_CTRL_SELECT, PAD_PORT_SELECT},
 };
 
 /* a worn stick rests this far from its centre, and reaches its end here */

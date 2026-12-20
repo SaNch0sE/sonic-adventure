@@ -10,7 +10,7 @@
 /* read the toggles' chord on pad, the first pad's record, each time a
  * machine fills it. the chord is L and R held with a fresh press of the
  * d-pad. up steps the port's timing readout through its pages. right flips
- * 16:9 and down flips 60 fps. from that press until L, R and the d-pad are
+ * 16:9 (on the Dreamcast only; elsewhere settings.ini keeps it) and down flips 60 fps. from that press until L, R and the d-pad are
  * all up, the game sees none of them */
 void port_chord(PDS_PERIPHERAL *pad);
 

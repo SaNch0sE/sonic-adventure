@@ -10,10 +10,17 @@ int gxm_open(void);
 /* native_picture_sink's: it waits while two pictures are in hand */
 void gxm_picture(const uint8_t *records, size_t bytes);
 /* wait until the last picture is drawn, a second at most */
-void gxm_wait(void);
+/* waits for the draw thread to rest. 0 if it still draws after a second */
+int gxm_wait(void);
 /* a line for the log: pictures, draws, what was left out, times, memory */
 void gxm_report(void);
-extern unsigned long long gxm_waited; /* microseconds the game's thread waited for the drawing */
+extern unsigned long long gxm_waited;
+/* the settings panel (engine/sa1/panel.h) over the frozen picture, at each vsync the panel holds the game: the first
+ * call after a picture waits for the drawing and copies the screen; each draws that copy, the panel, and swaps. the
+ * end tells the log what it cost and keeps the copy's texture for the next time */
+struct panel_view;
+int gxm_hold_show(const struct panel_view *view);
+void gxm_hold_end(void); /* microseconds the game's thread waited for the drawing */
 
 /* textures (textures.c). the game's thread makes them as the game loads them, and each lives until the game lets it go and
  * the last picture that shows it is drawn */
