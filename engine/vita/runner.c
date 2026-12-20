@@ -718,13 +718,14 @@ static int run(SceSize size, void *unused)
         native_picture_sink = draw > 1 && gxm_open() ? gxm_picture : drop_picture;
         if (native_picture_sink == gxm_picture) {
             native_panel_draw = gxm_hold_show;
-            /* the offscreen picture is made with the filter Off too, which then draws nothing there: a filter may come
-             * on later (the Select panel) */
-            if (filter_init() && filter_given >= 0) {
+            /* the draw thread makes the offscreen picture at the first picture a filter is on: with Off, nothing */
+            if (filter_given > FILTER_OFF) {
                 filter_defaults(&port_filter);
                 port_filter.filter = filter_given;
                 filter_set(&port_filter);
                 fprintf(stderr, "filter: %s, from run.txt\n", filter_key(filter_given));
+            } else {
+                fprintf(stderr, "filter: off, nothing made\n");
             }
         }
         told_memory("with the picture");

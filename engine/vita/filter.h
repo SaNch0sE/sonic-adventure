@@ -10,8 +10,9 @@
 
 #include "../sa1/filters.h"
 
-/* the render target, its surfaces and texture, the shaders. 0 on failure, which the log explains: the filter then
- * stays Off */
+/* the render target, its surfaces and texture, the shaders, made once and kept. filter_active calls it on the draw
+ * thread when a filter first comes on; with the filter Off nothing is made. 0 on failure, which the log explains and
+ * which gives back what was made: the filter then stays Off */
 int filter_init(void);
 /* the choice the next picture takes up, at its on_picture */
 void filter_set(const struct filter_choice *c);

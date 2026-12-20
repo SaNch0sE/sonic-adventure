@@ -11,6 +11,7 @@
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/sysmem.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <vitashark.h>
 
@@ -34,7 +35,7 @@ struct corner {
     float x, y, u, v;
 };
 
-static int ready;
+static int ready, failed; /* failed: filter_init gave up, and stays given up */
 static vita2d_texture picture; /* its texture, render target, colour and depth/stencil surfaces */
 static SceGxmVertexProgram *vertex_program;
 static SceGxmFragmentProgram *fragment_program;
@@ -46,13 +47,60 @@ static struct filter_choice pending, now;
 static volatile uint32_t pending_seq;
 static uint32_t taken_seq;
 
-static const SceGxmProgram *compiled(const char *source, shark_type type)
+/* what filter_init made so far, which a failure gives back */
+static struct {
+    void *block[4];
+    SceGxmProgram *program[2];
+    SceGxmShaderPatcherId id[2];
+} made;
+
+static void memory_free(void *at)
+{
+    SceUID block = at ? sceKernelFindMemBlockByAddr(at, 0) : -1;
+
+    if (block >= 0) {
+        sceGxmUnmapMemory(at);
+        sceKernelFreeMemBlock(block);
+    }
+}
+
+/* nothing of it has reached the GPU: filter_init fails before any picture draws with it */
+static void give_back(void)
+{
+    SceGxmShaderPatcher *patcher = vita2d_get_shader_patcher();
+
+    if (fragment_program) {
+        sceGxmShaderPatcherReleaseFragmentProgram(patcher, fragment_program);
+    }
+    if (vertex_program) {
+        sceGxmShaderPatcherReleaseVertexProgram(patcher, vertex_program);
+    }
+    for (int i = 0; i < 2; i++) {
+        if (made.id[i]) {
+            sceGxmShaderPatcherUnregisterProgram(patcher, made.id[i]);
+        }
+        free(made.program[i]);
+    }
+    if (picture.gxm_rtgt) {
+        sceGxmDestroyRenderTarget(picture.gxm_rtgt);
+    }
+    for (int i = 0; i < 4; i++) {
+        memory_free(made.block[i]);
+    }
+    memset(&made, 0, sizeof made);
+    memset(&picture, 0, sizeof picture);
+    vertex_program = NULL;
+    fragment_program = NULL;
+    corners = NULL;
+}
+
+static SceGxmProgram *compiled(const char *source, shark_type type)
 {
     uint32_t size = (uint32_t)strlen(source);
-    SceGxmProgram *made = shark_compile_shader(source, &size, type), *copy = NULL;
+    SceGxmProgram *out = shark_compile_shader(source, &size, type), *copy = NULL;
 
-    if (made && (copy = memalign(16, size))) {
-        memcpy(copy, made, size);
+    if (out && (copy = memalign(16, size))) {
+        memcpy(copy, out, size);
     }
     shark_clear_output();
     return copy;
@@ -61,22 +109,21 @@ static const SceGxmProgram *compiled(const char *source, shark_type type)
 static const char *programs_make(void)
 {
     SceGxmShaderPatcher *patcher = vita2d_get_shader_patcher();
-    const SceGxmProgram *vertex = compiled(vertex_source, SHARK_VERTEX_SHADER);
-    const SceGxmProgram *fragment = compiled(fragment_source, SHARK_FRAGMENT_SHADER);
     const SceGxmVertexStream stream = {sizeof(struct corner), SCE_GXM_INDEX_SOURCE_INDEX_16BIT};
     SceGxmVertexAttribute attributes[2];
-    SceGxmShaderPatcherId vertex_id, fragment_id;
     const SceGxmProgramParameter *at, *uv;
 
-    if (!vertex || !fragment) {
+    made.program[0] = compiled(vertex_source, SHARK_VERTEX_SHADER);
+    made.program[1] = compiled(fragment_source, SHARK_FRAGMENT_SHADER);
+    if (!made.program[0] || !made.program[1]) {
         return "shader not compiled";
     }
-    if (sceGxmShaderPatcherRegisterProgram(patcher, vertex, &vertex_id) < 0 ||
-        sceGxmShaderPatcherRegisterProgram(patcher, fragment, &fragment_id) < 0) {
+    if (sceGxmShaderPatcherRegisterProgram(patcher, made.program[0], &made.id[0]) < 0 ||
+        sceGxmShaderPatcherRegisterProgram(patcher, made.program[1], &made.id[1]) < 0) {
         return "shader not registered";
     }
-    at = sceGxmProgramFindParameterByName(vertex, "at");
-    uv = sceGxmProgramFindParameterByName(vertex, "uv");
+    at = sceGxmProgramFindParameterByName(made.program[0], "at");
+    uv = sceGxmProgramFindParameterByName(made.program[0], "uv");
     if (!at || !uv) {
         return "vertex shader lost its inputs";
     }
@@ -84,9 +131,13 @@ static const char *programs_make(void)
                                             (uint16_t)sceGxmProgramParameterGetResourceIndex(at)};
     attributes[1] = (SceGxmVertexAttribute){0, offsetof(struct corner, u), SCE_GXM_ATTRIBUTE_FORMAT_F32, 2,
                                             (uint16_t)sceGxmProgramParameterGetResourceIndex(uv)};
-    if (sceGxmShaderPatcherCreateVertexProgram(patcher, vertex_id, attributes, 2, &stream, 1, &vertex_program) < 0 ||
-        sceGxmShaderPatcherCreateFragmentProgram(patcher, fragment_id, SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
-                                                 SCE_GXM_MULTISAMPLE_NONE, NULL, vertex, &fragment_program) < 0) {
+    if (sceGxmShaderPatcherCreateVertexProgram(patcher, made.id[0], attributes, 2, &stream, 1, &vertex_program) < 0) {
+        vertex_program = NULL;
+        return "no shader program";
+    }
+    if (sceGxmShaderPatcherCreateFragmentProgram(patcher, made.id[1], SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+                                                 SCE_GXM_MULTISAMPLE_NONE, NULL, made.program[0], &fragment_program) < 0) {
+        fragment_program = NULL;
         return "no shader program";
     }
     return NULL;
@@ -94,7 +145,8 @@ static const char *programs_make(void)
 
 int filter_init(void)
 {
-    /* as vita2d's frame: the tiles' width and height, four bytes a sample for the depth and again for the stencil */
+    /* as vita2d_init makes its frame's: the tiles' width and height, and a depth buffer and a stencil buffer of four
+     * bytes a sample each, both given to sceGxmDepthStencilSurfaceInit */
     const uint32_t wide = (SCREEN_W + SCE_GXM_TILE_SIZEX - 1) & ~(SCE_GXM_TILE_SIZEX - 1);
     const uint32_t high = (SCREEN_H + SCE_GXM_TILE_SIZEY - 1) & ~(SCE_GXM_TILE_SIZEY - 1);
     const uint32_t color_bytes = CDRAM_ROUND(SCREEN_W * SCREEN_H * 4U), depth_bytes = CDRAM_ROUND(wide * high * 4U);
@@ -104,13 +156,13 @@ int filter_init(void)
     const char *lacking = NULL;
     int result;
 
-    if (ready) {
-        return 1;
+    if (ready || failed) {
+        return ready;
     }
-    color = gxm_memory("filter picture", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, color_bytes, 1);
-    depth = color ? gxm_memory("filter depth", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, depth_bytes, 1) : NULL;
-    stencil = depth ? gxm_memory("filter stencil", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, depth_bytes, 1) : NULL;
-    corners = stencil ? gxm_memory("filter corners", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, 4096, 0) : NULL;
+    color = made.block[0] = gxm_memory("filter picture", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, color_bytes, 1);
+    depth = made.block[1] = color ? gxm_memory("filter depth", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, depth_bytes, 1) : NULL;
+    stencil = made.block[2] = depth ? gxm_memory("filter stencil", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, depth_bytes, 1) : NULL;
+    corners = made.block[3] = stencil ? gxm_memory("filter corners", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, 4096, 0) : NULL;
     if (!corners) {
         lacking = "no memory";
     } else if ((result = sceGxmColorSurfaceInit(&picture.gxm_sfc, SCE_GXM_COLOR_FORMAT_A8B8G8R8, SCE_GXM_COLOR_SURFACE_LINEAR,
@@ -123,12 +175,15 @@ int filter_init(void)
         lacking = "no surfaces";
         fprintf(stderr, "filter: surfaces: %#x\n", (unsigned)result);
     } else if ((result = sceGxmCreateRenderTarget(&target, &picture.gxm_rtgt)) < 0) {
+        picture.gxm_rtgt = NULL;
         lacking = "no render target";
         fprintf(stderr, "filter: render target: %#x\n", (unsigned)result);
     } else {
         lacking = programs_make();
     }
     if (lacking) {
+        give_back();
+        failed = 1;
         fprintf(stderr, "filter: %s, staying off\n", lacking);
         return 0;
     }
@@ -157,9 +212,6 @@ int filter_active(void)
 {
     uint32_t seq = pending_seq;
 
-    if (!ready) {
-        return 0;
-    }
     if (seq != taken_seq && !(seq & 1)) {
         struct filter_choice copy;
 
@@ -171,7 +223,9 @@ int filter_active(void)
             taken_seq = seq;
         }
     }
-    return now.filter != FILTER_OFF;
+    /* the offscreen picture is made when a filter first comes on, here on the draw thread, where the game's own
+     * shaders are compiled too, and kept */
+    return now.filter != FILTER_OFF && filter_init();
 }
 
 SceGxmColorSurface *filter_surface(void)
