@@ -56,6 +56,7 @@
 #include "gxm.h"
 #include "image.h"
 #include "pad.h"
+#include "pace.h"
 #include "../sa1/panel.h"
 #include "../sa1/settings_ini.h"
 #include "native.h"
@@ -266,7 +267,7 @@ void syCacheICI_P2_(void)
 {
 }
 
-/* a vsync that comes late moves those after it, as the game has no way to skip one */
+/* a vsync, by pace.h's beat */
 static void wait_vsync(void)
 {
     unsigned long long at = now();
@@ -276,9 +277,9 @@ static void wait_vsync(void)
         waited += now() - at;
         at = vsync_due;
     } else {
-        vsyncs_late += vsync_due && at > vsync_due + 1000;
+        vsyncs_late += (unsigned long)pace_late(vsync_due, at);
     }
-    vsync_due = at + 16683;
+    vsync_due = pace_next(vsync_due, at);
 }
 
 /* a vsync's count, wait, reports and the run's end, with the game's vsync
