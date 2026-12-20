@@ -1,12 +1,14 @@
 /* settings.ini: see settings_ini.h */
 #include "settings_ini.h"
 
+#include "filters.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <strings.h>
 #include <string.h>
 
-enum { LINE_OTHER, LINE_VIDEO, LINE_SECTION, LINE_ASPECT };
+enum { LINE_OTHER, LINE_SECTION, LINE_KEY };
 
 #define HEADER "; Sonic Adventure (Vita) settings. The in-game menu (Select) writes this file.\n"
 
@@ -15,9 +17,13 @@ static int is_blank(char c)
     return c == ' ' || c == '\t';
 }
 
-/* what a line is: a [video] header, another header, the aspect key (with
- * where its value lies in the line), or something else. comments start at ; or # */
-static int classify(const char *p, const char *end, const char **vs, const char **ve)
+/* what a line is: a [section] header (its name in ns..ne), a key = value
+ * (name in ns..ne, value in vs..ve) or something else. comments start at ; or # */
+struct parsed {
+    const char *ns, *ne, *vs, *ve;
+};
+
+static int classify(const char *p, const char *end, struct parsed *r)
 {
     while (p < end && is_blank(*p))
         p++;
@@ -32,16 +38,18 @@ static int classify(const char *p, const char *end, const char **vs, const char 
         const char *q = p;
         while (q > name && is_blank(q[-1]))
             q--;
-        return q - name == 5 && !strncasecmp(name, "video", 5) ? LINE_VIDEO : LINE_SECTION;
+        r->ns = name, r->ne = q;
+        return LINE_SECTION;
     }
-    if (p < end && *p == '#')
+    if (p == end || *p == '#' || *p == ';')
         return LINE_OTHER;
-    if (end - p < 6 || strncasecmp(p, "aspect", 6))
-        return LINE_OTHER;
-    p += 6;
+    const char *k = p;
+    while (p < end && !is_blank(*p) && *p != '=' && *p != '\n' && *p != '\r')
+        p++;
+    r->ns = k, r->ne = p;
     while (p < end && is_blank(*p))
         p++;
-    if (p == end || *p != '=')
+    if (p == end || *p != '=' || r->ne == k)
         return LINE_OTHER;
     p++;
     while (p < end && is_blank(*p))
@@ -51,9 +59,14 @@ static int classify(const char *p, const char *end, const char **vs, const char 
         q++;
     while (q > p && is_blank(q[-1]))
         q--;
-    *vs = p;
-    *ve = q;
-    return LINE_ASPECT;
+    r->vs = p, r->ve = q;
+    return LINE_KEY;
+}
+
+static int name_is(const char *s, const char *e, const char *want)
+{
+    size_t n = strlen(want);
+    return (size_t)(e - s) == n && !strncasecmp(s, want, n);
 }
 
 /* the line at p, up to its \n (or the end), and where the next begins */
@@ -91,91 +104,177 @@ static char *slurp(const char *path, size_t *len)
     return buf;
 }
 
-/* the start of the last aspect line inside [video], or NULL */
-static const char *last_aspect(const char *buf, size_t len)
+/* an integer made only of digits, with an optional minus; 0 if it is not one */
+static int parse_int(const char *s, const char *e, int *out)
 {
-    const char *last = NULL;
-    int in_video = 0;
-    for (const char *p = buf, *end = buf + len; p < end;) {
-        const char *next = line_end(p, end), *vs, *ve;
-        int kind = classify(p, next, &vs, &ve);
-        if (kind == LINE_VIDEO || kind == LINE_SECTION)
-            in_video = kind == LINE_VIDEO;
-        else if (kind == LINE_ASPECT && in_video)
-            last = p;
-        p = next;
+    int neg = s < e && *s == '-', v = 0;
+    if (neg)
+        s++;
+    if (s == e || e - s > 6)
+        return 0;
+    for (; s < e; s++) {
+        if (*s < '0' || *s > '9')
+            return 0;
+        v = v * 10 + (*s - '0');
     }
-    return last;
+    *out = neg ? -v : v;
+    return 1;
+}
+
+/* one [graphics] key: filter, or <filter>.<row>. bad values are ignored,
+ * except an unknown filter name, which means Off */
+static void read_graphics(struct filter_choice *g, const struct parsed *k)
+{
+    if (name_is(k->ns, k->ne, "filter")) {
+        g->filter = FILTER_OFF;
+        for (int f = FILTER_OFF; f < FILTERS; f++)
+            if (name_is(k->vs, k->ve, filter_key(f)))
+                g->filter = f;
+        return;
+    }
+    for (int f = FILTER_TRINITRON; f < FILTERS; f++) {
+        size_t n = strlen(filter_key(f));
+        if ((size_t)(k->ne - k->ns) <= n + 1 || strncasecmp(k->ns, filter_key(f), n) || k->ns[n] != '.')
+            continue;
+        for (int r = 0; r < TUNES; r++) {
+            int v;
+            if (!filter_has(f, r) || !name_is(k->ns + n + 1, k->ne, filter_tune_key(r)) ||
+                !parse_int(k->vs, k->ve, &v))
+                continue;
+            if (r == TUNE_LINES ? v == 240 || v == 480 : v >= 0 && v <= 100)
+                g->tune[f][r] = r == TUNE_LINES ? v : (v + 5) / 10 * 10;
+        }
+    }
 }
 
 int settings_ini_load(const char *path, struct port_settings *out)
 {
     out->wide = 0;
+    filter_defaults(&out->graphics);
     size_t len;
     char *buf = slurp(path, &len);
     if (!buf)
         return 0;
-    int in_video = 0;
+    int sect = 0; /* 1 is [video], 2 is [graphics] */
     for (const char *p = buf + bom_len(buf, len), *end = buf + len; p < end;) {
-        const char *next = line_end(p, end), *vs = NULL, *ve = NULL;
-        int kind = classify(p, next, &vs, &ve);
-        if (kind == LINE_VIDEO || kind == LINE_SECTION)
-            in_video = kind == LINE_VIDEO;
-        else if (kind == LINE_ASPECT && in_video)
-            out->wide = ve - vs == 4 && !memcmp(vs, "16:9", 4);
+        const char *next = line_end(p, end);
+        struct parsed r;
+        int kind = classify(p, next, &r);
+        if (kind == LINE_SECTION)
+            sect = name_is(r.ns, r.ne, "video") ? 1 : name_is(r.ns, r.ne, "graphics") ? 2 : 0;
+        else if (kind == LINE_KEY && sect == 1 && name_is(r.ns, r.ne, "aspect"))
+            out->wide = r.ve - r.vs == 4 && !memcmp(r.vs, "16:9", 4);
+        else if (kind == LINE_KEY && sect == 2)
+            read_graphics(&out->graphics, &r);
         p = next;
     }
     free(buf);
     return 1;
 }
 
-static void put_aspect(FILE *f, const struct port_settings *s)
+/* a growing text */
+struct text {
+    char *p;
+    size_t n, cap;
+    int bad;
+};
+
+static void put(struct text *t, const char *s, size_t n)
 {
-    fputs(s->wide ? "aspect = 16:9\n" : "aspect = 4:3\n", f);
+    if (t->bad)
+        return;
+    if (t->n + n + 1 > t->cap) {
+        size_t cap = t->cap ? t->cap : 256;
+        while (t->n + n + 1 > cap)
+            cap *= 2;
+        char *bigger = realloc(t->p, cap);
+        if (!bigger) {
+            t->bad = 1;
+            return;
+        }
+        t->p = bigger, t->cap = cap;
+    }
+    memcpy(t->p + t->n, s, n);
+    t->n += n;
+    t->p[t->n] = 0;
 }
 
-/* a new file's line, with the note on its values */
-static void put_new_aspect(FILE *f, const struct port_settings *s)
+static void puts_(struct text *t, const char *s)
 {
-    fputs(s->wide ? "aspect = 16:9" : "aspect = 4:3", f);
-    fputs("        ; 4:3 (original) or 16:9\n", f);
+    put(t, s, strlen(s));
 }
 
-static int write_file(FILE *f, const char *buf, size_t len, const struct port_settings *s)
+/* sets key to val in [sect] of the text (after its BOM): the key's last line
+ * gets the new value in place; else a line ends the first such section; else
+ * the section is added at the end */
+static void set_key(struct text *t, const char *sect, const char *key, const char *val)
 {
-    int in_video = 0, done = 0;
-    size_t bom = bom_len(buf, len);
+    struct text out = {0};
+    const char *buf = t->p, *end = t->p + t->n, *target = NULL;
+    int in = 0, seen = 0, done = 0;
 
-    fwrite(buf, 1, bom, f);
-    buf += bom, len -= bom;
-    const char *target = last_aspect(buf, len);
-    for (const char *p = buf, *end = buf + len; p < end;) {
-        const char *next = line_end(p, end), *vs = NULL, *ve = NULL;
-        int kind = classify(p, next, &vs, &ve);
-        if (in_video && !target && !done && kind == LINE_SECTION)
-            put_aspect(f, s), done = 1;
-        if (kind == LINE_VIDEO || kind == LINE_SECTION)
-            in_video = kind == LINE_VIDEO;
+    for (const char *p = buf; p < end;) {
+        const char *next = line_end(p, end);
+        struct parsed r;
+        int kind = classify(p, next, &r);
+        if (kind == LINE_SECTION)
+            in = name_is(r.ns, r.ne, sect);
+        else if (kind == LINE_KEY && in && name_is(r.ns, r.ne, key))
+            target = p;
+        p = next;
+    }
+    in = 0;
+    for (const char *p = buf; p < end;) {
+        const char *next = line_end(p, end);
+        struct parsed r;
+        int kind = classify(p, next, &r);
+        if (in && !target && !done && kind == LINE_SECTION)
+            puts_(&out, key), puts_(&out, " = "), puts_(&out, val), puts_(&out, "\n"), done = 1;
+        if (kind == LINE_SECTION)
+            in = name_is(r.ns, r.ne, sect), seen |= in;
         if (p == target) {
-            fwrite(p, 1, vs - p, f);
-            fputs(s->wide ? "16:9" : "4:3", f);
-            fwrite(ve, 1, next - ve, f);
+            put(&out, p, r.vs - p);
+            puts_(&out, val);
+            put(&out, r.ve, next - r.ve);
             done = 1;
         } else {
-            fwrite(p, 1, next - p, f);
-            if (next == end && next[-1] != '\n' && (kind == LINE_VIDEO || in_video))
-                fputc('\n', f);
+            put(&out, p, next - p);
         }
         p = next;
     }
     if (!done) {
-        if (len && buf[len - 1] != '\n')
-            fputc('\n', f);
-        if (!in_video)
-            fputs("[video]\n", f);
-        put_aspect(f, s);
+        if (t->n && t->p[t->n - 1] != '\n')
+            put(&out, "\n", 1);
+        if (!in || !seen) {
+            puts_(&out, "[");
+            puts_(&out, sect);
+            puts_(&out, "]\n");
+        }
+        puts_(&out, key), puts_(&out, " = "), puts_(&out, val), puts_(&out, "\n");
     }
-    return !ferror(f);
+    free(t->p);
+    *t = out;
+}
+
+static void set_int(struct text *t, const char *sect, const char *key, int v)
+{
+    char num[16];
+    snprintf(num, sizeof num, "%d", v);
+    set_key(t, sect, key, num);
+}
+
+static void write_settings(struct text *t, const struct port_settings *s)
+{
+    char key[64];
+
+    set_key(t, "video", "aspect", s->wide ? "16:9" : "4:3");
+    set_key(t, "graphics", "filter", filter_key(s->graphics.filter));
+    for (int f = FILTER_TRINITRON; f < FILTERS; f++)
+        for (int r = 0; r < TUNES; r++)
+            if (filter_has(f, r)) {
+                snprintf(key, sizeof key, "%s.%s", filter_key(f), filter_tune_key(r));
+                set_int(t, "graphics", key, s->graphics.tune[f][r]);
+            }
 }
 
 int settings_ini_save(const char *path, const struct port_settings *s)
@@ -183,26 +282,29 @@ int settings_ini_save(const char *path, const struct port_settings *s)
     size_t len = 0;
     char *buf = slurp(path, &len);
     if (!buf)
-        buf = malloc(1), len = 0;
-    if (!buf)
-        return 0;
+        len = 0;
+    size_t bom = buf ? bom_len(buf, len) : 0;
+    struct text t = {0};
     char tmp[1024];
-    if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) {
-        free(buf);
-        return 0;
-    }
-    FILE *f = fopen(tmp, "wb");
-    if (!f) {
-        free(buf);
-        return 0;
-    }
-    int ok = 1;
-    if (!len)
-        fputs(HEADER "[video]\n", f), put_new_aspect(f, s);
+    int ok = snprintf(tmp, sizeof tmp, "%s.tmp", path) < (int)sizeof tmp;
+
+    if (len > bom)
+        put(&t, buf + bom, len - bom);
     else
-        ok = write_file(f, buf, len, s);
+        puts_(&t, HEADER "[video]\naspect = 4:3        ; 4:3 (original) or 16:9\n");
+    if (ok && !t.bad)
+        write_settings(&t, s);
+    ok = ok && !t.bad;
+    FILE *f = ok ? fopen(tmp, "wb") : NULL;
+    if (f) {
+        fwrite(buf, 1, bom, f);
+        fwrite(t.p, 1, t.n, f);
+        ok = fclose(f) == 0 && !ferror(f);
+    } else {
+        ok = 0;
+    }
     free(buf);
-    ok = fclose(f) == 0 && ok;
+    free(t.p);
     /* the Vita's rename may refuse to replace a file */
     if (ok && rename(tmp, path) != 0 && (remove(path) != 0 || rename(tmp, path) != 0))
         ok = 0;

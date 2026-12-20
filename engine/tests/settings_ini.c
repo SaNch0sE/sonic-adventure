@@ -1,6 +1,7 @@
 /* settings.ini's reading and its rewrite in place, on files under
  * build/engine/tests, as the panel's file is */
 #include "settings_ini.h"
+#include "filters.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,6 +42,20 @@ static void slurp_back(void)
         fclose(f);
 }
 
+static struct port_settings made(int wide)
+{
+    struct port_settings s;
+    s.wide = wide;
+    filter_defaults(&s.graphics);
+    return s;
+}
+
+/* the text starts with want (a [graphics] section follows what the old tests check) */
+static int starts(const char *want)
+{
+    return !strncmp(got, want, strlen(want));
+}
+
 static int loaded(const char *text, int *wide)
 {
     struct port_settings s;
@@ -53,7 +68,7 @@ static int loaded(const char *text, int *wide)
 static void missing_file_is_4_3(void)
 {
     const char *name = "missing_file_is_4_3";
-    struct port_settings s = {1};
+    struct port_settings s = made(1);
     remove(PATH);
     CHECK(settings_ini_load(PATH, &s) == 0);
     CHECK(s.wide == 0);
@@ -94,17 +109,17 @@ static void key_outside_video_ignored(void)
 static void save_keeps_other_lines(void)
 {
     const char *name = "save_keeps_other_lines";
-    struct port_settings s = {1};
+    struct port_settings s = made(1);
     put("; hi\n[video]\naspect = 4:3 ; c\nfoo = 1\n[x]\ny=2\n");
     CHECK(settings_ini_save(PATH, &s) == 1);
     slurp_back();
-    CHECK(!strcmp(got, "; hi\n[video]\naspect = 16:9 ; c\nfoo = 1\n[x]\ny=2\n"));
+    CHECK(starts("; hi\n[video]\naspect = 16:9 ; c\nfoo = 1\n[x]\ny=2\n"));
 }
 
 static void save_adds_section(void)
 {
     const char *name = "save_adds_section";
-    struct port_settings s = {1};
+    struct port_settings s = made(1);
     put("[x]\ny=2\n");
     CHECK(settings_ini_save(PATH, &s) == 1);
     slurp_back();
@@ -116,27 +131,27 @@ static void save_adds_section(void)
 static void save_adds_key_to_section(void)
 {
     const char *name = "save_adds_key_to_section";
-    struct port_settings s = {1};
+    struct port_settings s = made(1);
     put("[video]\nfoo = 1\n[x]\ny=2\n");
     CHECK(settings_ini_save(PATH, &s) == 1);
     slurp_back();
-    CHECK(!strcmp(got, "[video]\nfoo = 1\naspect = 16:9\n[x]\ny=2\n"));
+    CHECK(starts("[video]\nfoo = 1\naspect = 16:9\n[x]\ny=2\n"));
 }
 
 static void save_keeps_crlf(void)
 {
     const char *name = "save_keeps_crlf";
-    struct port_settings s = {0};
+    struct port_settings s = made(0);
     put("[video]\r\naspect=16:9 ; m\r\n");
     CHECK(settings_ini_save(PATH, &s) == 1);
     slurp_back();
-    CHECK(!strcmp(got, "[video]\r\naspect=4:3 ; m\r\n"));
+    CHECK(starts("[video]\r\naspect=4:3 ; m\r\n"));
 }
 
 static void save_new_file_round_trip(void)
 {
     const char *name = "save_new_file_round_trip";
-    struct port_settings s = {1}, back;
+    struct port_settings s = made(1), back;
     remove(PATH);
     CHECK(settings_ini_save(PATH, &s) == 1);
     CHECK(settings_ini_load(PATH, &back) == 1);
@@ -150,30 +165,30 @@ static void save_new_file_round_trip(void)
 static void new_file_format(void)
 {
     const char *name = "new_file_format";
-    struct port_settings s = {0};
+    struct port_settings s = made(0);
     remove(PATH);
     CHECK(settings_ini_save(PATH, &s) == 1);
     slurp_back();
-    CHECK(!strcmp(got, "; Sonic Adventure (Vita) settings. The in-game menu (Select) writes this file.\n"
+    CHECK(starts("; Sonic Adventure (Vita) settings. The in-game menu (Select) writes this file.\n"
                        "[video]\naspect = 4:3        ; 4:3 (original) or 16:9\n"));
     s.wide = 1;
     remove(PATH);
     CHECK(settings_ini_save(PATH, &s) == 1);
     slurp_back();
-    CHECK(!strcmp(got, "; Sonic Adventure (Vita) settings. The in-game menu (Select) writes this file.\n"
+    CHECK(starts("; Sonic Adventure (Vita) settings. The in-game menu (Select) writes this file.\n"
                        "[video]\naspect = 16:9        ; 4:3 (original) or 16:9\n"));
 }
 
 static void duplicate_aspect_last_wins(void)
 {
     const char *name = "duplicate_aspect_last_wins";
-    struct port_settings s = {0}, back;
+    struct port_settings s = made(0), back;
     put("[video]\naspect = 4:3\naspect = 16:9\n");
     CHECK(settings_ini_load(PATH, &back) == 1);
     CHECK(back.wide == 1);
     CHECK(settings_ini_save(PATH, &s) == 1);
     slurp_back();
-    CHECK(!strcmp(got, "[video]\naspect = 4:3\naspect = 4:3\n"));
+    CHECK(starts("[video]\naspect = 4:3\naspect = 4:3\n"));
     CHECK(settings_ini_load(PATH, &back) == 1);
     CHECK(back.wide == 0);
 }
@@ -181,7 +196,7 @@ static void duplicate_aspect_last_wins(void)
 static void save_over_existing(void)
 {
     const char *name = "save_over_existing";
-    struct port_settings s = {1}, back;
+    struct port_settings s = made(1), back;
     remove(PATH);
     CHECK(settings_ini_save(PATH, &s) == 1);
     s.wide = 0;
@@ -197,25 +212,25 @@ static void save_over_existing(void)
 static void bom_is_skipped(void)
 {
     const char *name = "bom_is_skipped";
-    struct port_settings s = {0};
+    struct port_settings s = made(0);
     int wide;
     CHECK(loaded("\xEF\xBB\xBF[video]\naspect = 16:9\n", &wide) == 1);
     CHECK(wide == 1);
     CHECK(settings_ini_save(PATH, &s) == 1);
     slurp_back();
-    CHECK(!strcmp(got, "\xEF\xBB\xBF[video]\naspect = 4:3\n"));
+    CHECK(starts("\xEF\xBB\xBF[video]\naspect = 4:3\n"));
 }
 
 static void names_ignore_case(void)
 {
     const char *name = "names_ignore_case";
-    struct port_settings s = {0};
+    struct port_settings s = made(0);
     int wide;
     CHECK(loaded("[Video]\nAspect = 16:9\n", &wide) == 1);
     CHECK(wide == 1);
     CHECK(settings_ini_save(PATH, &s) == 1);
     slurp_back();
-    CHECK(!strcmp(got, "[Video]\nAspect = 4:3\n"));
+    CHECK(starts("[Video]\nAspect = 4:3\n"));
 }
 
 static void hash_is_a_comment(void)
@@ -230,13 +245,160 @@ static void hash_is_a_comment(void)
     CHECK(wide == 0);
 }
 
+static struct port_settings gloaded(const char *text)
+{
+    struct port_settings s;
+    put(text);
+    settings_ini_load(PATH, &s);
+    return s;
+}
+
+static void graphics_missing(void)
+{
+    const char *name = "graphics_missing";
+    struct port_settings s = gloaded("[video]\naspect = 16:9\n");
+    CHECK(s.wide == 1);
+    CHECK(s.graphics.filter == FILTER_OFF);
+    CHECK(s.graphics.tune[FILTER_SLOT_MASK][TUNE_LINES] == 240);
+    CHECK(s.graphics.tune[FILTER_SLOT_MASK][TUNE_SCANLINES] == 50);
+}
+
+static void graphics_read(void)
+{
+    const char *name = "graphics_read";
+    struct port_settings s =
+        gloaded("[graphics]\nfilter = Slot-Mask\nslot-mask.scanlines = 70\nslot-mask.lines = 480\n");
+    CHECK(s.graphics.filter == FILTER_SLOT_MASK);
+    CHECK(s.graphics.tune[FILTER_SLOT_MASK][TUNE_SCANLINES] == 70);
+    CHECK(s.graphics.tune[FILTER_SLOT_MASK][TUNE_LINES] == 480);
+    CHECK(s.graphics.tune[FILTER_SLOT_MASK][TUNE_MASK] == 40);
+    CHECK(s.graphics.tune[FILTER_SHARP][TUNE_LINES] == 240);
+}
+
+static void graphics_bad_values(void)
+{
+    const char *name = "graphics_bad_values";
+    struct port_settings s = gloaded("[graphics]\nfilter = vhs\nsharp.mask = 130\nsharp.mask = -10\n"
+                                     "sharp.lines = 300\nsharp.scanlines = 55\ntrinitron.bogus = 1\n"
+                                     "trinitron.mask = abc\ntrinitron.brightness = 5x\n");
+    CHECK(s.graphics.filter == FILTER_OFF);
+    CHECK(s.graphics.tune[FILTER_SHARP][TUNE_MASK] == 40);
+    CHECK(s.graphics.tune[FILTER_SHARP][TUNE_LINES] == 240);
+    CHECK(s.graphics.tune[FILTER_SHARP][TUNE_SCANLINES] == 60);
+    CHECK(s.graphics.tune[FILTER_TRINITRON][TUNE_MASK] == 40);
+    CHECK(s.graphics.tune[FILTER_TRINITRON][TUNE_BRIGHTNESS] == 50);
+    s = gloaded("[graphics]\nsharp.scanlines = 54\nsharp.brightness = 0\nsharp.mask = 100\n");
+    CHECK(s.graphics.tune[FILTER_SHARP][TUNE_SCANLINES] == 50);
+    CHECK(s.graphics.tune[FILTER_SHARP][TUNE_BRIGHTNESS] == 0);
+    CHECK(s.graphics.tune[FILTER_SHARP][TUNE_MASK] == 100);
+}
+
+static void graphics_other_section_ignored(void)
+{
+    const char *name = "graphics_other_section_ignored";
+    struct port_settings s = gloaded("[video]\nfilter = sharp\n[other]\nfilter = sharp\n");
+    CHECK(s.graphics.filter == FILTER_OFF);
+}
+
+static void graphics_save_keeps_lines(void)
+{
+    const char *name = "graphics_save_keeps_lines";
+    const char *old = "; mine\n[video]\naspect = 4:3\n[other]\nx = 1\n# end\n";
+    struct port_settings s = made(0), back;
+    put(old);
+    s.graphics.filter = FILTER_SHARP;
+    s.graphics.tune[FILTER_SHARP][TUNE_SCANLINES] = 80;
+    CHECK(settings_ini_save(PATH, &s) == 1);
+    CHECK(settings_ini_load(PATH, &back) == 1);
+    CHECK(back.graphics.filter == FILTER_SHARP);
+    CHECK(back.graphics.tune[FILTER_SHARP][TUNE_SCANLINES] == 80);
+    slurp_back();
+    CHECK(starts(old));
+}
+
+static void graphics_save_round_trip(void)
+{
+    const char *name = "graphics_save_round_trip";
+    struct port_settings s = made(1), back;
+    put("[video]\naspect = 4:3\n");
+    s.graphics.filter = FILTER_SHADOW_MASK;
+    for (int f = FILTER_TRINITRON; f < FILTERS; f++)
+        for (int r = 0; r < TUNES; r++)
+            if (filter_has(f, r))
+                s.graphics.tune[f][r] = r == TUNE_LINES ? (f & 1 ? 480 : 240) : f * 10 + r * 10;
+    CHECK(settings_ini_save(PATH, &s) == 1);
+    CHECK(settings_ini_load(PATH, &back) == 1);
+    CHECK(back.wide == 1);
+    CHECK(back.graphics.filter == FILTER_SHADOW_MASK);
+    for (int f = FILTER_TRINITRON; f < FILTERS; f++)
+        for (int r = 0; r < TUNES; r++)
+            if (filter_has(f, r))
+                CHECK(back.graphics.tune[f][r] == s.graphics.tune[f][r]);
+}
+
+static int occurrences(const char *hay, const char *needle)
+{
+    int n = 0;
+    for (const char *p = hay; (p = strstr(p, needle)); p++)
+        n++;
+    return n;
+}
+
+static void graphics_save_rewrites_in_place(void)
+{
+    const char *name = "graphics_save_rewrites_in_place";
+    struct port_settings s = made(0);
+    put("[graphics]\nfilter = off\nsharp.lines = 240\n[video]\naspect = 4:3\n");
+    s.graphics.filter = FILTER_SHARP;
+    s.graphics.tune[FILTER_SHARP][TUNE_LINES] = 480;
+    CHECK(settings_ini_save(PATH, &s) == 1);
+    slurp_back();
+    CHECK(occurrences(got, "filter =") == 1);
+    CHECK(occurrences(got, "sharp.lines =") == 1);
+    CHECK(starts("[graphics]\nfilter = sharp\nsharp.lines = 480\n"));
+    CHECK(occurrences(got, "[graphics]") == 1);
+    CHECK(strstr(got, "[video]\naspect = 4:3\n") != NULL);
+}
+
+static void graphics_save_new_file(void)
+{
+    const char *name = "graphics_save_new_file";
+    struct port_settings s = made(1), back;
+    remove(PATH);
+    s.graphics.filter = FILTER_TRINITRON;
+    CHECK(settings_ini_save(PATH, &s) == 1);
+    CHECK(settings_ini_load(PATH, &back) == 1);
+    CHECK(back.wide == 1);
+    CHECK(back.graphics.filter == FILTER_TRINITRON);
+    slurp_back();
+    char *v = strstr(got, "[video]"), *g = strstr(got, "[graphics]");
+    CHECK(v && g && v < g);
+    CHECK(occurrences(got, "sharp.curve") == 0);
+    CHECK(occurrences(got, "off.") == 0);
+}
+
+static void graphics_save_no_trailing_newline(void)
+{
+    const char *name = "graphics_save_no_trailing_newline";
+    struct port_settings s = made(0), back;
+    put("[graphics]\nfilter = off");
+    s.graphics.filter = FILTER_SHARP;
+    CHECK(settings_ini_save(PATH, &s) == 1);
+    CHECK(settings_ini_load(PATH, &back) == 1);
+    CHECK(back.graphics.filter == FILTER_SHARP);
+}
+
 int main(void)
 {
     void (*tests[])(void) = {missing_file_is_4_3, reads_16_9, spacing_crlf_comment, unknown_value_is_4_3,
                              key_outside_video_ignored, save_keeps_other_lines, save_adds_section,
                              save_adds_key_to_section, save_keeps_crlf, save_new_file_round_trip,
                              new_file_format, duplicate_aspect_last_wins, save_over_existing,
-                             bom_is_skipped, names_ignore_case, hash_is_a_comment};
+                             bom_is_skipped, names_ignore_case, hash_is_a_comment,
+                             graphics_missing, graphics_read, graphics_bad_values,
+                             graphics_other_section_ignored, graphics_save_keeps_lines,
+                             graphics_save_round_trip, graphics_save_rewrites_in_place,
+                             graphics_save_new_file, graphics_save_no_trailing_newline};
     for (count = 0; count < (int)(sizeof tests / sizeof *tests); count++)
         tests[count]();
     remove(PATH);
