@@ -27,6 +27,8 @@
  *   soundlog=1     each sound command, with its vsync, in DIRECTORY/sound_log.txt, written every 300 vsyncs
  *   filter=KEY     the screen filter, by its settings.ini name (off, trinitron, slot-mask, shadow-mask, sharp), at its
  *                  defaults
+ *   scanlines=N mask=N curve=N brightness=N   that filter's tuning, 0 to 100, over its defaults
+ *   lines=N        that filter's line count, 240 or 480
  *   gputime=1      after each picture's swap wait for the GPU and log the wait, a line each 120 pictures. it holds the
  *                  draw thread, so it perturbs the pace: for GPU timing alone
  *
@@ -91,6 +93,8 @@ static char disc[256], keys[256], card[256], wav[256], gamedata[256], settings_f
 static int wide_given;
 /* filter= in run.txt: the filter's index, -1 where none was given */
 static int filter_given = -1;
+/* scanlines=, mask=, curve=, brightness=, lines=: the given filter's tuning by row, -1 where not given */
+static int tune_given[TUNES] = {-1, -1, -1, -1, -1};
 /* the settings file the runner loaded, or NULL where a test run gave none */
 const char *vita_settings_path;
 /* no run.txt: the game is played */
@@ -562,6 +566,11 @@ static void settings(void)
         else if (!strcmp(line, "dolphin")) dolphin_from = strtoul(value, NULL, 10);
         else if (!strcmp(line, "filter")) filter_given = filter_named(value);
         else if (!strcmp(line, "gputime")) gxm_gpu_time = atoi(value);
+        else if (!strcmp(line, filter_tune_key(TUNE_SCANLINES))) tune_given[TUNE_SCANLINES] = atoi(value);
+        else if (!strcmp(line, filter_tune_key(TUNE_MASK))) tune_given[TUNE_MASK] = atoi(value);
+        else if (!strcmp(line, filter_tune_key(TUNE_CURVE))) tune_given[TUNE_CURVE] = atoi(value);
+        else if (!strcmp(line, filter_tune_key(TUNE_BRIGHTNESS))) tune_given[TUNE_BRIGHTNESS] = atoi(value);
+        else if (!strcmp(line, filter_tune_key(TUNE_LINES))) tune_given[TUNE_LINES] = atoi(value);
         else if (!strcmp(line, "run")) fprintf(stderr, "run: %s\n", value);
         else fprintf(stderr, "run.txt: no setting %s\n", line);
     }
@@ -720,10 +729,22 @@ static int run(SceSize size, void *unused)
             native_panel_draw = gxm_hold_show;
             /* the draw thread makes the offscreen picture at the first picture a filter is on: with Off, nothing */
             if (filter_given > FILTER_OFF) {
+                int *tune = port_filter.tune[filter_given];
+
                 filter_defaults(&port_filter);
                 port_filter.filter = filter_given;
+                for (int r = 0; r < TUNES; r++) {
+                    if (tune_given[r] < 0) {
+                        continue;
+                    }
+                    tune[r] = r == TUNE_LINES ? (tune_given[r] == 480 ? 480 : 240)
+                                              : (tune_given[r] > 100 ? 100 : tune_given[r]);
+                }
                 filter_set(&port_filter);
                 fprintf(stderr, "filter: %s, from run.txt\n", filter_key(filter_given));
+                fprintf(stderr, "filter: %s scanlines %d mask %d curve %d brightness %d lines %d\n",
+                        filter_key(filter_given), tune[TUNE_SCANLINES], tune[TUNE_MASK], tune[TUNE_CURVE],
+                        tune[TUNE_BRIGHTNESS], tune[TUNE_LINES]);
             } else {
                 fprintf(stderr, "filter: off, nothing made\n");
             }
