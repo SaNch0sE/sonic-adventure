@@ -125,7 +125,7 @@ static void shark_says(const char *text, shark_log_level level, int line)
 /* a program made once is kept on the card, since making one takes 0.1 s: a mark of the source, then each one's key, size
  * and bytes. keys KEYS and KEYS + 1 are the
  * vertex programs */
-#define KEPT "ux0:data/sonicnative/shaders.bin"
+#define KEPT "ux0:data/sonicadventure/shaders.bin"
 static const SceGxmProgram *kept[KEYS + 2];
 
 static uint32_t source_mark(void)

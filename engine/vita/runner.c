@@ -50,7 +50,7 @@
 /* movie.c: stop the playing movie's threads */
 void sa1_movie_stop(void);
 
-#define DIRECTORY "ux0:data/sonicnative"
+#define DIRECTORY "ux0:data/sonicadventure"
 #define RAM 0x8c000000U
 /* main RAM, then the window engine/tools/vita.py gives the console's hardware */
 #define RAM_SIZE 0x01000000U
@@ -115,6 +115,7 @@ static void log_open(void)
 {
     static char line[1024];
 
+    sceIoMkdir(DIRECTORY, 0777);
     log_to = sceIoOpen(DIRECTORY "/log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
     stderr = funopen(NULL, NULL, log_write, NULL, NULL);
     setvbuf(stderr, line, _IOLBF, sizeof line);
