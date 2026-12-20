@@ -20,6 +20,13 @@ int filter_has(int filter, int row);     /* 0 for every row of FILTER_OFF, and T
 void filter_defaults(struct filter_choice *c);          /* filter Off, every tune at its default */
 void filter_reset(struct filter_choice *c, int filter); /* that filter's tune back to default */
 
+/* the choice the game starts with: every filter's tuning from the file (NULL
+ * with none: the defaults), its filter, then run.txt's filter where given
+ * (given -1 where not), whose tuning is its defaults with given_tune's values
+ * over them (each -1 where not given; NULL for none) */
+void filter_start_choice(struct filter_choice *out, const struct filter_choice *file, int given,
+                         const int *given_tune);
+
 extern struct filter_choice port_filter; /* what the game draws with now */
 
 /* the Vita sets it: the panel calls it when the filter or its tuning changed (NULL on PC and Dreamcast) */

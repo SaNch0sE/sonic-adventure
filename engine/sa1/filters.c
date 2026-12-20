@@ -52,3 +52,26 @@ void filter_defaults(struct filter_choice *c)
     for (int f = 0; f < FILTERS; f++)
         filter_reset(c, f);
 }
+
+void filter_start_choice(struct filter_choice *out, const struct filter_choice *file, int given,
+                         const int *given_tune)
+{
+    filter_defaults(out);
+    if (file) {
+        *out = *file;
+        if (out->filter < 0 || out->filter >= FILTERS)
+            out->filter = FILTER_OFF;
+    }
+    if (given < FILTER_OFF || given >= FILTERS)
+        return;
+    out->filter = given;
+    if (given == FILTER_OFF)
+        return;
+    filter_reset(out, given);
+    for (int r = 0; given_tune && r < TUNES; r++) {
+        int v = given_tune[r];
+        if (v < 0)
+            continue;
+        out->tune[given][r] = r == TUNE_LINES ? (v == 480 ? 480 : 240) : v > 100 ? 100 : v;
+    }
+}

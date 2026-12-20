@@ -736,10 +736,10 @@ void native_play_open(const char *disc, int recorded)
     if (fast) {
         sa1_fast_on();
     }
-    if (panel_graphics) {
-        native_panel_graphics = 1;
-        filter_defaults(&port_filter);
-    }
+    /* the start the Vita's runner makes with no settings file and no
+     * run.txt filter: Off, every filter's tuning at its defaults */
+    filter_start_choice(&port_filter, NULL, -1, NULL);
+    native_panel_graphics = panel_graphics;
     next_vsync = now_ns();
     native_picture_sink = give_picture;
     native_pace = wait_vsync;

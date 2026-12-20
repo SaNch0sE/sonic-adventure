@@ -168,7 +168,7 @@ for at in "$SA_RIDE_AT" $((SA_RIDE_AT + 1)); do
     run ride$at "$SA_CARD" "$T/ride$at.keys" $((at + 200))
     if [ "$(count ride$at 'panel: pause asked')" = 1 ] &&
         [ "$(count ride$at 'panel: open (pause)')" = 1 ] &&
-        grep -q 'panel: closed after .* (kept)' "$T/ride$at.log" &&
+        grep -q 'panel: closed after .*, aspect [0-9:]* (kept)' "$T/ride$at.log" &&
         grep -q 'panel: stage_paused 1' "$T/ride$at.log" &&
         [ "$(count ride$at 'panel: refused')" = 0 ]; then
         pass "gameplay at $at" "$(grep 'panel:' "$T/ride$at.log" | tr '\n' ';')"

@@ -388,6 +388,57 @@ static void graphics_save_no_trailing_newline(void)
     CHECK(back.graphics.filter == FILTER_SHARP);
 }
 
+/* the start's choice: with no file, every filter's defaults, never zeros */
+static void start_no_file_is_defaults(void)
+{
+    const char *name = "start_no_file_is_defaults";
+    struct filter_choice c;
+    memset(&c, 0, sizeof c);
+    filter_start_choice(&c, NULL, -1, NULL);
+    CHECK(c.filter == FILTER_OFF);
+    CHECK(c.tune[FILTER_TRINITRON][TUNE_SCANLINES] == 50);
+    CHECK(c.tune[FILTER_TRINITRON][TUNE_LINES] == 240);
+}
+
+/* a file whose filter is Off (or a v0.1.0 file) still gives every filter's
+ * tuning, the file's own where it has them */
+static void start_file_off_keeps_tunes(void)
+{
+    const char *name = "start_file_off_keeps_tunes";
+    struct port_settings s = gloaded("[graphics]\nfilter = off\nslot-mask.scanlines = 80\n");
+    struct port_settings old = gloaded("[video]\naspect = 4:3\n");
+    struct filter_choice c;
+    filter_start_choice(&c, &s.graphics, -1, NULL);
+    CHECK(c.filter == FILTER_OFF);
+    CHECK(c.tune[FILTER_SLOT_MASK][TUNE_SCANLINES] == 80);
+    CHECK(c.tune[FILTER_TRINITRON][TUNE_MASK] == 40);
+    filter_start_choice(&c, &old.graphics, -1, NULL);
+    CHECK(c.filter == FILTER_OFF);
+    CHECK(c.tune[FILTER_TRINITRON][TUNE_SCANLINES] == 50);
+    CHECK(c.tune[FILTER_TRINITRON][TUNE_LINES] == 240);
+}
+
+/* run.txt's filter wins over the file's: its own tuning from the defaults
+ * and the given values, the other filters' as the file has them */
+static void start_given_overrides_file(void)
+{
+    const char *name = "start_given_overrides_file";
+    struct port_settings s =
+        gloaded("[graphics]\nfilter = sharp\nsharp.mask = 90\ntrinitron.scanlines = 10\n");
+    int given[TUNES] = {70, -1, -1, 120, 480};
+    struct filter_choice c;
+    filter_start_choice(&c, &s.graphics, FILTER_TRINITRON, given);
+    CHECK(c.filter == FILTER_TRINITRON);
+    CHECK(c.tune[FILTER_TRINITRON][TUNE_SCANLINES] == 70);
+    CHECK(c.tune[FILTER_TRINITRON][TUNE_MASK] == 40);
+    CHECK(c.tune[FILTER_TRINITRON][TUNE_BRIGHTNESS] == 100);
+    CHECK(c.tune[FILTER_TRINITRON][TUNE_LINES] == 480);
+    CHECK(c.tune[FILTER_SHARP][TUNE_MASK] == 90);
+    filter_start_choice(&c, &s.graphics, FILTER_OFF, NULL);
+    CHECK(c.filter == FILTER_OFF);
+    CHECK(c.tune[FILTER_SHARP][TUNE_MASK] == 90);
+}
+
 int main(void)
 {
     void (*tests[])(void) = {missing_file_is_4_3, reads_16_9, spacing_crlf_comment, unknown_value_is_4_3,
@@ -398,7 +449,9 @@ int main(void)
                              graphics_missing, graphics_read, graphics_bad_values,
                              graphics_other_section_ignored, graphics_save_keeps_lines,
                              graphics_save_round_trip, graphics_save_rewrites_in_place,
-                             graphics_save_new_file, graphics_save_no_trailing_newline};
+                             graphics_save_new_file, graphics_save_no_trailing_newline,
+                             start_no_file_is_defaults, start_file_off_keeps_tunes,
+                             start_given_overrides_file};
     for (count = 0; count < (int)(sizeof tests / sizeof *tests); count++)
         tests[count]();
     remove(PATH);

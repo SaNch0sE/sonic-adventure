@@ -617,39 +617,25 @@ static void settings_wide_save(int on)
             settings_ini_save(vita_settings_path, &now) ? "saved" : "not saved");
 }
 
-/* the filter the game starts with: run.txt's wins, else the settings file's (file is NULL with none). the draw thread
- * makes the offscreen picture at the first picture a filter is on: with Off, nothing */
+/* the filter the game starts with: every filter's tuning from the settings file (file is NULL with none: the
+ * defaults), even where its filter is Off, then run.txt's filter over it. the panel edits a copy of it. the draw
+ * thread makes the offscreen picture at the first picture a filter is on: with Off, nothing */
 static void filter_start(const struct filter_choice *file)
 {
-    if (filter_given > FILTER_OFF) {
-        int *tune = port_filter.tune[filter_given];
+    const int *tune;
 
-        filter_defaults(&port_filter);
-        port_filter.filter = filter_given;
-        for (int r = 0; r < TUNES; r++) {
-            if (tune_given[r] < 0) {
-                continue;
-            }
-            tune[r] = r == TUNE_LINES ? (tune_given[r] == 480 ? 480 : 240)
-                                      : (tune_given[r] > 100 ? 100 : tune_given[r]);
-        }
-        filter_set(&port_filter);
-        fprintf(stderr, "filter: %s, from run.txt\n", filter_key(filter_given));
-        fprintf(stderr, "filter: %s scanlines %d mask %d curve %d brightness %d lines %d\n",
-                filter_key(filter_given), tune[TUNE_SCANLINES], tune[TUNE_MASK], tune[TUNE_CURVE],
-                tune[TUNE_BRIGHTNESS], tune[TUNE_LINES]);
-    } else if (filter_given < 0 && file && file->filter > FILTER_OFF && file->filter < FILTERS) {
-        const int *tune = file->tune[file->filter];
-
-        port_filter = *file;
-        filter_set(&port_filter);
-        fprintf(stderr, "filter: %s, from settings.ini\n", filter_key(file->filter));
-        fprintf(stderr, "filter: %s scanlines %d mask %d curve %d brightness %d lines %d\n",
-                filter_key(file->filter), tune[TUNE_SCANLINES], tune[TUNE_MASK], tune[TUNE_CURVE],
-                tune[TUNE_BRIGHTNESS], tune[TUNE_LINES]);
-    } else {
+    filter_start_choice(&port_filter, file, filter_given, tune_given);
+    tune = port_filter.tune[port_filter.filter];
+    if (port_filter.filter == FILTER_OFF) {
         fprintf(stderr, "filter: off, nothing made\n");
+        return;
     }
+    filter_set(&port_filter);
+    fprintf(stderr, "filter: %s, from %s\n", filter_key(port_filter.filter),
+            filter_given > FILTER_OFF ? "run.txt" : "settings.ini");
+    fprintf(stderr, "filter: %s scanlines %d mask %d curve %d brightness %d lines %d\n",
+            filter_key(port_filter.filter), tune[TUNE_SCANLINES], tune[TUNE_MASK], tune[TUNE_CURVE],
+            tune[TUNE_BRIGHTNESS], tune[TUNE_LINES]);
 }
 
 /* the settings panel changed the filter: the file keeps it with the aspect and its other lines as they were, and the
@@ -658,10 +644,14 @@ static void settings_filter_save(const struct filter_choice *c)
 {
     struct port_settings now;
 
-    settings_ini_load(vita_settings_path, &now);
-    now.graphics = *c;
-    fprintf(stderr, "settings: %s filter %s, %s\n", vita_settings_path, filter_key(c->filter),
-            settings_ini_save(vita_settings_path, &now) ? "saved" : "not saved");
+    if (vita_settings_path) {
+        settings_ini_load(vita_settings_path, &now);
+        now.graphics = *c;
+        fprintf(stderr, "settings: %s filter %s, %s\n", vita_settings_path, filter_key(c->filter),
+                settings_ini_save(vita_settings_path, &now) ? "saved" : "not saved");
+    } else {
+        fprintf(stderr, "settings: no file, filter %s not saved\n", filter_key(c->filter));
+    }
     if (c != &port_filter) {
         port_filter = *c;
     }
@@ -810,11 +800,9 @@ static int run(SceSize size, void *unused)
         file_filter = loaded.graphics;
         have_file = 1;
         sa1_wide_changed = settings_wide_save;
-        if (filter_drawn) {
-            sa1_filter_changed = settings_filter_save;
-        }
     }
     if (filter_drawn) {
+        sa1_filter_changed = settings_filter_save;
         filter_start(have_file ? &file_filter : NULL);
     }
     if (wide) {
