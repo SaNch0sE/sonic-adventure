@@ -25,6 +25,8 @@
  *   movie=N        story movie list N, 1 to 8, once in the opening's place
  *   dolphin=V      from vsync V, the dolphin trigger's sound every 2 vsyncs, as Sonic standing in it asks
  *   soundlog=1     each sound command, with its vsync, in DIRECTORY/sound_log.txt, written every 300 vsyncs
+ *   filter=KEY     the screen filter, by its settings.ini name (off, trinitron, slot-mask, shadow-mask, sharp), at its
+ *                  defaults
  *   gputime=1      after each picture's swap wait for the GPU and log the wait, a line each 120 pictures. it holds the
  *                  draw thread, so it perturbs the pace: for GPU timing alone
  *
@@ -46,6 +48,7 @@
 #include <strings.h>
 
 #include "audio.h"
+#include "filter.h"
 #include "gamedata.h"
 #include "loading.h"
 #include "gxm.h"
@@ -86,6 +89,8 @@ static unsigned long dolphin_from;
 static char disc[256], keys[256], card[256], wav[256], gamedata[256], settings_file[256];
 /* wide= in run.txt, which wins over the settings file */
 static int wide_given;
+/* filter= in run.txt: the filter's index, -1 where none was given */
+static int filter_given = -1;
 /* the settings file the runner loaded, or NULL where a test run gave none */
 const char *vita_settings_path;
 /* no run.txt: the game is played */
@@ -506,6 +511,18 @@ static void find_disc(void)
     fprintf(stderr, "disc: %s\n", disc);
 }
 
+/* a filter by its settings.ini name; an unknown name is Off */
+static int filter_named(const char *name)
+{
+    for (int f = 0; f < FILTERS; f++) {
+        if (!strcmp(name, filter_key(f))) {
+            return f;
+        }
+    }
+    fprintf(stderr, "run.txt: no filter %s, off\n", name);
+    return FILTER_OFF;
+}
+
 static void settings(void)
 {
     char line[320];
@@ -543,6 +560,7 @@ static void settings(void)
         else if (!strcmp(line, "movie")) native_movie_list = atoi(value);
         else if (!strcmp(line, "gamedata")) snprintf(gamedata, sizeof gamedata, "%s", value);
         else if (!strcmp(line, "dolphin")) dolphin_from = strtoul(value, NULL, 10);
+        else if (!strcmp(line, "filter")) filter_given = filter_named(value);
         else if (!strcmp(line, "gputime")) gxm_gpu_time = atoi(value);
         else if (!strcmp(line, "run")) fprintf(stderr, "run: %s\n", value);
         else fprintf(stderr, "run.txt: no setting %s\n", line);
@@ -700,6 +718,14 @@ static int run(SceSize size, void *unused)
         native_picture_sink = draw > 1 && gxm_open() ? gxm_picture : drop_picture;
         if (native_picture_sink == gxm_picture) {
             native_panel_draw = gxm_hold_show;
+            /* the offscreen picture is made with the filter Off too, which then draws nothing there: a filter may come
+             * on later (the Select panel) */
+            if (filter_init() && filter_given >= 0) {
+                filter_defaults(&port_filter);
+                port_filter.filter = filter_given;
+                filter_set(&port_filter);
+                fprintf(stderr, "filter: %s, from run.txt\n", filter_key(filter_given));
+            }
         }
         told_memory("with the picture");
     }

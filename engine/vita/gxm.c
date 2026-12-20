@@ -21,6 +21,7 @@
 #include <vitashark.h>
 
 #include "cut.h"
+#include "filter.h"
 #include "loose.h"
 #include "native.h"
 #include "../sa1/panel.h"
@@ -257,16 +258,22 @@ static uint8_t *frame_memory[FRAMES];
 static uint32_t frame_used;
 static uint32_t frame; /* the pictures drawn, whose low bits pick the memory */
 
-static void *gpu_memory(const char *name, SceKernelMemBlockType type, uint32_t size)
+void *gxm_memory(const char *name, uint32_t type, uint32_t size, int writable)
 {
     void *at = NULL;
-    int block = sceKernelAllocMemBlock(name, type, size, NULL);
+    int block = sceKernelAllocMemBlock(name, (SceKernelMemBlockType)type, size, NULL);
 
-    if (block < 0 || sceKernelGetMemBlockBase(block, &at) < 0 || sceGxmMapMemory(at, size, SCE_GXM_MEMORY_ATTRIB_READ) < 0) {
+    if (block < 0 || sceKernelGetMemBlockBase(block, &at) < 0 ||
+        sceGxmMapMemory(at, size, writable ? SCE_GXM_MEMORY_ATTRIB_RW : SCE_GXM_MEMORY_ATTRIB_READ) < 0) {
         fprintf(stderr, "gxm: no memory for %s: %#x\n", name, (unsigned)block);
         return NULL;
     }
     return at;
+}
+
+static void *gpu_memory(const char *name, SceKernelMemBlockType type, uint32_t size)
+{
+    return gxm_memory(name, type, size, 0);
 }
 
 static void *frame_room(uint32_t bytes)
@@ -478,6 +485,9 @@ static int texture_make(const sa_cap_material *m, SceGxmTexture *out)
 /* ---- a picture ---- */
 static uint32_t palette_words[PALETTE_WORDS];
 static int palettes_new, drawing;
+/* this picture goes to the screen filter's offscreen picture (filter.h), as wide as picture_width */
+static int filtered;
+static float picture_width;
 static float fog_color[4], fog_density;
 static SceGxmTexture fog_texture;
 static const float *palette_table; /* this picture's, four floats a word */
@@ -648,8 +658,13 @@ static void on_picture(const sa_cap_picture *p)
     }
     palettes_new = 1;
     vita2d_set_clear_color(0xff000000U); /* the bars; background() fills the picture */
-    vita2d_start_drawing();
+    if ((filtered = filter_active())) {
+        filter_begin();
+    } else {
+        vita2d_start_drawing();
+    }
     vita2d_clear_screen();
+    picture_width = width;
     drawing = 1;
     c = vita2d_get_context();
     table = frame_room(128);
@@ -1232,6 +1247,11 @@ static void on_end(const sa_cap_end *e)
     told.resting += sceKernelGetSystemTimeWide() - before;
     before = sceKernelGetSystemTimeWide();
     vita2d_end_drawing();
+    if (filtered) {
+        vita2d_start_drawing();
+        filter_present((SCREEN_W - picture_width) / 2.0F, picture_width, NULL);
+        vita2d_end_drawing();
+    }
     vita2d_swap_buffers();
     told.swapping += sceKernelGetSystemTimeWide() - before;
     if (gxm_gpu_time) {
