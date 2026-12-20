@@ -60,6 +60,12 @@ static const char *line_end(const char *p, const char *end)
     return nl ? nl + 1 : end;
 }
 
+/* a UTF-8 byte order mark some editors put first: not part of any line */
+static size_t bom_len(const char *buf, size_t len)
+{
+    return len >= 3 && !memcmp(buf, "\xEF\xBB\xBF", 3) ? 3 : 0;
+}
+
 static char *slurp(const char *path, size_t *len)
 {
     FILE *f = fopen(path, "rb");
@@ -107,7 +113,7 @@ int settings_ini_load(const char *path, struct port_settings *out)
     if (!buf)
         return 0;
     int in_video = 0;
-    for (const char *p = buf, *end = buf + len; p < end;) {
+    for (const char *p = buf + bom_len(buf, len), *end = buf + len; p < end;) {
         const char *next = line_end(p, end), *vs = NULL, *ve = NULL;
         int kind = classify(p, next, &vs, &ve);
         if (kind == LINE_VIDEO || kind == LINE_SECTION)
@@ -135,6 +141,10 @@ static void put_new_aspect(FILE *f, const struct port_settings *s)
 static int write_file(FILE *f, const char *buf, size_t len, const struct port_settings *s)
 {
     int in_video = 0, done = 0;
+    size_t bom = bom_len(buf, len);
+
+    fwrite(buf, 1, bom, f);
+    buf += bom, len -= bom;
     const char *target = last_aspect(buf, len);
     for (const char *p = buf, *end = buf + len; p < end;) {
         const char *next = line_end(p, end), *vs = NULL, *ve = NULL;

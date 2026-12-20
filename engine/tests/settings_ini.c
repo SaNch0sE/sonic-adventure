@@ -194,12 +194,25 @@ static void save_over_existing(void)
         fclose(t);
 }
 
+static void bom_is_skipped(void)
+{
+    const char *name = "bom_is_skipped";
+    struct port_settings s = {0};
+    int wide;
+    CHECK(loaded("\xEF\xBB\xBF[video]\naspect = 16:9\n", &wide) == 1);
+    CHECK(wide == 1);
+    CHECK(settings_ini_save(PATH, &s) == 1);
+    slurp_back();
+    CHECK(!strcmp(got, "\xEF\xBB\xBF[video]\naspect = 4:3\n"));
+}
+
 int main(void)
 {
     void (*tests[])(void) = {missing_file_is_4_3, reads_16_9, spacing_crlf_comment, unknown_value_is_4_3,
                              key_outside_video_ignored, save_keeps_other_lines, save_adds_section,
                              save_adds_key_to_section, save_keeps_crlf, save_new_file_round_trip,
-                             new_file_format, duplicate_aspect_last_wins, save_over_existing};
+                             new_file_format, duplicate_aspect_last_wins, save_over_existing,
+                             bom_is_skipped};
     for (count = 0; count < (int)(sizeof tests / sizeof *tests); count++)
         tests[count]();
     remove(PATH);
