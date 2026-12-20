@@ -43,6 +43,8 @@
 #include <strings.h>
 
 #include "audio.h"
+#include "gamedata.h"
+#include "loading.h"
 #include "gxm.h"
 #include "image.h"
 #include "pad.h"
@@ -76,7 +78,7 @@ static unsigned long frames_wanted, trace_every, say_every;
 static void (*vsync_function)(void);
 static int cpu = 444, check_math, draw, hold, audible, echo = 1, pace, wide, live_pad, sound_log;
 static unsigned long dolphin_from;
-static char disc[256], keys[256], card[256], wav[256];
+static char disc[256], keys[256], card[256], wav[256], gamedata[256];
 /* no run.txt: the game is played */
 static int playing;
 #define PLAYED_DISC "ux0:data/flycast/games/Sonic Adventure (Europe)/track03.bin"
@@ -492,6 +494,7 @@ static void settings(void)
         else if (!strcmp(line, "pad")) live_pad = atoi(value);
         else if (!strcmp(line, "soundlog")) sound_log = atoi(value);
         else if (!strcmp(line, "movie")) native_movie_list = atoi(value);
+        else if (!strcmp(line, "gamedata")) snprintf(gamedata, sizeof gamedata, "%s", value);
         else if (!strcmp(line, "dolphin")) dolphin_from = strtoul(value, NULL, 10);
         else if (!strcmp(line, "run")) fprintf(stderr, "run: %s\n", value);
         else fprintf(stderr, "run.txt: no setting %s\n", line);
@@ -508,6 +511,17 @@ static void settings(void)
     audible = 1;
     pace = 1;
     wide = 1;
+#ifdef GAMEDATA_STAND_IN
+    /* the game's data, as the maker put it in the app, or beside the card */
+    snprintf(gamedata, sizeof gamedata, "%s", "app0:gamedata.bin");
+    {
+        SceIoStat there;
+
+        if (sceIoGetstat(gamedata, &there) < 0) {
+            snprintf(gamedata, sizeof gamedata, "%s", DIRECTORY "/gamedata.bin");
+        }
+    }
+#endif
     fprintf(stderr, "run: played, no run.txt\n");
 }
 
@@ -515,7 +529,7 @@ static void settings(void)
  * image of a VMU. that card is only read */
 #define OLD_CARD "ux0:data/sonicadv/vmu_a1.bin"
 #define CARD_BYTES 131072
-static void adopt_card(void)
+static __attribute__((unused)) void adopt_card(void)
 {
     static uint8_t image[CARD_BYTES];
     SceIoStat stat;
@@ -587,6 +601,22 @@ static int run(SceSize size, void *unused)
     told_memory("at the start");
     image_clock = now;
     fprintf(stderr, "start: code at %08x\n", (unsigned)code_at);
+#ifdef GAMEDATA_STAND_IN
+    if (!gamedata[0]) {
+        fprintf(stderr, "sa1: this build holds no game data, and no gamedata= was given\n");
+        end_run("no game data", 2);
+    }
+#endif
+    if (gamedata[0]) {
+        int loaded;
+
+        loading_open();
+        loaded = gamedata_load(gamedata, loading_progress);
+        loading_close();
+        if (!loaded) {
+            end_run("no game data", 2);
+        }
+    }
     if (!image_open(disc, 45000)) {
         fprintf(stderr, "sa1: no disc at %s\n", disc);
         end_run("no disc", 2);
@@ -596,9 +626,12 @@ static int run(SceSize size, void *unused)
     } else if (playing || live_pad) {
         vita_pad_open();
     }
+#ifndef GAMEDATA_STAND_IN
+    /* the dev build alone takes the recompiled app's card: a public build starts with a new one */
     if (playing) {
         adopt_card();
     }
+#endif
     if (card[0]) {
         native_card_open(card);
     }
