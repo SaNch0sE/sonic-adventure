@@ -149,6 +149,11 @@ The port stands on these projects. Thank you to everyone behind them.
   framework kubridge runs in
 - [pl_mpeg](https://github.com/phoboslab/pl_mpeg) by phoboslab: the movies'
   MPEG-1 decoder (MIT)
+- [crt-lottes and CRTS](https://github.com/libretro/glsl-shaders/tree/master/crt/shaders)
+  by Timothy Lottes: the Trinitron, Slot mask and Shadow mask screen filters
+  (public domain)
+- [crt-hyllian](https://github.com/libretro/glsl-shaders/tree/master/crt/shaders/hyllian)
+  by Hyllian: the Sharp screen filter (MIT)
 
 **On the PC** (the Linux build used to test the port)
 

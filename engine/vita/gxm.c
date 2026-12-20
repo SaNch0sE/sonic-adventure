@@ -128,11 +128,12 @@ static void shark_says(const char *text, shark_log_level level, int line)
     }
 }
 
-/* a program made once is kept on the card, since making one takes 0.1 s: a mark of the source, then each one's key, size
- * and bytes. keys KEYS and KEYS + 1 are the
- * vertex programs */
+/* a program made once is kept on the card, since making one takes 0.1 s: a mark of the sources, the screen filters' too,
+ * then each one's key, size and bytes. keys KEYS and KEYS + 1 are the vertex programs, and the GXM_OTHER_PROGRAMS after
+ * them gxm_program's */
 #define KEPT "ux0:data/sonicadventure/shaders.bin"
-static const SceGxmProgram *kept[KEYS + 2];
+#define KEPT_KEYS (KEYS + 2 + GXM_OTHER_PROGRAMS)
+static const SceGxmProgram *kept[KEPT_KEYS];
 
 static uint32_t source_mark(void)
 {
@@ -141,7 +142,7 @@ static uint32_t source_mark(void)
     for (const char *c = vertex_source; *c; c++) mark = (mark ^ (uint8_t)*c) * 16777619U;
     for (const char *c = loose_source; *c; c++) mark = (mark ^ (uint8_t)*c) * 16777619U;
     for (const char *c = fragment_source; *c; c++) mark = (mark ^ (uint8_t)*c) * 16777619U;
-    return mark;
+    return filter_source_mark(mark);
 }
 
 static void kept_read(void)
@@ -157,7 +158,7 @@ static void kept_read(void)
     while (!bad && fread(head, 4, 2, file) == 2) {
         SceGxmProgram *p = NULL;
 
-        bad = head[0] > KEYS + 1 || head[1] < 64 || head[1] > 0x10000 || !(p = memalign(16, head[1])) ||
+        bad = head[0] >= KEPT_KEYS || head[1] < 64 || head[1] > 0x10000 || !(p = memalign(16, head[1])) ||
               fread(p, 1, head[1], file) != head[1] || sceGxmProgramCheck(p) < 0;
         if (!bad) {
             kept[head[0]] = p;
@@ -200,6 +201,12 @@ static const SceGxmProgram *program_of(uint32_t key, const char *source, shark_t
         fclose(file);
     }
     return copy;
+}
+
+const SceGxmProgram *gxm_program(uint32_t slot, const char *source, int fragment)
+{
+    return slot < GXM_OTHER_PROGRAMS ? program_of(KEYS + 2 + slot, source, fragment ? SHARK_FRAGMENT_SHADER : SHARK_VERTEX_SHADER)
+                                     : NULL;
 }
 
 static struct fragment *fragment_of(uint32_t key)
