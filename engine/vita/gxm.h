@@ -19,7 +19,7 @@ extern unsigned long long gxm_waited;
  * call after a picture waits for the drawing and copies the screen; each draws that copy, the panel, and swaps. the
  * end tells the log what it cost and keeps the copy's texture for the next time */
 struct panel_view;
-void gxm_hold_show(const struct panel_view *view);
+int gxm_hold_show(const struct panel_view *view);
 void gxm_hold_end(void); /* microseconds the game's thread waited for the drawing */
 
 /* textures (textures.c). the game's thread makes them as the game loads them, and each lives until the game lets it go and

@@ -311,9 +311,14 @@ void native_vsync(void)
         if (native_panel_draw) {
             uint32_t game = native_fpu_host();
 
-            native_panel_draw(sa1_panel_view());
+            int ok = native_panel_draw(sa1_panel_view());
+
             native_fpu_game(game);
             drew = 1;
+            if (!ok) {
+                sa1_panel_abort();
+                break;
+            }
         }
     }
     if (drew) {

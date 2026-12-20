@@ -299,8 +299,9 @@ void native_vsync(void)
         vsync_pass(0);
         held = native_pad_poll();
         ADXT_ExecServer();
-        if (native_panel_draw) {
-            native_panel_draw(sa1_panel_view());
+        if (native_panel_draw && !native_panel_draw(sa1_panel_view())) {
+            sa1_panel_abort();
+            break;
         }
     }
 }

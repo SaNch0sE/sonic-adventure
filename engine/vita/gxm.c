@@ -1352,7 +1352,7 @@ static void arrow(float x, float y, int way, unsigned color)
     vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES, v, 3);
 }
 
-void gxm_hold_show(const struct panel_view *view)
+int gxm_hold_show(const struct panel_view *view)
 {
     const float left = (SCREEN_W - BOX_W) / 2.0F, top = (SCREEN_H - BOX_H) / 2.0F;
     unsigned long long before;
@@ -1369,10 +1369,10 @@ void gxm_hold_show(const struct panel_view *view)
         hold_failed = began == 0;
     }
     if (hold_failed) {
-        return;
+        return 0; /* the panel closes: nothing to see */
     }
     if (!hold_began) {
-        return; /* the draw thread was busy: no drawing this vsync */
+        return 1; /* the draw thread was busy: no drawing this vsync */
     }
     before = sceKernelGetSystemTimeWide();
     vita2d_set_clear_color(0xff000000U);
@@ -1410,6 +1410,7 @@ void gxm_hold_show(const struct panel_view *view)
     vita2d_swap_buffers();
     hold_drawing += sceKernelGetSystemTimeWide() - before;
     hold_shows++;
+    return 1;
 }
 
 void gxm_hold_end(void)

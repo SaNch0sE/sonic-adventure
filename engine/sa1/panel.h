@@ -7,7 +7,10 @@
  *         (count and wait out a vsync, as native_vsync does)
  *         held = native_pad_poll();
  *         ADXT_ExecServer();
- *         if (native_panel_draw) native_panel_draw(sa1_panel_view());
+ *         if (native_panel_draw && !native_panel_draw(sa1_panel_view())) {
+ *             sa1_panel_abort();
+ *             break;
+ *         }
  *     }
  *
  * in play, Select first asks the game's own pause (port_pause_request): the
@@ -40,8 +43,13 @@ int sa1_panel_vsync(uint32_t port_and_dc_held);
 /* the panel as it stands, for a host to draw */
 const struct panel_view *sa1_panel_view(void);
 /* a host's draw of the frozen picture with the panel over it, at each vsync
- * the panel holds the game. null where nothing draws it, as on the PC */
-extern void (*native_panel_draw)(const struct panel_view *view);
+ * the panel holds the game. it returns 0 when it cannot draw at all (the
+ * host then aborts the panel); a vsync it skips still returns 1. null where
+ * nothing draws it, as on the PC */
+extern int (*native_panel_draw)(const struct panel_view *view);
+/* closes the panel at once, as Circle does: a host that cannot draw it (its
+ * draw returned 0) must not leave the game frozen with nothing to see */
+void sa1_panel_abort(void);
 /* the music stream's feeder (engine/sa1/sound.c), which keeps the ring fed
  * while the game, which calls it each frame, is frozen */
 void ADXT_ExecServer(void);
