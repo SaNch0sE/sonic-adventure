@@ -707,7 +707,7 @@ static struct look look_cut(const sa_cap_material *m, int under, uint32_t fog, u
 
     memset(&look, 0, sizeof look);
     look.textured = m->flags & SA_MAT_TEXTURE && texture_make(m, &look.texture);
-    f = fragment_of((look.textured ? KEY_TEXTURE : 0) | (blend ? 0 : KEY_SOLID) | (m->flags & SA_MAT_DECAL ? KEY_DECAL : 0) |
+    f = fragment_of((look.textured ? KEY_TEXTURE : 0) | (blend || cut ? 0 : KEY_SOLID) | (m->flags & SA_MAT_DECAL ? KEY_DECAL : 0) |
                     (m->flags & SA_MAT_OFFSET ? KEY_OFFSET : 0) | (fog & 3U) << KEY_FOG | (cut ? KEY_CUT : 0));
     look.program = f ? blended(f, under, blend, m->src, m->dst) : NULL;
     if (f && (f->color || f->density)) {
