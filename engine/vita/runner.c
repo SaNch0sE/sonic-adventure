@@ -25,6 +25,12 @@
  *   movie=N        story movie list N, 1 to 8, once in the opening's place
  *   dolphin=V      from vsync V, the dolphin trigger's sound every 2 vsyncs, as Sonic standing in it asks
  *   soundlog=1     each sound command, with its vsync, in DIRECTORY/sound_log.txt, written every 300 vsyncs
+ *   filter=KEY     the screen filter, by its settings.ini name (off, trinitron, slot-mask, shadow-mask, sharp), at its
+ *                  defaults
+ *   scanlines=N mask=N curve=N brightness=N   that filter's tuning, 0 to 100, over its defaults
+ *   lines=N        that filter's line count, 240 or 480
+ *   gputime=1      after each picture's swap wait for the GPU and log the wait, a line each 120 pictures. it holds the
+ *                  draw thread, so it perturbs the pace: for GPU timing alone
  *
  * nothing waits for a vsync and nothing is drawn, so the time between two frames' ends is the game's own work on its
  * core, less the disc's reads, which are told apart */
@@ -44,6 +50,7 @@
 #include <strings.h>
 
 #include "audio.h"
+#include "filter.h"
 #include "gamedata.h"
 #include "loading.h"
 #include "gxm.h"
@@ -84,6 +91,15 @@ static unsigned long dolphin_from;
 static char disc[256], keys[256], card[256], wav[256], gamedata[256], settings_file[256];
 /* wide= in run.txt, which wins over the settings file */
 static int wide_given;
+/* filter= in run.txt: the filter's index, -1 where none was given */
+static int filter_given = -1;
+/* the picture goes to the screen through gxm, so a filter can apply */
+static int filter_drawn;
+/* the settings file's filter, once it was read */
+static struct filter_choice file_filter;
+static int have_file;
+/* scanlines=, mask=, curve=, brightness=, lines=: the given filter's tuning by row, -1 where not given */
+static int tune_given[TUNES] = {-1, -1, -1, -1, -1};
 /* the settings file the runner loaded, or NULL where a test run gave none */
 const char *vita_settings_path;
 /* no run.txt: the game is played */
@@ -504,6 +520,18 @@ static void find_disc(void)
     fprintf(stderr, "disc: %s\n", disc);
 }
 
+/* a filter by its settings.ini name; an unknown name is Off */
+static int filter_named(const char *name)
+{
+    for (int f = 0; f < FILTERS; f++) {
+        if (!strcmp(name, filter_key(f))) {
+            return f;
+        }
+    }
+    fprintf(stderr, "run.txt: no filter %s, off\n", name);
+    return FILTER_OFF;
+}
+
 static void settings(void)
 {
     char line[320];
@@ -541,6 +569,13 @@ static void settings(void)
         else if (!strcmp(line, "movie")) native_movie_list = atoi(value);
         else if (!strcmp(line, "gamedata")) snprintf(gamedata, sizeof gamedata, "%s", value);
         else if (!strcmp(line, "dolphin")) dolphin_from = strtoul(value, NULL, 10);
+        else if (!strcmp(line, "filter")) filter_given = filter_named(value);
+        else if (!strcmp(line, "gputime")) gxm_gpu_time = atoi(value);
+        else if (!strcmp(line, filter_tune_key(TUNE_SCANLINES))) tune_given[TUNE_SCANLINES] = atoi(value);
+        else if (!strcmp(line, filter_tune_key(TUNE_MASK))) tune_given[TUNE_MASK] = atoi(value);
+        else if (!strcmp(line, filter_tune_key(TUNE_CURVE))) tune_given[TUNE_CURVE] = atoi(value);
+        else if (!strcmp(line, filter_tune_key(TUNE_BRIGHTNESS))) tune_given[TUNE_BRIGHTNESS] = atoi(value);
+        else if (!strcmp(line, filter_tune_key(TUNE_LINES))) tune_given[TUNE_LINES] = atoi(value);
         else if (!strcmp(line, "run")) fprintf(stderr, "run: %s\n", value);
         else fprintf(stderr, "run.txt: no setting %s\n", line);
     }
@@ -570,7 +605,8 @@ static void settings(void)
     fprintf(stderr, "run: played, no run.txt\n");
 }
 
-/* the chord flipped 16:9: the file keeps it, its other lines as they were */
+/* the settings panel changed 16:9: the file keeps it, its other lines as
+ * they were */
 static void settings_wide_save(int on)
 {
     struct port_settings now;
@@ -579,6 +615,47 @@ static void settings_wide_save(int on)
     now.wide = on;
     fprintf(stderr, "settings: %s aspect %s, %s\n", vita_settings_path, on ? "16:9" : "4:3",
             settings_ini_save(vita_settings_path, &now) ? "saved" : "not saved");
+}
+
+/* the filter the game starts with: every filter's tuning from the settings file (file is NULL with none: the
+ * defaults), even where its filter is Off, then run.txt's filter over it. the panel edits a copy of it. the draw
+ * thread makes the offscreen picture at the first picture a filter is on: with Off, nothing */
+static void filter_start(const struct filter_choice *file)
+{
+    const int *tune;
+
+    filter_start_choice(&port_filter, file, filter_given, tune_given);
+    tune = port_filter.tune[port_filter.filter];
+    if (port_filter.filter == FILTER_OFF) {
+        fprintf(stderr, "filter: off, nothing made\n");
+        return;
+    }
+    filter_set(&port_filter);
+    fprintf(stderr, "filter: %s, from %s\n", filter_key(port_filter.filter),
+            filter_given > FILTER_OFF ? "run.txt" : "settings.ini");
+    fprintf(stderr, "filter: %s scanlines %d mask %d curve %d brightness %d lines %d\n",
+            filter_key(port_filter.filter), tune[TUNE_SCANLINES], tune[TUNE_MASK], tune[TUNE_CURVE],
+            tune[TUNE_BRIGHTNESS], tune[TUNE_LINES]);
+}
+
+/* the settings panel changed the filter: the file keeps it with the aspect and its other lines as they were, and the
+ * game draws with it from the next picture */
+static void settings_filter_save(const struct filter_choice *c)
+{
+    struct port_settings now;
+
+    if (vita_settings_path) {
+        settings_ini_load(vita_settings_path, &now);
+        now.graphics = *c;
+        fprintf(stderr, "settings: %s filter %s, %s\n", vita_settings_path, filter_key(c->filter),
+                settings_ini_save(vita_settings_path, &now) ? "saved" : "not saved");
+    } else {
+        fprintf(stderr, "settings: no file, filter %s not saved\n", filter_key(c->filter));
+    }
+    if (c != &port_filter) {
+        port_filter = *c;
+    }
+    filter_set(&port_filter);
 }
 
 /* a played game with no card of its own starts from a copy of the recompiled app's card, which is the same 128 KB
@@ -696,6 +773,8 @@ static int run(SceSize size, void *unused)
         native_picture_sink = draw > 1 && gxm_open() ? gxm_picture : drop_picture;
         if (native_picture_sink == gxm_picture) {
             native_panel_draw = gxm_hold_show;
+            native_panel_graphics = 1;
+            filter_drawn = 1;
         }
         told_memory("with the picture");
     }
@@ -713,11 +792,18 @@ static int run(SceSize size, void *unused)
         int found = settings_ini_load(settings_file, &loaded);
 
         vita_settings_path = settings_file;
-        fprintf(stderr, "settings: %s %s, aspect %s\n", settings_file, found ? "read" : "missing", loaded.wide ? "16:9" : "4:3");
+        fprintf(stderr, "settings: %s %s, aspect %s, filter %s\n", settings_file, found ? "read" : "missing",
+                loaded.wide ? "16:9" : "4:3", filter_key(loaded.graphics.filter));
         if (!wide_given) {
             wide = loaded.wide;
         }
+        file_filter = loaded.graphics;
+        have_file = 1;
         sa1_wide_changed = settings_wide_save;
+    }
+    if (filter_drawn) {
+        sa1_filter_changed = settings_filter_save;
+        filter_start(have_file ? &file_filter : NULL);
     }
     if (wide) {
         sa1_wide_on();

@@ -120,20 +120,25 @@ engine-pace: build/engine/tests/pace
 # src/save/save.c, and the toggles' chord, src/system/port.c, for the host
 # as it builds pace.c, and links them with engine/tests/save.c, a game and
 # an overlay of the test's own. save.c keeps a table nothing reads, as the
-# image does, so the compile takes no warning of an unused variable
+# image does, so the compile takes no warning of an unused variable. save
+# builds port.c as the Vita and PC do, and save-dc with PORT_CHORD, which
+# gives it the Dreamcast's chord
 SAVE_TESTED := engine/tests/save.c src/save/save.c src/system/port.c
-build/engine/tests/save: $(SAVE_TESTED) src/save/save.h src/save/card.h src/save/minigame.h src/system/port.h \
+SAVE_HEADERS := src/save/save.h src/save/card.h src/save/minigame.h src/system/port.h \
 		src/system/chord.h src/system/pad.h src/system/timer.h src/progress/progress.h src/stage/stage.h \
 		src/player/player.h src/collision/ground.h src/hud/hud.h sdk/include/ninja.h sdk/include/njtypes.h \
 		sdk/include/sg_xpt.h sdk/include/shinobi.h sdk/include/machine.h engine/dc/dreamcast.h engine/engine.mk \
 		$(ENGINE_CC)
+build/engine/tests/save-dc: SAVE_CHORD := -DPORT_CHORD
+build/engine/tests/save build/engine/tests/save-dc: $(SAVE_TESTED) $(SAVE_HEADERS)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(CC) -std=gnu17 -Wall -Wextra -Werror -Wno-unused-variable -DNONMATCHING $(REGION_CPP) -Isrc -idirafter sdk/include \
-		-o $@ $(SAVE_TESTED)
+	$(Q)$(CC) -std=gnu17 -Wall -Wextra -Werror -Wno-unused-variable -DNONMATCHING $(REGION_CPP) $(SAVE_CHORD) -Isrc \
+		-idirafter sdk/include -o $@ $(SAVE_TESTED)
 engine-test: engine-save
-engine-save: build/engine/tests/save
+engine-save: build/engine/tests/save build/engine/tests/save-dc
 	$(Q)build/engine/tests/save
-	@$(call status,save,a save's load and store of the toggles the player has and hasn't set)
+	$(Q)build/engine/tests/save-dc
+	@$(call status,save,a save's load and store of the toggles$(comma) and the chord on the Dreamcast alone)
 .PHONY: engine-save
 
 # Ice Cap's release of the texture lists a load writes over, and the act

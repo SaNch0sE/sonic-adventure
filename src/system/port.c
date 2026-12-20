@@ -15,8 +15,25 @@
 
 #define CHORD (PDD_DGT_TL | PDD_DGT_TR)
 
+/* the chord sets the toggles on the Dreamcast alone. the Vita and PC builds
+ * give the game L, R and the d-pad as the player holds them, as the original
+ * does: 16:9 comes from their settings, and neither shows the readout or
+ * asks 60 fps. engine/tests/save.c defines PORT_CHORD to run the
+ * Dreamcast's chord on a host */
+#if defined(DREAMCAST) && !defined(PORT_CHORD)
+#define PORT_CHORD
+#endif
+
 int port_toggles[TOGGLES] = {FALSE, FALSE, FALSE};
+#ifdef PORT_CHORD
 int port_chosen[TOGGLES] = {FALSE, FALSE, FALSE};
+#else
+/* a card may hold a save with 60 fps on, from a build whose chord set it.
+ * the Vita and PC builds start with it set as the player's, and off, so no
+ * save's load turns it on and each store keeps it off. the PC's fps 60
+ * setting still turns it on */
+int port_chosen[TOGGLES] = {FALSE, FALSE, TRUE};
+#endif
 
 /* whether the curtain falls, and the drawn frames it has faded in */
 static int curtain_on;
@@ -26,9 +43,11 @@ static int curtain_level;
  * port_curtain_advance last ran */
 static int curtain_shown;
 static int curtain_drawn;
+#ifdef PORT_CHORD
 /* the chord's latch, and the pad's buttons as port_chord last read them */
 static int chord_latched;
 static Uint32 chord_old;
+#endif
 
 Float port_view_x(Float x)
 {
@@ -82,12 +101,8 @@ void port_curtain_advance(void)
 
 void port_chord(PDS_PERIPHERAL *pad)
 {
-#ifdef DREAMCAST
+#ifdef PORT_CHORD
     static const Uint32 buttons[TOGGLES] = {PDD_DGT_KU, PDD_DGT_KR, PDD_DGT_KD};
-#else
-    /* the aspect is settings.ini's, so Right flips nothing here */
-    static const Uint32 buttons[TOGGLES] = {PDD_DGT_KU, 0, PDD_DGT_KD};
-#endif
     Uint32 fresh;
     int i;
 
@@ -114,5 +129,8 @@ void port_chord(PDS_PERIPHERAL *pad)
         pad->press &= ~(CHORD | PAD_DIRECTIONS);
         pad->l = pad->r = 0;
     }
+#else
+    (void)pad;
+#endif
 }
 #endif

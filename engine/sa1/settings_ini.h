@@ -1,14 +1,18 @@
 /* the port's settings, kept in a small ini file the Vita reads at start and
- * the settings panel rewrites. only [video] aspect exists so far: 4:3 or
- * 16:9. lines the file holds besides it are kept as they are on a rewrite */
+ * the settings panel rewrites. [video] aspect is 4:3 or 16:9; [graphics]
+ * holds the screen filter and its tuning (the Vita only uses it). lines the
+ * file holds besides these are kept as they are on a rewrite */
 #ifndef SETTINGS_INI_H
 #define SETTINGS_INI_H
 
+#include "filters.h"
+
 struct port_settings {
     int wide; /* 0 is 4:3, 1 is 16:9 */
+    struct filter_choice graphics;
 };
 
-/* sets the defaults (4:3), then reads path. returns 1 if the file was read,
+/* sets the defaults (4:3, filter Off), then reads path. returns 1 if the file was read,
  * 0 if it is missing */
 int settings_ini_load(const char *path, struct port_settings *out);
 

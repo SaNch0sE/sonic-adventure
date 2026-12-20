@@ -6,36 +6,60 @@
 #include <ninja.h>
 #include <shinobi.h>
 #include <stdio.h>
+#include <string.h>
 
 /* main.h declares the game's main, which returns nothing */
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wmain-return-type"
 #include "main.h"
 #pragma clang diagnostic pop
+#include "filters.h"
 #include "native.h"
 #include "panel.h"
 #include "sa1.h"
 #include "stage/stage.h"
+#include "system/pad.h"
 #include "system/port.h"
 
 enum panel_state { PANEL_CLOSED, PANEL_PAUSING, PANEL_OPEN };
 
-enum { ROW_ASPECT, ROWS };
+enum { TAB_DISPLAY, TAB_GRAPHICS };
+
+enum { ROW_ASPECT, DISPLAY_ROWS };
+
+/* a Graphics row's place in the tab: the filter, a tuning row (its
+ * enum filter_row), or the reset */
+enum { ROW_FILTER = -1, ROW_RESET = -2 };
+
+/* the vsyncs after a close over the game's pause that its report waits */
+#define WATCH_VSYNCS 10
 
 static const char *const aspects[] = {"4:3 (original)", "16:9"};
 #define ASPECTS (int)(sizeof aspects / sizeof aspects[0])
 
 int (*native_panel_draw)(const struct panel_view *view);
+int native_panel_graphics;
 
 static enum panel_state state;
 static uint32_t last_held;
 static unsigned long opened_at, pausing_at;
 static int paused;
 static int aspect, aspect_at_open;
+/* the Graphics tab's copy of port_filter, and what each of its rows shows */
+static struct filter_choice work;
+static int graphics_row[PANEL_ROWS];
+static char numbers[PANEL_ROWS][8];
+/* the game's L and R presses in the vsyncs after a close over its pause */
+static int watch;
+static uint32_t watched;
 static struct panel_view shown = {
     .title = "Settings",
-    .rows = ROWS,
+    .tabs = 1,
+    .tab_name = {"Display", "Graphics"},
+    .rows = DISPLAY_ROWS,
     .label = {"Aspect ratio"},
+    .bar = {-1, -1, -1, -1, -1, -1, -1, -1},
+    .graphics = &work,
     .hint = "Left/Right: change   Circle/Select: close",
 };
 
@@ -55,18 +79,70 @@ static int in_stage(void)
            game_mode == GAME_MODE_TRIAL;
 }
 
+/* the Graphics tab's rows for the working filter: the filter, its tuning
+ * rows in their order and the reset. Off has the filter's row alone */
+static int graphics_rows(void)
+{
+    int n = 0;
+
+    graphics_row[n++] = ROW_FILTER;
+    if (work.filter != FILTER_OFF) {
+        for (int r = 0; r < TUNES; r++) {
+            if (filter_has(work.filter, r)) {
+                graphics_row[n++] = r;
+            }
+        }
+        graphics_row[n++] = ROW_RESET;
+    }
+    return n;
+}
+
+/* the shown tab's rows, with the cursor kept on one of them */
+static void lay_out(void)
+{
+    shown.rows = shown.tab == TAB_GRAPHICS ? graphics_rows() : DISPLAY_ROWS;
+    if (shown.cursor >= shown.rows) {
+        shown.cursor = shown.rows - 1;
+    }
+    if (!native_panel_graphics) {
+        shown.hint = "Left/Right: change   Circle/Select: close";
+    } else if (shown.tab == TAB_GRAPHICS) {
+        shown.hint = "L/R: tab   Left/Right: change   Cross: reset   Circle/Select: close";
+    } else {
+        shown.hint = "L/R: tab   Left/Right: change   Circle/Select: close";
+    }
+}
+
+static void switch_tab(int tab)
+{
+    if (shown.tab == tab) {
+        return;
+    }
+    shown.tab = tab;
+    shown.cursor = 0;
+    lay_out();
+    fprintf(stderr, "panel: tab %s\n", tab == TAB_GRAPHICS ? "graphics" : "display");
+}
+
 static void open_panel(void)
 {
     state = PANEL_OPEN;
     opened_at = native_vsyncs;
     aspect = aspect_at_open = port_toggles[TOGGLE_WIDE] ? 1 : 0;
+    work = port_filter;
+    shown.tabs = native_panel_graphics ? 2 : 1;
+    shown.tab = TAB_DISPLAY;
     shown.cursor = ROW_ASPECT;
+    lay_out();
     fprintf(stderr, "panel: open (%s)\n", paused ? "pause" : "menu");
 }
 
 static void close_panel(void)
 {
     int changed = aspect != aspect_at_open;
+    int filter_changed = memcmp(&work, &port_filter, sizeof work) != 0;
+    const int *tune = work.tune[work.filter];
+    char what[96] = "kept";
 
     state = PANEL_CLOSED;
     if (changed) {
@@ -75,12 +151,64 @@ static void close_panel(void)
             sa1_wide_changed(aspect);
         }
     }
-    fprintf(stderr, "panel: closed after %lu vsyncs, aspect %s (%s)\n",
+    if (filter_changed) {
+        port_filter = work;
+        if (sa1_filter_changed) {
+            sa1_filter_changed(&port_filter);
+        }
+        snprintf(what, sizeof what,
+                 "changed: scanlines %d mask %d curve %d brightness %d lines %d",
+                 tune[TUNE_SCANLINES], tune[TUNE_MASK], tune[TUNE_CURVE],
+                 tune[TUNE_BRIGHTNESS], tune[TUNE_LINES]);
+    }
+    fprintf(stderr, "panel: closed after %lu vsyncs, aspect %s (%s), filter %s (%s)\n",
             native_vsyncs - opened_at, aspect ? "16:9" : "4:3",
-            changed ? "changed" : "kept");
+            changed ? "changed" : "kept", filter_key(work.filter), what);
     if (paused) {
         fprintf(stderr, "panel: stage_paused %d\n", stage_paused() ? 1 : 0);
+        watch = WATCH_VSYNCS;
+        watched = 0;
     }
+}
+
+/* a vsync after a close over the game's pause: the L and R presses the
+ * game's pad has had, which the panel's tabs ate. the last reports them,
+ * with the game's pause and its menu's cursor */
+static void watch_game(void)
+{
+    if (per_info[0]) {
+        watched |= per_info[0]->press & (PDD_DGT_TL | PDD_DGT_TR);
+    }
+    watched |= pad_press_repeat[0] & (PDD_DGT_TL | PDD_DGT_TR);
+    if (--watch == 0) {
+        fprintf(stderr,
+                "panel: %d vsyncs after close: stage_paused %d, pause_choice %d, L/R pressed %d\n",
+                WATCH_VSYNCS, stage_paused() ? 1 : 0, (int)pause_choice, watched ? 1 : 0);
+    }
+}
+
+/* Left/Right on a Graphics row: the filter steps round the list, a
+ * percentage by 10 within 0-100, the line count between 240 and 480 */
+static void graphics_change(int step)
+{
+    int row = graphics_row[shown.cursor];
+    int *value;
+
+    if (row == ROW_FILTER) {
+        work.filter = (work.filter + FILTERS + step) % FILTERS;
+        lay_out();
+        return;
+    }
+    if (row == ROW_RESET) {
+        return;
+    }
+    value = &work.tune[work.filter][row];
+    if (row == TUNE_LINES) {
+        *value = step < 0 ? 240 : 480;
+        return;
+    }
+    *value += 10 * step;
+    *value = *value < 0 ? 0 : *value > 100 ? 100 : *value;
 }
 
 /* Select on a closed panel: open it in the menus, ask the pause in play, and
@@ -133,6 +261,9 @@ int sa1_panel_vsync(uint32_t held)
     uint32_t press = held & ~last_held;
 
     last_held = held;
+    if (watch) {
+        watch_game();
+    }
     switch (state) {
     case PANEL_CLOSED:
         return press & PAD_PORT_SELECT ? ask_open() : 0;
@@ -151,7 +282,25 @@ int sa1_panel_vsync(uint32_t held)
     if (press & PDD_DGT_KD) {
         shown.cursor = (shown.cursor + 1) % shown.rows;
     }
-    if (shown.cursor == ROW_ASPECT) {
+    if (native_panel_graphics) {
+        if (press & PDD_DGT_TR) {
+            switch_tab(TAB_GRAPHICS);
+        }
+        if (press & PDD_DGT_TL) {
+            switch_tab(TAB_DISPLAY);
+        }
+    }
+    if (shown.tab == TAB_GRAPHICS) {
+        if (press & PDD_DGT_KL) {
+            graphics_change(-1);
+        }
+        if (press & PDD_DGT_KR) {
+            graphics_change(1);
+        }
+        if ((press & PDD_DGT_TA) && graphics_row[shown.cursor] == ROW_RESET) {
+            filter_reset(&work, work.filter);
+        }
+    } else if (shown.cursor == ROW_ASPECT) {
         if (press & PDD_DGT_KL) {
             aspect = (aspect + ASPECTS - 1) % ASPECTS;
         }
@@ -169,8 +318,40 @@ void sa1_panel_abort(void)
     }
 }
 
+/* the Graphics tab's rows as the working choice has them */
+static void graphics_view(void)
+{
+    for (int i = 0; i < shown.rows; i++) {
+        int row = graphics_row[i];
+
+        shown.bar[i] = -1;
+        if (row == ROW_FILTER) {
+            shown.label[i] = "Screen filter";
+            shown.value[i] = filter_label(work.filter);
+        } else if (row == ROW_RESET) {
+            shown.label[i] = "Reset to default";
+            shown.value[i] = NULL;
+        } else {
+            int value = work.tune[work.filter][row];
+
+            shown.label[i] = filter_tune_label(row);
+            snprintf(numbers[i], sizeof numbers[i], row == TUNE_LINES ? "%d" : "%d%%", value);
+            shown.value[i] = numbers[i];
+            if (row != TUNE_LINES) {
+                shown.bar[i] = value;
+            }
+        }
+    }
+}
+
 const struct panel_view *sa1_panel_view(void)
 {
+    if (shown.tab == TAB_GRAPHICS) {
+        graphics_view();
+        return &shown;
+    }
+    shown.label[ROW_ASPECT] = "Aspect ratio";
     shown.value[ROW_ASPECT] = aspects[aspect];
+    shown.bar[ROW_ASPECT] = -1;
     return &shown;
 }

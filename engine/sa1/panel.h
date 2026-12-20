@@ -17,7 +17,12 @@
  * stage's Start test takes the ask at the frame's end, after any end of the
  * act. the game runs PANEL_PAUSE_VSYNCS meanwhile, so its pause screen shows,
  * and the panel then opens only if the stage is paused; else it is refused.
- * the panel closes on Circle or Select, and leaves the game's pause screen up */
+ * the panel closes on Circle or Select, and leaves the game's pause screen up.
+ *
+ * where native_panel_graphics is set (the Vita), the panel has two tabs: it
+ * opens on Display, and R goes to Graphics, L back. the game, frozen, never
+ * sees those presses. Graphics edits a copy of port_filter, which the close
+ * keeps where it changed */
 #ifndef SA1_PANEL_H
 #define SA1_PANEL_H
 
@@ -25,16 +30,26 @@
 
 /* the vsyncs the game runs between its pause and the panel's opening */
 #define PANEL_PAUSE_VSYNCS 30
-#define PANEL_ROWS 4
+#define PANEL_ROWS 8
 
-/* what the panel shows: its rows' labels and values, the cursor's row, and a
- * line of help */
+struct filter_choice;
+
+/* what the panel shows: its tabs and the one shown, its rows' labels and
+ * values, the cursor's row, and a line of help */
 struct panel_view {
     const char *title;
+    int tabs, tab;
+    const char *tab_name[2];
     int rows, cursor;
     const char *label[PANEL_ROWS], *value[PANEL_ROWS];
+    int bar[PANEL_ROWS]; /* -1, or 0-100 drawn as a bar */
+    const struct filter_choice *graphics; /* the panel's working choice, for the preview */
     const char *hint;
 };
+
+/* 1 where the panel has its Graphics tab: the Vita, whose runner sets it,
+ * and a PC play run with --panel_graphics 1, for the tests. 0 elsewhere */
+extern int native_panel_graphics;
 
 /* a vsync of the panel, with the first pad's held word: Shinobi's PDD_DGT
  * bits and the port's (native.h's PAD_PORT_SELECT). it returns 1 while the

@@ -1,6 +1,7 @@
-/* the PC's overlay, in engine/dc/overlay.c's place. it draws the curtain and
- * the note that names a toggle as the chord flips it. it draws the readout
- * too, with a corner FPS counter and a page of host timings.
+/* the PC's overlay, in engine/dc/overlay.c's place. it draws the curtain.
+ * the note that names a toggle and the readout, with a corner FPS counter
+ * and a page of host timings, are the chord's, which sets no toggle outside
+ * the Dreamcast, so neither shows on the Vita or the PC.
  * the toggles, the chord and the curtain's count are src/system/port.c's,
  * which every machine shares. so a skip collapses an event at the step the
  * Dreamcast's does. the bands draw in screen coordinates, and the text in
@@ -318,7 +319,8 @@ void overlay_note(int toggle)
 }
 
 /* the Dreamcast gives port_chord the first pad after each serve of the
- * pads. the PC gives it at the game's read, through sa1_chord */
+ * pads. the PC gives it at the game's read, through sa1_chord, and there
+ * port_chord leaves the pad and the toggles as they are */
 void overlay_pad(void)
 {
 }

@@ -21,6 +21,7 @@
 #include <vitashark.h>
 
 #include "cut.h"
+#include "filter.h"
 #include "loose.h"
 #include "native.h"
 #include "../sa1/panel.h"
@@ -35,6 +36,7 @@
 #define PALETTE_WORDS (SA_PALETTES * SA_PALETTE_ENTRIES * 2 + SA_UNLIT_OFFSETS)
 
 unsigned long long gxm_waited;
+int gxm_gpu_time;
 
 static struct {
     uint32_t pictures, draws, sets, shaders, errors, palettes;
@@ -42,6 +44,7 @@ static struct {
     uint32_t runs, sorted, pieces, cut;
     uint32_t made; /* textures made on core 1 */
     unsigned long long reading, swapping, making, drawing_ms, resting;
+    unsigned long long finishing; /* gxm_gpu_time's waits */
 } told;
 
 /* ---- shaders ---- */
@@ -125,11 +128,12 @@ static void shark_says(const char *text, shark_log_level level, int line)
     }
 }
 
-/* a program made once is kept on the card, since making one takes 0.1 s: a mark of the source, then each one's key, size
- * and bytes. keys KEYS and KEYS + 1 are the
- * vertex programs */
+/* a program made once is kept on the card, since making one takes 0.1 s: a mark of the sources, the screen filters' too,
+ * then each one's key, size and bytes. keys KEYS and KEYS + 1 are the vertex programs, and the GXM_OTHER_PROGRAMS after
+ * them gxm_program's */
 #define KEPT "ux0:data/sonicadventure/shaders.bin"
-static const SceGxmProgram *kept[KEYS + 2];
+#define KEPT_KEYS (KEYS + 2 + GXM_OTHER_PROGRAMS)
+static const SceGxmProgram *kept[KEPT_KEYS];
 
 static uint32_t source_mark(void)
 {
@@ -138,7 +142,7 @@ static uint32_t source_mark(void)
     for (const char *c = vertex_source; *c; c++) mark = (mark ^ (uint8_t)*c) * 16777619U;
     for (const char *c = loose_source; *c; c++) mark = (mark ^ (uint8_t)*c) * 16777619U;
     for (const char *c = fragment_source; *c; c++) mark = (mark ^ (uint8_t)*c) * 16777619U;
-    return mark;
+    return filter_source_mark(mark);
 }
 
 static void kept_read(void)
@@ -154,7 +158,7 @@ static void kept_read(void)
     while (!bad && fread(head, 4, 2, file) == 2) {
         SceGxmProgram *p = NULL;
 
-        bad = head[0] > KEYS + 1 || head[1] < 64 || head[1] > 0x10000 || !(p = memalign(16, head[1])) ||
+        bad = head[0] >= KEPT_KEYS || head[1] < 64 || head[1] > 0x10000 || !(p = memalign(16, head[1])) ||
               fread(p, 1, head[1], file) != head[1] || sceGxmProgramCheck(p) < 0;
         if (!bad) {
             kept[head[0]] = p;
@@ -197,6 +201,12 @@ static const SceGxmProgram *program_of(uint32_t key, const char *source, shark_t
         fclose(file);
     }
     return copy;
+}
+
+const SceGxmProgram *gxm_program(uint32_t slot, const char *source, int fragment)
+{
+    return slot < GXM_OTHER_PROGRAMS ? program_of(KEYS + 2 + slot, source, fragment ? SHARK_FRAGMENT_SHADER : SHARK_VERTEX_SHADER)
+                                     : NULL;
 }
 
 static struct fragment *fragment_of(uint32_t key)
@@ -255,16 +265,22 @@ static uint8_t *frame_memory[FRAMES];
 static uint32_t frame_used;
 static uint32_t frame; /* the pictures drawn, whose low bits pick the memory */
 
-static void *gpu_memory(const char *name, SceKernelMemBlockType type, uint32_t size)
+void *gxm_memory(const char *name, uint32_t type, uint32_t size, int writable)
 {
     void *at = NULL;
-    int block = sceKernelAllocMemBlock(name, type, size, NULL);
+    int block = sceKernelAllocMemBlock(name, (SceKernelMemBlockType)type, size, NULL);
 
-    if (block < 0 || sceKernelGetMemBlockBase(block, &at) < 0 || sceGxmMapMemory(at, size, SCE_GXM_MEMORY_ATTRIB_READ) < 0) {
+    if (block < 0 || sceKernelGetMemBlockBase(block, &at) < 0 ||
+        sceGxmMapMemory(at, size, writable ? SCE_GXM_MEMORY_ATTRIB_RW : SCE_GXM_MEMORY_ATTRIB_READ) < 0) {
         fprintf(stderr, "gxm: no memory for %s: %#x\n", name, (unsigned)block);
         return NULL;
     }
     return at;
+}
+
+static void *gpu_memory(const char *name, SceKernelMemBlockType type, uint32_t size)
+{
+    return gxm_memory(name, type, size, 0);
 }
 
 static void *frame_room(uint32_t bytes)
@@ -476,6 +492,9 @@ static int texture_make(const sa_cap_material *m, SceGxmTexture *out)
 /* ---- a picture ---- */
 static uint32_t palette_words[PALETTE_WORDS];
 static int palettes_new, drawing;
+/* this picture goes to the screen filter's offscreen picture (filter.h), as wide as picture_width */
+static int filtered;
+static float picture_width;
 static float fog_color[4], fog_density;
 static SceGxmTexture fog_texture;
 static const float *palette_table; /* this picture's, four floats a word */
@@ -646,8 +665,13 @@ static void on_picture(const sa_cap_picture *p)
     }
     palettes_new = 1;
     vita2d_set_clear_color(0xff000000U); /* the bars; background() fills the picture */
-    vita2d_start_drawing();
+    if ((filtered = filter_active())) {
+        filter_begin();
+    } else {
+        vita2d_start_drawing();
+    }
     vita2d_clear_screen();
+    picture_width = width;
     drawing = 1;
     c = vita2d_get_context();
     table = frame_room(128);
@@ -1230,8 +1254,18 @@ static void on_end(const sa_cap_end *e)
     told.resting += sceKernelGetSystemTimeWide() - before;
     before = sceKernelGetSystemTimeWide();
     vita2d_end_drawing();
+    if (filtered) {
+        vita2d_start_drawing();
+        filter_present((SCREEN_W - picture_width) / 2.0F, picture_width, NULL);
+        vita2d_end_drawing();
+    }
     vita2d_swap_buffers();
     told.swapping += sceKernelGetSystemTimeWide() - before;
+    if (gxm_gpu_time) {
+        before = sceKernelGetSystemTimeWide();
+        sceGxmFinish(vita2d_get_context());
+        told.finishing += sceKernelGetSystemTimeWide() - before;
+    }
     drawing = 0;
     told.pictures++;
     frame++;
@@ -1288,14 +1322,28 @@ int gxm_wait(void)
 
 /* ---- the settings panel over the frozen picture (panel.h) ----
  * while the panel holds the game no records come, and the draw thread rests. the game's thread draws here: the last
- * picture, copied once from the screen, a dark box and the panel's lines */
+ * picture, a dark box and the panel's lines. the picture is the filter's offscreen one (filter.h) where the game's last
+ * picture went there: unfiltered, and kept while the game is frozen, so no copy. else it is copied once from the
+ * screen, as the game's own, unfiltered. either is drawn through the panel's working filter (its Graphics tab), live,
+ * or plain where that is Off. a filter picked over the copy moves the copy into the offscreen picture, which the
+ * filter's first pick makes, and gives the copy back: video memory is short with a filter on */
 #define BOX_W 560
 #define BOX_H 220
-static vita2d_texture *held_picture;
+#define SIDE_W 384 /* the Graphics tab's box: the screen's left 40 % */
+static vita2d_texture *held_picture; /* the copy, only while the panel shows */
+static vita2d_texture *hold_source; /* held_picture, or filter_picture() */
 static vita2d_pgf *panel_font;
-static int holding, hold_failed, hold_began, hold_busy_told;
-static uint32_t hold_shows;
-static unsigned long long hold_copy, hold_drawing;
+static int holding, hold_failed, hold_began, hold_busy_told, hold_plain;
+static float hold_x, hold_width; /* the picture's rectangle, as the game's last picture had it */
+static uint32_t hold_shows, side_shows;
+static unsigned long long hold_copy, hold_drawing, side_drawing;
+
+static unsigned video_free_kb(void)
+{
+    SceKernelFreeMemorySizeInfo left = {.size = sizeof left};
+
+    return sceKernelGetFreeMemorySize(&left) >= 0 ? (unsigned)(left.size_cdram / 1024) : 0;
+}
 
 /* 1 when the panel can draw, 0 when it never can this open, -1 when the draw thread is busy: try again */
 static int hold_begin(void)
@@ -1318,11 +1366,25 @@ static int hold_begin(void)
         sceSysmoduleLoadModule(SCE_SYSMODULE_PGF);
         panel_font = vita2d_load_default_pgf();
     }
-    if (!held_picture) {
-        held_picture = vita2d_create_empty_texture(SCREEN_W, SCREEN_H);
+    if (!panel_font) {
+        fprintf(stderr, "panel: no font to draw with\n");
+        return 0;
     }
-    if (!held_picture || !panel_font) {
-        fprintf(stderr, "panel: no %s to draw with\n", held_picture ? "font" : "texture");
+    hold_width = picture_width > 0 ? picture_width : (float)SCREEN_W;
+    hold_x = (SCREEN_W - hold_width) / 2.0F;
+    hold_shows = side_shows = 0;
+    hold_drawing = side_drawing = 0;
+    hold_plain = 0;
+    if (filtered && filter_picture()) {
+        hold_source = filter_picture();
+        hold_copy = 0;
+        fprintf(stderr, "panel: the picture from the filter's offscreen one, no copy; %u KB of video free\n",
+                video_free_kb());
+        return 1;
+    }
+    held_picture = vita2d_create_empty_texture(SCREEN_W, SCREEN_H);
+    if (!held_picture) {
+        fprintf(stderr, "panel: no texture to draw with; %u KB of video free\n", video_free_kb());
         return 0;
     }
     from = vita2d_get_current_fb();
@@ -1332,9 +1394,48 @@ static int hold_begin(void)
     for (int y = 0; y < SCREEN_H; y++) {
         memcpy(to + y * stride, from + y * pitch * 4, SCREEN_W * 4);
     }
+    hold_source = held_picture;
     hold_copy = sceKernelGetSystemTimeWide() - before;
-    hold_shows = 0;
-    hold_drawing = 0;
+    fprintf(stderr, "panel: the picture copied (%u KB); %u KB of video free\n",
+            (unsigned)(SCREEN_H * stride / 1024), video_free_kb());
+    return 1;
+}
+
+/* a filter picked over the copy: the offscreen picture made (filter_init, as at a filter's first picture), the copy
+ * moved into it and given back. 0 where that fails: the picture then stays plain for this open */
+static int hold_offscreen(void)
+{
+    unsigned long long before;
+    vita2d_texture *picture;
+    const uint8_t *from;
+    uint8_t *to;
+    uint32_t from_stride, to_stride;
+
+    if (hold_source != held_picture) {
+        return 1;
+    }
+    if (hold_plain) {
+        return 0;
+    }
+    before = sceKernelGetSystemTimeWide();
+    if (!filter_init() || !(picture = filter_picture())) {
+        hold_plain = 1;
+        fprintf(stderr, "panel: no offscreen picture, the preview stays plain; %u KB of video free\n", video_free_kb());
+        return 0;
+    }
+    vita2d_wait_rendering_done(); /* nothing reads the copy now */
+    from = vita2d_texture_get_datap(held_picture);
+    from_stride = vita2d_texture_get_stride(held_picture);
+    to = vita2d_texture_get_datap(picture);
+    to_stride = vita2d_texture_get_stride(picture);
+    for (int y = 0; y < SCREEN_H; y++) {
+        memcpy(to + y * to_stride, from + y * from_stride, SCREEN_W * 4);
+    }
+    vita2d_free_texture(held_picture);
+    held_picture = NULL;
+    hold_source = picture;
+    fprintf(stderr, "panel: the copy moved into the offscreen picture and given back, %.2f ms; %u KB of video free\n",
+            (double)(sceKernelGetSystemTimeWide() - before) / 1000, video_free_kb());
     return 1;
 }
 
@@ -1352,11 +1453,138 @@ static void arrow(float x, float y, int way, unsigned color)
     vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES, v, 3);
 }
 
-int gxm_hold_show(const struct panel_view *view)
+/* the tabs, "Display | Graphics", the shown one white, from x along the line at y. right: x is where they end */
+static void tab_bar(const struct panel_view *view, int x, int y, int right)
+{
+    static const char sep[] = " | ";
+    const float size = 1.1F;
+    const int wide = vita2d_pgf_text_width(panel_font, size, view->tab_name[0]) +
+                     vita2d_pgf_text_width(panel_font, size, sep) +
+                     vita2d_pgf_text_width(panel_font, size, view->tab_name[1]);
+
+    if (right) {
+        x -= wide;
+    }
+    for (int t = 0; t < 2; t++) {
+        vita2d_pgf_draw_text(panel_font, x, y, t == view->tab ? 0xffffffffU : 0xff808080U, size, view->tab_name[t]);
+        x += vita2d_pgf_text_width(panel_font, size, view->tab_name[t]);
+        if (t == 0) {
+            vita2d_pgf_draw_text(panel_font, x, y, 0xff808080U, size, sep);
+            x += vita2d_pgf_text_width(panel_font, size, sep);
+        }
+    }
+}
+
+/* a row's value between its arrows, the left arrow's tip at x */
+static void row_value(const char *value, int x, int y, int at, unsigned color)
+{
+    const int w = vita2d_pgf_text_width(panel_font, 1.1F, value);
+
+    vita2d_pgf_draw_text(panel_font, x + 24, y, color, 1.1F, value);
+    if (at) {
+        arrow((float)x, y - 8.0F, -1, color);
+        arrow((float)(x + 48 + w), y - 8.0F, 1, color);
+    }
+}
+
+/* the Display tab, and the panel without tabs: the box in the middle, as it always was */
+static void display_box(const struct panel_view *view)
 {
     const float left = (SCREEN_W - BOX_W) / 2.0F, top = (SCREEN_H - BOX_H) / 2.0F;
+
+    vita2d_draw_rectangle(left, top, BOX_W, BOX_H, 0xe6000000U); /* black, 90% */
+    vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)top + 44, 0xffffffffU, 1.4F, view->title);
+    if (view->tabs > 1) {
+        tab_bar(view, (int)(left + BOX_W) - 28, (int)top + 44, 1);
+    }
+    for (int i = 0; i < view->rows && i < PANEL_ROWS; i++) {
+        const int y = (int)top + 100 + i * 36;
+        const int at = i == view->cursor;
+        const unsigned color = at ? 0xff40d0ffU : 0xffc0c0c0U; /* yellow on the cursor's row */
+
+        vita2d_pgf_draw_text(panel_font, (int)left + 40, y, color, 1.1F, view->label[i]);
+        if (view->value[i]) {
+            row_value(view->value[i], (int)left + 300, y, at, color);
+        }
+    }
+    if (view->hint) {
+        vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)(top + BOX_H) - 20, 0xffa0a0a0U, 0.9F, view->hint);
+    }
+}
+
+/* the Graphics tab: a box down the screen's left, lighter, so most of the picture shows through its filter. a row's
+ * bar, ten parts, lies under its line; the hint breaks at its gaps where it is too wide */
+#define SIDE_ROW 50
+static void graphics_box(const struct panel_view *view)
+{
+    const int left = 28, right = SIDE_W - 16;
+    char line[128];
+    const char *hint = view->hint;
+    int lines = 0, y;
+    const char *starts[8];
+    int lengths[8];
+
+    vita2d_draw_rectangle(0, 0, SIDE_W, SCREEN_H, 0xb3000000U); /* black, 70% */
+    vita2d_pgf_draw_text(panel_font, left, 44, 0xffffffffU, 1.4F, view->title);
+    tab_bar(view, left, 84, 0);
+    for (int i = 0; i < view->rows && i < PANEL_ROWS; i++) {
+        const int row_y = 136 + i * SIDE_ROW;
+        const int at = i == view->cursor;
+        const unsigned color = at ? 0xff40d0ffU : 0xffc0c0c0U;
+
+        vita2d_pgf_draw_text(panel_font, left, row_y, color, 1.1F, view->label[i]);
+        if (view->value[i]) {
+            const int w = vita2d_pgf_text_width(panel_font, 1.1F, view->value[i]);
+            int x = right - 48 - w;
+
+            if (x > 200) {
+                x = 200;
+            }
+            row_value(view->value[i], x, row_y, at, color);
+        }
+        if (view->bar[i] >= 0) {
+            const float part = (right - left - 9 * 4) / 10.0F;
+            const int filled = view->bar[i] / 10;
+
+            for (int k = 0; k < 10; k++) {
+                vita2d_draw_rectangle(left + k * (part + 4), row_y + 8.0F, part, 8,
+                                      k < filled ? color : 0xff484848U);
+            }
+        }
+    }
+    /* the hint's pieces, split at its three-space gaps, joined while they fit */
+    while (hint && *hint && lines < 8) {
+        const char *gap = strstr(hint, "   ");
+        int n = gap ? (int)(gap - hint) : (int)strlen(hint);
+
+        if (lines > 0 && lengths[lines - 1] + 3 + n < (int)sizeof line) {
+            snprintf(line, sizeof line, "%.*s", lengths[lines - 1] + 3 + n, starts[lines - 1]);
+            if (vita2d_pgf_text_width(panel_font, 0.9F, line) <= right - left) {
+                lengths[lines - 1] += 3 + n;
+                hint += n;
+                hint += gap ? 3 : 0;
+                continue;
+            }
+        }
+        starts[lines] = hint;
+        lengths[lines++] = n;
+        hint += n;
+        hint += gap ? 3 : 0;
+    }
+    y = SCREEN_H - 20 - (lines - 1) * 24;
+    for (int i = 0; i < lines; i++, y += 24) {
+        snprintf(line, sizeof line, "%.*s", lengths[i], starts[i]);
+        vita2d_pgf_draw_text(panel_font, left, y, 0xffa0a0a0U, 0.9F, line);
+    }
+}
+
+int gxm_hold_show(const struct panel_view *view)
+{
+    const struct filter_choice *choice = view->graphics;
+    const int graphics = view->tabs > 1 && view->tab == 1;
     unsigned long long before;
     SceGxmContext *c;
+    int through = 0;
 
     if (!holding) {
         holding = 1;
@@ -1375,6 +1603,9 @@ int gxm_hold_show(const struct panel_view *view)
         return 1; /* the draw thread was busy: no drawing this vsync */
     }
     before = sceKernelGetSystemTimeWide();
+    if (choice && choice->filter > FILTER_OFF && choice->filter < FILTERS) {
+        through = hold_offscreen(); /* before the drawing starts: it may wait for the GPU */
+    }
     vita2d_set_clear_color(0xff000000U);
     vita2d_start_drawing();
     c = vita2d_get_context();
@@ -1383,33 +1614,24 @@ int gxm_hold_show(const struct panel_view *view)
     sceGxmSetCullMode(c, SCE_GXM_CULL_NONE);
     sceGxmSetFrontDepthFunc(c, SCE_GXM_DEPTH_FUNC_ALWAYS);
     sceGxmSetFrontDepthWriteEnable(c, SCE_GXM_DEPTH_WRITE_DISABLED);
-    vita2d_draw_texture(held_picture, 0, 0);
-    vita2d_draw_rectangle(left, top, BOX_W, BOX_H, 0xe6000000U); /* black, 90% */
-    vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)top + 44, 0xffffffffU, 1.4F, view->title);
-    for (int i = 0; i < view->rows && i < PANEL_ROWS; i++) {
-        const int y = (int)top + 100 + i * 36;
-        const int at = i == view->cursor;
-        const unsigned color = at ? 0xff40d0ffU : 0xffc0c0c0U; /* yellow on the cursor's row */
-        const int x = (int)left + 300;
-
-        vita2d_pgf_draw_text(panel_font, (int)left + 40, y, color, 1.1F, view->label[i]);
-        if (view->value[i]) {
-            const int w = vita2d_pgf_text_width(panel_font, 1.1F, view->value[i]);
-
-            vita2d_pgf_draw_text(panel_font, x + 24, y, color, 1.1F, view->value[i]);
-            if (at) {
-                arrow((float)x, y - 8.0F, -1, color);
-                arrow((float)(x + 48 + w), y - 8.0F, 1, color);
-            }
-        }
+    /* through the working filter (which sets the same state), or plain */
+    if (!through || !filter_present(hold_x, hold_width, choice)) {
+        vita2d_draw_texture(hold_source, 0, 0);
     }
-    if (view->hint) {
-        vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)(top + BOX_H) - 20, 0xffa0a0a0U, 0.9F, view->hint);
+    if (graphics) {
+        graphics_box(view);
+    } else {
+        display_box(view);
     }
     vita2d_end_drawing();
     vita2d_swap_buffers();
-    hold_drawing += sceKernelGetSystemTimeWide() - before;
+    before = sceKernelGetSystemTimeWide() - before;
+    hold_drawing += before;
     hold_shows++;
+    if (graphics) {
+        side_drawing += before;
+        side_shows++;
+    }
     return 1;
 }
 
@@ -1419,11 +1641,22 @@ void gxm_hold_end(void)
         return;
     }
     holding = 0;
-    if (!hold_failed && hold_shows) {
+    if (hold_began || held_picture) {
         vita2d_wait_rendering_done();
+    }
+    if (!hold_failed && hold_shows) {
         fprintf(stderr, "panel: drawn %u vsyncs, %.2f ms each on the game's thread; the picture's copy %.2f ms\n",
                 (unsigned)hold_shows, (double)hold_drawing / 1000 / hold_shows, (double)hold_copy / 1000);
+        if (side_shows) {
+            fprintf(stderr, "panel: the Graphics tab %u vsyncs, %.2f ms each\n", (unsigned)side_shows,
+                    (double)side_drawing / 1000 / side_shows);
+        }
     }
+    if (held_picture) { /* the copy lives only while the panel shows: its 2 MB of video memory back */
+        vita2d_free_texture(held_picture);
+        held_picture = NULL;
+    }
+    hold_source = NULL;
 }
 
 /* each WINDOW pictures, what core 1 spent on them: a part of the game, as the title, apart from the rest */
@@ -1431,7 +1664,7 @@ void gxm_hold_end(void)
 static void window_tell(void)
 {
     static uint32_t pictures, sets, draws, sorted, sprites, strips, made;
-    static unsigned long long reading, making, drawing_ms, resting, swapping;
+    static unsigned long long reading, making, drawing_ms, resting, swapping, finishing;
 
     if (told.pictures - pictures < WINDOW) {
         return;
@@ -1444,10 +1677,15 @@ static void window_tell(void)
             (double)(told.reading - reading) / 1000 / WINDOW, (double)(told.making - making) / 1000 / WINDOW,
             told.made - made, (told.sets - sets) / WINDOW, (told.draws - draws) / WINDOW,
             (told.sorted - sorted) / WINDOW, (told.sprites - sprites) / WINDOW, (told.strips - strips) / WINDOW);
+    if (gxm_gpu_time) {
+        fprintf(stderr, "gpu: %u-%u: %.2f ms a picture (finish wait)\n", pictures, told.pictures,
+                (double)(told.finishing - finishing) / 1000 / WINDOW);
+    }
     pictures = told.pictures, sets = told.sets, draws = told.draws, sorted = told.sorted;
     sprites = told.sprites, strips = told.strips, made = told.made;
     reading = told.reading, making = told.making;
     drawing_ms = told.drawing_ms, resting = told.resting, swapping = told.swapping;
+    finishing = told.finishing;
 }
 
 static int draw_thread(SceSize size, void *unused)

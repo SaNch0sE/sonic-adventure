@@ -140,9 +140,9 @@ build/engine/tests/vita_order: engine/tests/vita_order.c engine/vita/order.c eng
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/vita_order.c engine/vita/order.c
 
-build/engine/tests/settings_ini: engine/tests/settings_ini.c engine/sa1/settings_ini.c engine/sa1/settings_ini.h $(REPLAY_DEPS)
+build/engine/tests/settings_ini: engine/tests/settings_ini.c engine/sa1/settings_ini.c engine/sa1/settings_ini.h engine/sa1/filters.c engine/sa1/filters.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/sa1 -o $@ engine/tests/settings_ini.c engine/sa1/settings_ini.c
+	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/sa1 -o $@ engine/tests/settings_ini.c engine/sa1/settings_ini.c engine/sa1/filters.c
 
 build/engine/tests/texels_rows: engine/tests/texels_rows.c engine/vita/texels.c engine/vita/texels.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)

@@ -38,11 +38,13 @@
  *                    comes, before the game's own
  *   sound 0          a window plays no sound; 1, on the default device
  *   aspect 16:9      16:9 on from the start, as a save that kept it turns
- *                    it on; 4:3, the default, leaves it to the chord and
- *                    the saves
+ *                    it on; 4:3, the default, leaves it to the saves
  *   fps 60           60 fps on from the start, the same way. a frame the
  *                    game splits then shows step 0's picture and step 1's;
- *                    30, the default, leaves it to the chord and the saves
+ *                    30, the default, leaves it off,
+ *                    whatever a save holds
+ *   panel_graphics 1 the settings panel's Graphics tab, the Vita's, for the
+ *                    tests (tests/panel_runs.sh): the PC draws no filter
  *
  * the file's other lines bind a window's pads, with their dead zone and
  * rumble, as engine/pc/input.h names them.
@@ -54,7 +56,9 @@
 #include <string.h>
 #include <time.h>
 
+#include "filters.h"
 #include "native.h"
+#include "panel.h"
 #include "sa_capture.h"
 #include "sa_client.h"
 #include "sa_engine.h"
@@ -108,7 +112,7 @@ static sa_pc_options options = {.flags = SA_PC_WINDOW | SA_PC_SOUND,
                                 .title = "Sonic Adventure"};
 static const char *build_root = NATIVE_BUILD_IMAGES;
 static int paced = 1;
-static int wide, fast;
+static int wide, fast, panel_graphics;
 static const char *pictures_dir;
 static FILE *video, *times, *audio;
 /* the frames of sound the audio file holds, and the time their render took */
@@ -219,6 +223,10 @@ static int setting(const char *name, const char *value)
     if (!strcmp(name, "fps")) {
         fast = !strcmp(value, "60");
         return fast || !strcmp(value, "30") ? 1 : -1;
+    }
+    if (!strcmp(name, "panel_graphics")) {
+        panel_graphics = !strcmp(value, "1");
+        return panel_graphics || !strcmp(value, "0") ? 1 : -1;
     }
     return 0;
 }
@@ -728,6 +736,10 @@ void native_play_open(const char *disc, int recorded)
     if (fast) {
         sa1_fast_on();
     }
+    /* the start the Vita's runner makes with no settings file and no
+     * run.txt filter: Off, every filter's tuning at its defaults */
+    filter_start_choice(&port_filter, NULL, -1, NULL);
+    native_panel_graphics = panel_graphics;
     next_vsync = now_ns();
     native_picture_sink = give_picture;
     native_pace = wait_vsync;

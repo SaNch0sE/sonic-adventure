@@ -29,14 +29,16 @@ struct task;
  * moves the last data on by whole lines to do so */
 #define LINKED_LAST_DATA(name) __attribute__((section(".data_last." #name)))
 
-/* the port's toggles, each off at boot. chord.h's port_chord flips them */
+/* the port's toggles, each off at boot. chord.h's port_chord flips them on
+ * the Dreamcast */
 enum port_toggle { TOGGLE_READOUT, TOGGLE_WIDE, TOGGLE_FAST, TOGGLES };
 /* TRUE where a toggle is on: the timing readout shows, or 16:9 or 60 fps
  * is asked for. frame_end asks 60 only where the game's frames may
  * split, each showing two pictures */
 extern int port_toggles[TOGGLES];
-/* TRUE once the player has set a toggle since boot, by the chord or one of
- * the PC's settings. a save's load leaves such a toggle as it stands */
+/* TRUE once the player has set a toggle since boot, by the Dreamcast's chord
+ * or one of the PC's settings. a save's load leaves such a toggle as it
+ * stands. outside the Dreamcast 60 fps is set so from boot */
 extern int port_chosen[TOGGLES];
 /* fade a black curtain over the game in where on is TRUE, and out where it
  * is FALSE. while draw_off is TRUE it falls at once. the readout and the
