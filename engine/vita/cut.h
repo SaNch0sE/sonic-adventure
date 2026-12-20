@@ -11,9 +11,13 @@ extern "C" {
 #endif
 /* whether a triangle from depth low to high is to be cut */
 int cut_wanted(float low, float high);
-/* cut corner, whose depths are z. it gives the pieces ahead of the eye, three vertices each to out, and their depths to zs,
- * and returns their count, at most most */
-uint32_t cut_triangle(const struct scene_vertex corner[3], const float z[3], struct scene_vertex *out, float *zs, uint32_t most);
+/* how far past the screen's edges a cut keeps: a point shows where |x| and |y| are at most its depth, and the pieces
+ * reach a little beyond, for the filter's and the sort's margins */
+#define CUT_EDGE 1.02F
+/* cut corner, which the GPU sees at at: x, y and the depth. it gives the pieces ahead of the eye and inside the screen's
+ * edges, three vertices each to out, and their depths to zs, and returns their count, at most most */
+uint32_t cut_triangle(const struct scene_vertex corner[3], const float at[3][3], struct scene_vertex *out, float *zs,
+                      uint32_t most);
 #ifdef __cplusplus
 }
 #endif

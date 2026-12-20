@@ -1047,8 +1047,7 @@ static void blend_put(const float u[UNIFORMS][4], const struct scene_vertex *a, 
     }
     if (cut_wanted(low, high)) {
         const struct scene_vertex corner[3] = {*a, *b, *c};
-        const float deep[3] = {at[0][2], at[1][2], at[2][2]};
-        uint32_t pieces = cut_triangle(corner, deep, &cuts[cut_count], zs, (CUTS - cut_count) / 3);
+        uint32_t pieces = cut_triangle(corner, (const float(*)[3])at, &cuts[cut_count], zs, (CUTS - cut_count) / 3);
 
         for (uint32_t i = 0; i < pieces; i++) {
             for (int j = 0; j < 3; j++) {

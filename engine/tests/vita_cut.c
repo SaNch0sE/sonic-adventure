@@ -1,5 +1,5 @@
-/* engine/vita/cut.c on triangles at random: the pieces cover what lies past the GPU's near plane, no more and no less,
- * turn as the whole does, and lie in slabs thin enough to sort */
+/* engine/vita/cut.c on triangles at random: the pieces cover what lies past the GPU's near plane and inside the
+ * screen's edges, no more and no less, turn as the whole does, and lie in slabs thin enough to sort */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,43 +12,77 @@ static double turned(const struct scene_vertex *t)
     return ((double)t[1].at[0] - t[0].at[0]) * ((double)t[2].at[1] - t[0].at[1]) -
            ((double)t[1].at[1] - t[0].at[1]) * ((double)t[2].at[0] - t[0].at[0]);
 }
+
+/* the reference: the polygon p, count corners of x, y, z, on the side of plane where a x + b y + c z + d >= 0 */
+static int keep(double p[][3], int count, double a, double b, double c, double d)
+{
+    double out[16][3];
+    int made = 0;
+
+    for (int i = 0; i < count; i++) {
+        const double *s = p[i], *e = p[(i + 1) % count];
+        double vs = a * s[0] + b * s[1] + c * s[2] + d, ve = a * e[0] + b * e[1] + c * e[2] + d;
+
+        if (vs >= 0) {
+            for (int j = 0; j < 3; j++) out[made][j] = s[j];
+            made++;
+        }
+        if ((vs >= 0) != (ve >= 0)) {
+            double f = vs / (vs - ve);
+            for (int j = 0; j < 3; j++) out[made][j] = s[j] + (e[j] - s[j]) * f;
+            made++;
+        }
+    }
+    for (int i = 0; i < made; i++) {
+        for (int j = 0; j < 3; j++) p[i][j] = out[i][j];
+    }
+    return made;
+}
+
+/* the part of the triangle past z = 1 and inside the screen's edges, as turned measures it */
+static double inside(const struct scene_vertex *t)
+{
+    double p[16][3], sum = 0;
+    int count = 3;
+
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) p[i][j] = t[i].at[j];
+    }
+    count = keep(p, count, 0, 0, 1, -1);
+    count = keep(p, count, -1, 0, CUT_EDGE, 0);
+    count = keep(p, count, 1, 0, CUT_EDGE, 0);
+    count = keep(p, count, 0, -1, CUT_EDGE, 0);
+    count = keep(p, count, 0, 1, CUT_EDGE, 0);
+    for (int i = 0; i < count; i++) {
+        sum += p[i][0] * p[(i + 1) % count][1] - p[(i + 1) % count][0] * p[i][1];
+    }
+    return sum;
+}
+
 int main(void)
 {
     static struct scene_vertex out[900];
     static float zs[300];
-    uint32_t turn = 0, thick = 0, place = 0, uv = 0, area = 0, pieces = 0, most = 0, cut = 0;
+    uint32_t turn = 0, thick = 0, place = 0, uv = 0, area = 0, edge = 0, pieces = 0, most = 0, cut = 0;
 
     srand(1);
     for (int n = 0; n < 200000; n++) {
         struct scene_vertex t[3] = {0};
-        float z[3], reach = n % 4 ? 300.0F : 3000.0F;
-        double whole, sum = 0, part = 0;
+        float at[3][3], reach = n % 4 ? 300.0F : 3000.0F;
+        double whole, sum = 0;
 
-        /* depth is at[2] here, so each piece shows where it lies */
+        /* the corners stand where the GPU sees them too, so each piece shows where it lies */
         for (int i = 0; i < 3; i++) {
-            t[i].at[0] = some(-reach, reach);
-            t[i].at[1] = some(-reach, reach);
-            t[i].at[2] = z[i] = some(-reach / 2, reach);
+            t[i].at[0] = at[i][0] = some(-reach, reach);
+            t[i].at[1] = at[i][1] = some(-reach, reach);
+            t[i].at[2] = at[i][2] = some(-reach / 2, reach);
             t[i].uv[0] = (int16_t)(t[i].at[0] * 10);
         }
-        uint32_t count = cut_triangle(t, z, out, zs, 300);
+        uint32_t count = cut_triangle(t, at, out, zs, 300);
         pieces += count;
         most = count > most ? count : most;
         cut += count > 1;
         whole = turned(t);
-        /* the share past z = 1, by the corner that is alone on its side */
-        int over = (z[0] > 1) + (z[1] > 1) + (z[2] > 1);
-        if (over == 3) {
-            part = 1;
-        } else if (over) {
-            int a = 0;
-            for (int i = 0; i < 3; i++) {
-                a = (z[i] > 1) == (over == 1) ? i : a;
-            }
-            int b = (a + 1) % 3, c = (a + 2) % 3;
-            part = ((double)z[a] - 1) / ((double)z[a] - z[b]) * (((double)z[a] - 1) / ((double)z[a] - z[c]));
-            part = over == 1 ? part : 1 - part;
-        }
         for (uint32_t k = 0; k < count; k++) {
             const struct scene_vertex *p = &out[k * 3];
             float low = fminf(p[0].at[2], fminf(p[1].at[2], p[2].at[2])), high = fmaxf(p[0].at[2], fmaxf(p[1].at[2], p[2].at[2]));
@@ -59,10 +93,16 @@ int main(void)
             thick += low < 0.99F || high - low > fmaxf(8, high / 8) * 1.01F;
             place += zs[k] < low - 0.01F || zs[k] > high + 0.01F;
             uv += fabsf((float)p[0].uv[0] - p[0].at[0] * 10) > 2;
+            for (int j = 0; j < 3; j++) {
+                float reach_at = CUT_EDGE * p[j].at[2] * 1.0001F + 0.01F;
+
+                edge += fabsf(p[j].at[0]) > reach_at || fabsf(p[j].at[1]) > reach_at;
+            }
         }
-        area += fabs(sum - whole * part) > 1e-3 * fabs(whole) + 8;
+        area += fabs(sum - inside(t)) > 1e-3 * fabs(whole) + 8;
     }
-    printf("200000 triangles, %u cut, %u pieces, at most %u; bad: %u turned, %u thick, %u misplaced, %u uvs, %u areas\n", cut, pieces,
-           most, turn, thick, place, uv, area);
-    return turn || thick || place || uv || area;
+    printf("200000 triangles, %u cut, %u pieces, at most %u; bad: %u turned, %u thick, %u misplaced, %u uvs, %u areas, "
+           "%u past the edges\n",
+           cut, pieces, most, turn, thick, place, uv, area, edge);
+    return turn || thick || place || uv || area || edge;
 }
