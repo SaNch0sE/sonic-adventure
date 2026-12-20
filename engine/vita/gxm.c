@@ -35,6 +35,7 @@
 #define PALETTE_WORDS (SA_PALETTES * SA_PALETTE_ENTRIES * 2 + SA_UNLIT_OFFSETS)
 
 unsigned long long gxm_waited;
+int gxm_gpu_time;
 
 static struct {
     uint32_t pictures, draws, sets, shaders, errors, palettes;
@@ -42,6 +43,7 @@ static struct {
     uint32_t runs, sorted, pieces, cut;
     uint32_t made; /* textures made on core 1 */
     unsigned long long reading, swapping, making, drawing_ms, resting;
+    unsigned long long finishing; /* gxm_gpu_time's waits */
 } told;
 
 /* ---- shaders ---- */
@@ -1232,6 +1234,11 @@ static void on_end(const sa_cap_end *e)
     vita2d_end_drawing();
     vita2d_swap_buffers();
     told.swapping += sceKernelGetSystemTimeWide() - before;
+    if (gxm_gpu_time) {
+        before = sceKernelGetSystemTimeWide();
+        sceGxmFinish(vita2d_get_context());
+        told.finishing += sceKernelGetSystemTimeWide() - before;
+    }
     drawing = 0;
     told.pictures++;
     frame++;
@@ -1431,7 +1438,7 @@ void gxm_hold_end(void)
 static void window_tell(void)
 {
     static uint32_t pictures, sets, draws, sorted, sprites, strips, made;
-    static unsigned long long reading, making, drawing_ms, resting, swapping;
+    static unsigned long long reading, making, drawing_ms, resting, swapping, finishing;
 
     if (told.pictures - pictures < WINDOW) {
         return;
@@ -1444,10 +1451,15 @@ static void window_tell(void)
             (double)(told.reading - reading) / 1000 / WINDOW, (double)(told.making - making) / 1000 / WINDOW,
             told.made - made, (told.sets - sets) / WINDOW, (told.draws - draws) / WINDOW,
             (told.sorted - sorted) / WINDOW, (told.sprites - sprites) / WINDOW, (told.strips - strips) / WINDOW);
+    if (gxm_gpu_time) {
+        fprintf(stderr, "gpu: %u-%u: %.2f ms a picture (finish wait)\n", pictures, told.pictures,
+                (double)(told.finishing - finishing) / 1000 / WINDOW);
+    }
     pictures = told.pictures, sets = told.sets, draws = told.draws, sorted = told.sorted;
     sprites = told.sprites, strips = told.strips, made = told.made;
     reading = told.reading, making = told.making;
     drawing_ms = told.drawing_ms, resting = told.resting, swapping = told.swapping;
+    finishing = told.finishing;
 }
 
 static int draw_thread(SceSize size, void *unused)

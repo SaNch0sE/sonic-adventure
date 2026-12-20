@@ -25,6 +25,8 @@
  *   movie=N        story movie list N, 1 to 8, once in the opening's place
  *   dolphin=V      from vsync V, the dolphin trigger's sound every 2 vsyncs, as Sonic standing in it asks
  *   soundlog=1     each sound command, with its vsync, in DIRECTORY/sound_log.txt, written every 300 vsyncs
+ *   gputime=1      after each picture's swap wait for the GPU and log the wait, a line each 120 pictures. it holds the
+ *                  draw thread, so it perturbs the pace: for GPU timing alone
  *
  * nothing waits for a vsync and nothing is drawn, so the time between two frames' ends is the game's own work on its
  * core, less the disc's reads, which are told apart */
@@ -541,6 +543,7 @@ static void settings(void)
         else if (!strcmp(line, "movie")) native_movie_list = atoi(value);
         else if (!strcmp(line, "gamedata")) snprintf(gamedata, sizeof gamedata, "%s", value);
         else if (!strcmp(line, "dolphin")) dolphin_from = strtoul(value, NULL, 10);
+        else if (!strcmp(line, "gputime")) gxm_gpu_time = atoi(value);
         else if (!strcmp(line, "run")) fprintf(stderr, "run: %s\n", value);
         else fprintf(stderr, "run.txt: no setting %s\n", line);
     }

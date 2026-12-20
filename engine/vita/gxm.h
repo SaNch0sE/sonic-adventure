@@ -15,6 +15,9 @@ int gxm_wait(void);
 /* a line for the log: pictures, draws, what was left out, times, memory */
 void gxm_report(void);
 extern unsigned long long gxm_waited;
+/* gputime=1 in run.txt: after each swap the draw thread waits for the GPU (sceGxmFinish) and the log tells that wait
+ * a picture, which perturbs the pace: a test's alone */
+extern int gxm_gpu_time;
 /* the settings panel (engine/sa1/panel.h) over the frozen picture, at each vsync the panel holds the game: the first
  * call after a picture waits for the drawing and copies the screen; each draws that copy, the panel, and swaps. the
  * end tells the log what it cost and keeps the copy's texture for the next time */
