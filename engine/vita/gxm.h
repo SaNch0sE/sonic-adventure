@@ -22,12 +22,12 @@ extern int gxm_gpu_time;
 /* a block of the type given, mapped for the GPU to read, and to write where writable: NULL, logged, where there is none */
 void *gxm_memory(const char *name, uint32_t type, uint32_t size, int writable);
 /* a program of the source given, kept in shaders.bin as the game's own are, by its slot below GXM_OTHER_PROGRAMS: NULL,
- * logged, where it doesn't compile. the draw thread's alone once it runs. the program stays while the app does */
+ * logged, where it doesn't compile. the draw thread's once it runs, but the panel's first pick calls it from the game thread, safe as the draw thread is idle then. the program stays while the app does */
 #define GXM_OTHER_PROGRAMS 8
 const SceGxmProgram *gxm_program(uint32_t slot, const char *source, int fragment);
 /* the settings panel (engine/sa1/panel.h) over the frozen picture, at each vsync the panel holds the game: the first
  * call after a picture waits for the drawing and copies the screen; each draws that copy, the panel, and swaps. the
- * end tells the log what it cost and keeps the copy's texture for the next time */
+ * end tells the log what it cost and frees the copy's texture, at every close */
 struct panel_view;
 int gxm_hold_show(const struct panel_view *view);
 void gxm_hold_end(void); /* microseconds the game's thread waited for the drawing */

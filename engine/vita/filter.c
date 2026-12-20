@@ -349,8 +349,9 @@ int filter_active(void)
             taken_seq = seq;
         }
     }
-    /* the offscreen picture is made when a filter first comes on, here on the draw thread, where the game's own
-     * shaders are compiled too, and kept */
+    /* the offscreen picture is made when a filter first comes on, and kept. usually here on the draw thread, where the
+     * game's own shaders are compiled too; the panel's first pick makes it on the game thread instead, which is safe
+     * only because the draw thread is idle (blocked waiting for the next picture) while the panel shows */
     return now.filter > FILTER_OFF && now.filter < FILTERS && filter_init() && fragment_program[kind_of[now.filter]];
 }
 
@@ -364,8 +365,6 @@ void filter_begin(void)
     /* the picture's render target, colour surface and depth/stencil surface, no sync object: nothing shows it */
     vita2d_start_drawing_advanced(&picture, 0);
 }
-
-/* the two nearest lines' weights for a scanline shape, averaged over a line: the light a shape gives a flat picture */
 
 /* ---- the looks, from the shaders they come from ----
  *

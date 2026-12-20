@@ -5,7 +5,7 @@ static const char *const keys[FILTERS] = {"off", "trinitron", "slot-mask", "shad
 static const char *const labels[FILTERS] = {"Off", "Trinitron", "Slot mask", "Shadow mask", "Sharp"};
 static const char *const tune_keys[TUNES] = {"scanlines", "mask", "curve", "brightness", "lines"};
 static const char *const tune_labels[TUNES] = {"Scanlines", "Mask", "Curve", "Brightness", "Line count"};
-/* provisional, retuned once the shaders are judged on the Vita */
+/* the defaults, approved after judging the shaders on the Vita */
 static const int tune_defaults[TUNES] = {50, 40, 20, 50, 240};
 
 struct filter_choice port_filter;
