@@ -197,8 +197,9 @@ native_pass = $(NATIVE_CC) $(call native_pass_flags,$2,$3) $1 -E -MD -MP -MT $@ 
 	$(if $(NATIVE_VITA),$(python_cmd) engine/tools/vita.py convert $(@:.o=.ll),$(python_cmd) engine/tools/refs.py \
 		$(@:.o=.ll) $(NATIVE_REFS)) && \
 	$(NATIVE_CC) $(call native_pass_flags,$2,$3) -c -o $@ $(@:.o=.ll)
-NATIVE_GAME_INC := sdk/include $(addprefix $(NATIVE_TREE)/,src modules events) build/gen/src build/gen/modules \
-	build/gen/events build/gen/sdk
+NATIVE_BODIES ?= build/gen
+NATIVE_GAME_INC := sdk/include $(addprefix $(NATIVE_TREE)/,src modules events) $(NATIVE_BODIES)/src $(NATIVE_BODIES)/modules \
+	$(NATIVE_BODIES)/events $(NATIVE_BODIES)/sdk
 NATIVE_GEN_INC  := sdk/include $(addprefix $(NATIVE_TREE)/,src modules)
 
 # The slice's sources: its images' C outside the SDK, as their splits.txt
@@ -302,7 +303,7 @@ $(NATIVE_SDK_C:%.c=$(NATIVE)/obj/%.o): $(NATIVE)/obj/%.o: %.c $(NATIVE_PASSES)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(call native_pass,$(NATIVE_DEFS) -Isdk/include -Isdk,$(call native_release,$<,$(if \
 		$(call native_r32,$<),GAME,SDK)),$(if $(call native_r32,$<),$(GAME),$(SDK)))
-$(NATIVE)/obj/gen/%.o: build/gen/%.c $(NATIVE_PASSES)
+$(NATIVE)/obj/gen/%.o: $(NATIVE_BODIES)/%.c $(NATIVE_PASSES)
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(call native_pass,$(addprefix -I,$(NATIVE_GEN_INC)),$(call native_release,$<,GAME),$(GAME))
@@ -329,7 +330,7 @@ $(NATIVE)/obj/engine/vita/%.o: engine/vita/%.c engine/tools/vita.py $(wildcard e
 		$(NATIVE_NEEDS) $(NATIVE_HEADERS)
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(NATIVE_CC) $(filter-out $(PLAY_MATH_INCLUDE),$(NATIVE_HOST_CFLAGS)) $(if $(filter %/math_check.o,$@),,$(NATIVE_VITA_MATH)) -O2 -Iengine/vita -I$(dir $(PLAY_MATH_SINE)) -Wall -c -o $@ $<
+	$(Q)$(NATIVE_CC) $(filter-out $(PLAY_MATH_INCLUDE),$(NATIVE_HOST_CFLAGS)) $(if $(filter %/math_check.o,$@),,$(NATIVE_VITA_MATH)) -O2 -Iengine/vita -I$(dir $(PLAY_MATH_SINE)) -Wall $(if $(GAMEDATA_OPAQUE),-DGAMEDATA_STAND_IN) -c -o $@ $<
 # The movies' MPEG-1 decoder, pl_mpeg's one header, fetched at the commit
 # tools/SHA256SUMS sums, under the MIT licence the header gives. It keeps the
 # receipt of its pin, as engine.mk says, which the movie's object waits on

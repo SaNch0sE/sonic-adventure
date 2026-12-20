@@ -16,6 +16,7 @@ reaches to a window of WINDOW bytes past the 16 MB at 0x8c000000, which engine/v
   0x8d410000  the system bus and the PVR, 64 KB from 0xa05f0000
 
 Nothing reads a vertex back, and the registers hold what was last written, as the PC's domain does."""
+import os
 import re
 import sys
 from pathlib import Path
@@ -24,6 +25,9 @@ ROOT = Path(__file__).resolve().parents[2]
 # an event's first words, whose name shim.c makes of the file's
 EVENT_HEAD = re.compile(r'ev[0-9a-f]{4}_head')
 WINDOW = 0x420000
+OPAQUE_GLOBAL = re.compile(r'^(@[\w.$"-]+ = (?:(?:internal|dso_local|hidden|local_unnamed_addr|unnamed_addr) )*)global (?!.*\bexternal\b)', re.M)
+OPAQUE_STRING = re.compile(r'^(@\.str[\w.$"-]* = )private unnamed_addr (?:constant|global) ', re.M)
+OPAQUE_CONSTANT = re.compile(r'^(@(?!\.str)[\w.$"-]+ = (?:(?:internal|private|dso_local|hidden|local_unnamed_addr|unnamed_addr) )*)constant ', re.M)
 CONVERT = re.compile(
     r'^(\s*%[\w.$-]+ = )(?:tail )?call float @llvm\.experimental\.constrained\.([su])itofp\.f32\.i(1|8|16|32)\('
     r'i\d+ (?:noundef )?([^,]+), metadata !"[^"]*", metadata !"[^"]*"\)[^\n]*$', re.M)
@@ -62,7 +66,14 @@ def convert(text):
             widen = f'  {name} = {"sext" if sign == "s" else "zext"} i{bits} {value} to i32\n'
             value = name
         return (f'{widen}{into}call float asm "vmov $0, $1\\0Avcvt.f32.{sign}32 $0, $0", "=t,r"(i32 {value})')
-    return CONVERT.sub(one, text)
+    text = CONVERT.sub(one, text)
+    if os.environ.get('GAMEDATA_OPAQUE'):
+        # experiment: no global's first value may be read as known, so that the disc's data reaches no code
+        text = OPAQUE_GLOBAL.sub(r'\1externally_initialized global ', text)
+        text = OPAQUE_STRING.sub(r'\1private externally_initialized global ', text)
+        text = OPAQUE_CONSTANT.sub(lambda m: m.group(1).replace('private ', 'internal ').replace('unnamed_addr ', '')
+                                   + 'externally_initialized global ', text)
+    return text
 
 
 def names(elf):
