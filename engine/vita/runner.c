@@ -300,6 +300,7 @@ static void vsync_pass(int game)
 void native_vsync(void)
 {
     uint32_t held;
+    int drew = 0;
 
     vsync_pass(1);
     held = native_pad_held();
@@ -312,7 +313,14 @@ void native_vsync(void)
 
             native_panel_draw(sa1_panel_view());
             native_fpu_game(game);
+            drew = 1;
         }
+    }
+    if (drew) {
+        uint32_t game = native_fpu_host();
+
+        gxm_hold_end();
+        native_fpu_game(game);
     }
 }
 
@@ -589,6 +597,9 @@ static int run(SceSize size, void *unused)
     if (draw) {
         native_records_plain = 1;
         native_picture_sink = draw > 1 && gxm_open() ? gxm_picture : drop_picture;
+        if (native_picture_sink == gxm_picture) {
+            native_panel_draw = gxm_hold_show;
+        }
         told_memory("with the picture");
     }
     if (audible) {

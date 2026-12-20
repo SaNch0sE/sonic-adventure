@@ -11,7 +11,9 @@
 #include <psp2/gxm.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/sysmem.h>
+#include <psp2/display.h>
 #include <psp2/kernel/threadmgr.h>
+#include <psp2/sysmodule.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +23,7 @@
 #include "cut.h"
 #include "loose.h"
 #include "native.h"
+#include "../sa1/panel.h"
 #include "scene.h"
 #include "texels.h"
 
@@ -1276,6 +1279,129 @@ void gxm_wait(void)
 
     if (taken > 0 && sceKernelWaitSema(taken, 2, &second) >= 0) {
         sceKernelSignalSema(taken, 2);
+    }
+}
+
+/* ---- the settings panel over the frozen picture (panel.h) ----
+ * while the panel holds the game no records come, and the draw thread rests. the game's thread draws here: the last
+ * picture, copied once from the screen, a dark box and the panel's lines */
+#define BOX_W 560
+#define BOX_H 220
+static vita2d_texture *held_picture;
+static vita2d_pgf *panel_font;
+static int holding, hold_failed;
+static uint32_t hold_shows;
+static unsigned long long hold_copy, hold_drawing;
+
+static int hold_begin(void)
+{
+    SceDisplayFrameBuf shown = {.size = sizeof shown};
+    const uint8_t *from;
+    uint8_t *to;
+    unsigned long long before = sceKernelGetSystemTimeWide();
+    uint32_t pitch, stride;
+
+    gxm_wait();
+    vita2d_wait_rendering_done();
+    if (!panel_font) {
+        sceSysmoduleLoadModule(SCE_SYSMODULE_PGF);
+        panel_font = vita2d_load_default_pgf();
+    }
+    if (!held_picture) {
+        held_picture = vita2d_create_empty_texture(SCREEN_W, SCREEN_H);
+    }
+    if (!held_picture || !panel_font) {
+        fprintf(stderr, "panel: no %s to draw with\n", held_picture ? "font" : "texture");
+        return 0;
+    }
+    from = vita2d_get_current_fb();
+    pitch = sceDisplayGetFrameBuf(&shown, SCE_DISPLAY_SETBUF_NEXTFRAME) >= 0 && shown.pitch ? shown.pitch : 1024;
+    stride = vita2d_texture_get_stride(held_picture);
+    to = vita2d_texture_get_datap(held_picture);
+    for (int y = 0; y < SCREEN_H; y++) {
+        memcpy(to + y * stride, from + y * pitch * 4, SCREEN_W * 4);
+    }
+    hold_copy = sceKernelGetSystemTimeWide() - before;
+    hold_shows = 0;
+    hold_drawing = 0;
+    return 1;
+}
+
+/* a triangle pointing left (-1) or right (1), its tip at x */
+static void arrow(float x, float y, int way, unsigned color)
+{
+    vita2d_color_vertex *v = vita2d_pool_memalign(3 * sizeof *v, sizeof(vita2d_color_vertex));
+
+    if (!v) {
+        return;
+    }
+    v[0] = (vita2d_color_vertex){x, y, 0.5F, color};
+    v[1] = (vita2d_color_vertex){x - way * 12.0F, y - 9.0F, 0.5F, color};
+    v[2] = (vita2d_color_vertex){x - way * 12.0F, y + 9.0F, 0.5F, color};
+    vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES, v, 3);
+}
+
+void gxm_hold_show(const struct panel_view *view)
+{
+    const float left = (SCREEN_W - BOX_W) / 2.0F, top = (SCREEN_H - BOX_H) / 2.0F;
+    unsigned long long before;
+    SceGxmContext *c;
+
+    if (!holding) {
+        holding = 1;
+        hold_failed = !hold_begin();
+    }
+    if (hold_failed) {
+        return;
+    }
+    before = sceKernelGetSystemTimeWide();
+    vita2d_set_clear_color(0xff000000U);
+    vita2d_start_drawing();
+    c = vita2d_get_context();
+    sceGxmSetViewport(c, SCREEN_W / 2.0F, SCREEN_W / 2.0F, SCREEN_H / 2.0F, -SCREEN_H / 2.0F, 0.0F, 1.0F);
+    sceGxmSetRegionClip(c, SCE_GXM_REGION_CLIP_OUTSIDE, 0, 0, SCREEN_W - 1, SCREEN_H - 1);
+    sceGxmSetCullMode(c, SCE_GXM_CULL_NONE);
+    sceGxmSetFrontDepthFunc(c, SCE_GXM_DEPTH_FUNC_ALWAYS);
+    sceGxmSetFrontDepthWriteEnable(c, SCE_GXM_DEPTH_WRITE_DISABLED);
+    vita2d_draw_texture(held_picture, 0, 0);
+    vita2d_draw_rectangle(left, top, BOX_W, BOX_H, 0xb3000000U); /* black, 70% */
+    vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)top + 44, 0xffffffffU, 1.4F, view->title);
+    for (int i = 0; i < view->rows && i < PANEL_ROWS; i++) {
+        const int y = (int)top + 100 + i * 36;
+        const int at = i == view->cursor;
+        const unsigned color = at ? 0xff40d0ffU : 0xffc0c0c0U; /* yellow on the cursor's row */
+        const int x = (int)left + 300;
+
+        vita2d_pgf_draw_text(panel_font, (int)left + 40, y, color, 1.1F, view->label[i]);
+        if (view->value[i]) {
+            const int w = vita2d_pgf_text_width(panel_font, 1.1F, view->value[i]);
+
+            vita2d_pgf_draw_text(panel_font, x + 24, y, color, 1.1F, view->value[i]);
+            if (at) {
+                arrow((float)x, y - 8.0F, -1, color);
+                arrow((float)(x + 48 + w), y - 8.0F, 1, color);
+            }
+        }
+    }
+    if (view->hint) {
+        vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)(top + BOX_H) - 20, 0xffa0a0a0U, 0.9F, view->hint);
+    }
+    vita2d_end_drawing();
+    vita2d_swap_buffers();
+    hold_drawing += sceKernelGetSystemTimeWide() - before;
+    hold_shows++;
+}
+
+void gxm_hold_end(void)
+{
+    if (!holding) {
+        return;
+    }
+    holding = 0;
+    if (!hold_failed && hold_shows) {
+        vita2d_wait_rendering_done();
+        fprintf(stderr, "panel: drawn %u vsyncs, %.2f ms each on the game's thread; the picture's copy %.2f ms\n",
+                (unsigned)hold_shows, (double)hold_drawing / 1000 / hold_shows, (double)hold_copy / 1000);
     }
 }
 

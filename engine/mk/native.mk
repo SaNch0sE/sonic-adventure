@@ -521,7 +521,7 @@ ifneq ($(NATIVE_VITA),)
 NATIVE_LIBRARIES = $(addprefix $(VITASDK)/arm-vita-eabi/lib/,libc.a libm.a libkubridge_stub.a libSceLibKernel_stub.a \
 	libSceKernelModulemgr_stub.a libSceProcessmgr_stub.a libSceSysmem_stub.a libSceKernelThreadMgr_stub.a \
 	libScePower_stub.a libSceIofilemgr_stub.a libSceGxm_stub.a libSceDisplay_stub.a libSceAudio_stub.a libSceCtrl_stub.a libSceCommonDialog_stub.a \
-	libSceSysmodule_stub.a libSceShaccCg_stub.a libSceShaccCgExt.a libtaihen_stub.a libvita2d.a libvitashark.a) $(shell arm-vita-eabi-gcc -print-libgcc-file-name)
+	libSceSysmodule_stub.a libSceShaccCg_stub.a libSceShaccCgExt.a libtaihen_stub.a libvita2d.a libvitashark.a libScePgf_stub.a) $(shell arm-vita-eabi-gcc -print-libgcc-file-name)
 endif
 # The calls the pads and the adapter hang on
 NATIVE_WRAPS := pad_scan frame_wait njDrawTriangle3D njDrawPolygon2D njDrawLine3D njDrawTexture njDrawPolygon kmRender
@@ -780,7 +780,7 @@ $(NATIVE)/sa1.elf: $(NATIVE_LINK_OBJ) $(NATIVE)/stubs.o $(NATIVE_LINKED) $(NATIV
 		$(patsubst %,-Wl$(comma)--wrap=%,sa_audio_submit sa_audio_load sa_audio_stream sa_audio_stream_part sa_audio_stream_more) \
 		$$(awk '{ printf " -Wl,--defsym,%s=%s", $$1, $$2 }' $(NATIVE)/aliases.txt) -o $@ $(filter %.o,$^) \
 		-Wl,--defsym=__sce_headroom=0x1000 -lvita2d -lvitashark -lSceShaccCgExt -ltaihen_stub -lSceShaccCg_stub -lSceGxm_stub \
-		-lSceDisplay_stub -lSceCommonDialog_stub -lSceSysmodule_stub -lSceAppMgr_stub -lkubridge_stub -lScePower_stub -lSceAudio_stub -lSceCtrl_stub -lm
+		-lSceDisplay_stub -lScePgf_stub -lSceCommonDialog_stub -lSceSysmodule_stub -lSceAppMgr_stub -lkubridge_stub -lScePower_stub -lSceAudio_stub -lSceCtrl_stub -lm
 # the home screen's pictures, from a folder of one's own that is never committed (they are the publisher's art): 8-bit
 # palette PNGs, icon0.png 128x128, bg0.png 840x500 and startup.png 280x158, and template.xml. with none the app has
 # the system's own. engine/tools/livearea.py makes them from the disc's own homepage art:
