@@ -199,7 +199,7 @@ static void put(struct text *t, const char *s, size_t n)
     t->p[t->n] = 0;
 }
 
-static void puts_(struct text *t, const char *s)
+static void put_str(struct text *t, const char *s)
 {
     put(t, s, strlen(s));
 }
@@ -229,12 +229,12 @@ static void set_key(struct text *t, const char *sect, const char *key, const cha
         struct parsed r;
         int kind = classify(p, next, &r);
         if (in && !target && !done && kind == LINE_SECTION)
-            puts_(&out, key), puts_(&out, " = "), puts_(&out, val), puts_(&out, "\n"), done = 1;
+            put_str(&out, key), put_str(&out, " = "), put_str(&out, val), put_str(&out, "\n"), done = 1;
         if (kind == LINE_SECTION)
             in = name_is(r.ns, r.ne, sect), seen |= in;
         if (p == target) {
             put(&out, p, r.vs - p);
-            puts_(&out, val);
+            put_str(&out, val);
             put(&out, r.ve, next - r.ve);
             done = 1;
         } else {
@@ -246,11 +246,11 @@ static void set_key(struct text *t, const char *sect, const char *key, const cha
         if (t->n && t->p[t->n - 1] != '\n')
             put(&out, "\n", 1);
         if (!in || !seen) {
-            puts_(&out, "[");
-            puts_(&out, sect);
-            puts_(&out, "]\n");
+            put_str(&out, "[");
+            put_str(&out, sect);
+            put_str(&out, "]\n");
         }
-        puts_(&out, key), puts_(&out, " = "), puts_(&out, val), puts_(&out, "\n");
+        put_str(&out, key), put_str(&out, " = "), put_str(&out, val), put_str(&out, "\n");
     }
     free(t->p);
     *t = out;
@@ -291,7 +291,7 @@ int settings_ini_save(const char *path, const struct port_settings *s)
     if (len > bom)
         put(&t, buf + bom, len - bom);
     else
-        puts_(&t, HEADER "[video]\naspect = 4:3        ; 4:3 (original) or 16:9\n");
+        put_str(&t, HEADER "[video]\naspect = 4:3        ; 4:3 (original) or 16:9\n");
     if (ok && !t.bad)
         write_settings(&t, s);
     ok = ok && !t.bad;
@@ -299,7 +299,8 @@ int settings_ini_save(const char *path, const struct port_settings *s)
     if (f) {
         fwrite(buf, 1, bom, f);
         fwrite(t.p, 1, t.n, f);
-        ok = fclose(f) == 0 && !ferror(f);
+        ok = !ferror(f);
+        ok = fclose(f) == 0 && ok;
     } else {
         ok = 0;
     }
