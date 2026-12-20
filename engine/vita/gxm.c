@@ -1384,7 +1384,7 @@ int gxm_hold_show(const struct panel_view *view)
     sceGxmSetFrontDepthFunc(c, SCE_GXM_DEPTH_FUNC_ALWAYS);
     sceGxmSetFrontDepthWriteEnable(c, SCE_GXM_DEPTH_WRITE_DISABLED);
     vita2d_draw_texture(held_picture, 0, 0);
-    vita2d_draw_rectangle(left, top, BOX_W, BOX_H, 0xb3000000U); /* black, 70% */
+    vita2d_draw_rectangle(left, top, BOX_W, BOX_H, 0xe6000000U); /* black, 90% */
     vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)top + 44, 0xffffffffU, 1.4F, view->title);
     for (int i = 0; i < view->rows && i < PANEL_ROWS; i++) {
         const int y = (int)top + 100 + i * 36;
