@@ -25,6 +25,7 @@ This project isn't affiliated with or endorsed by SEGA.
 - Music, sound effects, voices and movies
 - Saves, in a memory card file in the app's folder
 - 4:3 (original) or 16:9, chosen in the settings menu (**Select**)
+- Optional CRT screen filters (Trinitron, Slot mask, Shadow mask, Sharp)
 - LiveArea pictures made from your disc's own art
 
 ## What you need
@@ -60,14 +61,17 @@ app's LiveArea pictures on its first install.
 | L / R | L / R triggers |
 | D-pad, left stick | D-pad, analog stick |
 | Start | Start |
-| Select | the port's settings menu |
+| Select | the port's settings menu (L / R switch its tabs) |
 
 ## Settings
 
 Press **Select** on the title, in the menus or in play (play pauses first).
-Left/Right changes a value; Circle or Select closes. A change applies as soon
-as the menu closes, with no restart. The menu isn't available during
-cutscenes and movies.
+Up/Down picks a line, Left/Right changes a value, **L** / **R** switch between
+the two tabs, and Circle or Select closes. A change applies as soon as the
+menu closes, with no restart. The menu isn't available during cutscenes and
+movies.
+
+**Display**
 
 | Setting | Values |
 |---|---|
@@ -75,11 +79,39 @@ cutscenes and movies.
 
 Menus, movies and attract demos always show 4:3, as on the Dreamcast.
 
-The choice is kept in `ux0:data/sonicadventure/settings.ini`, which you can
-also edit by hand:
+**Graphics**
+
+| Setting | Values |
+|---|---|
+| Screen filter | Off, Trinitron, Slot mask, Shadow mask, Sharp |
+| Scanlines | how dark the gaps between lines are |
+| Mask | how strong the phosphor mask pattern is |
+| Curve | how much the screen bulges (not for Sharp) |
+| Brightness | 0-100 % |
+| Line count | 240 (thick lines, like a 90s TV) or 480 (fine lines, like the Dreamcast's real output) |
+| Reset to default | **Cross** puts the filter's settings back |
+
+The last five lines show once a filter is picked. You see the result live
+while you change them, and it applies when the menu closes. Each filter keeps
+its own settings. A filter costs about 2 ms of GPU time a frame and the game
+keeps 30 fps; Off costs nothing.
+
+The choices are kept in `ux0:data/sonicadventure/settings.ini`, which the menu
+writes and you can also edit by hand:
 
     [video]
     aspect = 16:9        ; 4:3 (original) or 16:9
+
+    [graphics]
+    filter = slot-mask   ; off, trinitron, slot-mask, shadow-mask or sharp
+    slot-mask.scanlines = 50
+    slot-mask.mask = 40
+    slot-mask.curve = 20
+    slot-mask.brightness = 50
+    slot-mask.lines = 240
+
+Each filter has its own keys, named like the filter (`trinitron.`,
+`slot-mask.`, `shadow-mask.`, `sharp.`).
 
 ## Files on the Vita
 
