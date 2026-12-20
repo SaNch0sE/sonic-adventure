@@ -21,3 +21,6 @@ __pycache__/
 *.[Dd][Rr][Vv]
 *.[Gg][Dd][Ii]
 *.[Rr][Aa][Ww]
+
+# the maker's kit, which tools/maker/kit.py packs from a build: released beside the maker, not kept in git
+/tools/maker/kit/
