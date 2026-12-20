@@ -91,7 +91,7 @@ Menus, movies and attract demos always show 4:3, as on the Dreamcast.
 | Line count | 240 (thick lines, like a 90s TV) or 480 (fine lines, like the Dreamcast's real output) |
 | Reset to default | **Cross** puts the filter's settings back |
 
-The last five lines show once a filter is picked. You see the result live
+The lines below Screen filter show once a filter is picked. You see the result live
 while you change them, and it applies when the menu closes. Each filter keeps
 its own settings. A filter costs about 2 ms of GPU time a frame and the game
 keeps 30 fps; Off costs nothing.
