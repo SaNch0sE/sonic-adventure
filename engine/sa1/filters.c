@@ -9,6 +9,7 @@ static const char *const tune_labels[TUNES] = {"Scanlines", "Mask", "Curve", "Br
 static const int tune_defaults[TUNES] = {50, 40, 20, 50, 240};
 
 struct filter_choice port_filter;
+void (*sa1_filter_changed)(const struct filter_choice *c);
 
 const char *filter_key(int filter)
 {

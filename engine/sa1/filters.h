@@ -22,4 +22,7 @@ void filter_reset(struct filter_choice *c, int filter); /* that filter's tune ba
 
 extern struct filter_choice port_filter; /* what the game draws with now */
 
+/* the Vita sets it: the panel calls it when the filter or its tuning changed (NULL on PC and Dreamcast) */
+extern void (*sa1_filter_changed)(const struct filter_choice *c);
+
 #endif

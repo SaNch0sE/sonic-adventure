@@ -93,6 +93,11 @@ static char disc[256], keys[256], card[256], wav[256], gamedata[256], settings_f
 static int wide_given;
 /* filter= in run.txt: the filter's index, -1 where none was given */
 static int filter_given = -1;
+/* the picture goes to the screen through gxm, so a filter can apply */
+static int filter_drawn;
+/* the settings file's filter, once it was read */
+static struct filter_choice file_filter;
+static int have_file;
 /* scanlines=, mask=, curve=, brightness=, lines=: the given filter's tuning by row, -1 where not given */
 static int tune_given[TUNES] = {-1, -1, -1, -1, -1};
 /* the settings file the runner loaded, or NULL where a test run gave none */
@@ -612,6 +617,57 @@ static void settings_wide_save(int on)
             settings_ini_save(vita_settings_path, &now) ? "saved" : "not saved");
 }
 
+/* the filter the game starts with: run.txt's wins, else the settings file's (file is NULL with none). the draw thread
+ * makes the offscreen picture at the first picture a filter is on: with Off, nothing */
+static void filter_start(const struct filter_choice *file)
+{
+    if (filter_given > FILTER_OFF) {
+        int *tune = port_filter.tune[filter_given];
+
+        filter_defaults(&port_filter);
+        port_filter.filter = filter_given;
+        for (int r = 0; r < TUNES; r++) {
+            if (tune_given[r] < 0) {
+                continue;
+            }
+            tune[r] = r == TUNE_LINES ? (tune_given[r] == 480 ? 480 : 240)
+                                      : (tune_given[r] > 100 ? 100 : tune_given[r]);
+        }
+        filter_set(&port_filter);
+        fprintf(stderr, "filter: %s, from run.txt\n", filter_key(filter_given));
+        fprintf(stderr, "filter: %s scanlines %d mask %d curve %d brightness %d lines %d\n",
+                filter_key(filter_given), tune[TUNE_SCANLINES], tune[TUNE_MASK], tune[TUNE_CURVE],
+                tune[TUNE_BRIGHTNESS], tune[TUNE_LINES]);
+    } else if (filter_given < 0 && file && file->filter > FILTER_OFF && file->filter < FILTERS) {
+        const int *tune = file->tune[file->filter];
+
+        port_filter = *file;
+        filter_set(&port_filter);
+        fprintf(stderr, "filter: %s, from settings.ini\n", filter_key(file->filter));
+        fprintf(stderr, "filter: %s scanlines %d mask %d curve %d brightness %d lines %d\n",
+                filter_key(file->filter), tune[TUNE_SCANLINES], tune[TUNE_MASK], tune[TUNE_CURVE],
+                tune[TUNE_BRIGHTNESS], tune[TUNE_LINES]);
+    } else {
+        fprintf(stderr, "filter: off, nothing made\n");
+    }
+}
+
+/* the settings panel changed the filter: the file keeps it with the aspect and its other lines as they were, and the
+ * game draws with it from the next picture */
+static void settings_filter_save(const struct filter_choice *c)
+{
+    struct port_settings now;
+
+    settings_ini_load(vita_settings_path, &now);
+    now.graphics = *c;
+    fprintf(stderr, "settings: %s filter %s, %s\n", vita_settings_path, filter_key(c->filter),
+            settings_ini_save(vita_settings_path, &now) ? "saved" : "not saved");
+    if (c != &port_filter) {
+        port_filter = *c;
+    }
+    filter_set(&port_filter);
+}
+
 /* a played game with no card of its own starts from a copy of the recompiled app's card, which is the same 128 KB
  * image of a VMU. that card is only read */
 #define OLD_CARD "ux0:data/sonicadv/vmu_a1.bin"
@@ -727,27 +783,7 @@ static int run(SceSize size, void *unused)
         native_picture_sink = draw > 1 && gxm_open() ? gxm_picture : drop_picture;
         if (native_picture_sink == gxm_picture) {
             native_panel_draw = gxm_hold_show;
-            /* the draw thread makes the offscreen picture at the first picture a filter is on: with Off, nothing */
-            if (filter_given > FILTER_OFF) {
-                int *tune = port_filter.tune[filter_given];
-
-                filter_defaults(&port_filter);
-                port_filter.filter = filter_given;
-                for (int r = 0; r < TUNES; r++) {
-                    if (tune_given[r] < 0) {
-                        continue;
-                    }
-                    tune[r] = r == TUNE_LINES ? (tune_given[r] == 480 ? 480 : 240)
-                                              : (tune_given[r] > 100 ? 100 : tune_given[r]);
-                }
-                filter_set(&port_filter);
-                fprintf(stderr, "filter: %s, from run.txt\n", filter_key(filter_given));
-                fprintf(stderr, "filter: %s scanlines %d mask %d curve %d brightness %d lines %d\n",
-                        filter_key(filter_given), tune[TUNE_SCANLINES], tune[TUNE_MASK], tune[TUNE_CURVE],
-                        tune[TUNE_BRIGHTNESS], tune[TUNE_LINES]);
-            } else {
-                fprintf(stderr, "filter: off, nothing made\n");
-            }
+            filter_drawn = 1;
         }
         told_memory("with the picture");
     }
@@ -765,11 +801,20 @@ static int run(SceSize size, void *unused)
         int found = settings_ini_load(settings_file, &loaded);
 
         vita_settings_path = settings_file;
-        fprintf(stderr, "settings: %s %s, aspect %s\n", settings_file, found ? "read" : "missing", loaded.wide ? "16:9" : "4:3");
+        fprintf(stderr, "settings: %s %s, aspect %s, filter %s\n", settings_file, found ? "read" : "missing",
+                loaded.wide ? "16:9" : "4:3", filter_key(loaded.graphics.filter));
         if (!wide_given) {
             wide = loaded.wide;
         }
+        file_filter = loaded.graphics;
+        have_file = 1;
         sa1_wide_changed = settings_wide_save;
+        if (filter_drawn) {
+            sa1_filter_changed = settings_filter_save;
+        }
+    }
+    if (filter_drawn) {
+        filter_start(have_file ? &file_filter : NULL);
     }
     if (wide) {
         sa1_wide_on();
