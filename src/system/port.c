@@ -25,7 +25,15 @@
 #endif
 
 int port_toggles[TOGGLES] = {FALSE, FALSE, FALSE};
+#ifdef PORT_CHORD
 int port_chosen[TOGGLES] = {FALSE, FALSE, FALSE};
+#else
+/* a card may hold a save with 60 fps on, from a build whose chord set it.
+ * the Vita and PC builds start with it set as the player's, and off, so no
+ * save's load turns it on and each store keeps it off. the PC's fps 60
+ * setting still turns it on */
+int port_chosen[TOGGLES] = {FALSE, FALSE, TRUE};
+#endif
 
 /* whether the curtain falls, and the drawn frames it has faded in */
 static int curtain_on;

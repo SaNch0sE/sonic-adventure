@@ -38,7 +38,7 @@ enum port_toggle { TOGGLE_READOUT, TOGGLE_WIDE, TOGGLE_FAST, TOGGLES };
 extern int port_toggles[TOGGLES];
 /* TRUE once the player has set a toggle since boot, by the Dreamcast's chord
  * or one of the PC's settings. a save's load leaves such a toggle as it
- * stands */
+ * stands. outside the Dreamcast 60 fps is set so from boot */
 extern int port_chosen[TOGGLES];
 /* fade a black curtain over the game in where on is TRUE, and out where it
  * is FALSE. while draw_off is TRUE it falls at once. the readout and the

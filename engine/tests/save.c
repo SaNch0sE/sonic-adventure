@@ -122,14 +122,18 @@ static void wide_chord(void)
 }
 #endif
 
-/* a boot: each toggle off, and none set by the player */
+/* the toggles and their marks as port.c starts them, which main keeps */
+static int boot_toggles[TOGGLES];
+static int boot_chosen[TOGGLES];
+
+/* a boot: each toggle and mark as port.c starts it */
 static void boot(void)
 {
     int i;
 
     for (i = 0; i < TOGGLES; i++) {
-        port_toggles[i] = FALSE;
-        port_chosen[i] = FALSE;
+        port_toggles[i] = boot_toggles[i];
+        port_chosen[i] = boot_chosen[i];
     }
 }
 
@@ -137,7 +141,12 @@ static void boot(void)
 static int check(void)
 {
     int slot;
+    int i;
 
+    /* on the Dreamcast each toggle starts off, and none set by the player */
+    for (i = 0; i < TOGGLES; i++) {
+        CHECK(!boot_toggles[i] && !boot_chosen[i]);
+    }
     /* the chord takes the pad from the game */
     CHECK(!chord(PDD_DGT_KD));
     chord(PDD_DGT_KD);
@@ -200,6 +209,12 @@ static int check(void)
     int i;
     int toggle;
 
+    /* the Vita and PC builds start with each toggle off. 60 fps counts as
+     * set by the player, so no save's load turns it on */
+    for (toggle = 0; toggle < TOGGLES; toggle++) {
+        CHECK(!boot_toggles[toggle]);
+        CHECK(boot_chosen[toggle] == (toggle == TOGGLE_FAST));
+    }
     /* a reset writes every save with 16:9 on */
     port_toggles[TOGGLE_WIDE] = TRUE;
     save_reset_all();
@@ -211,20 +226,36 @@ static int check(void)
         CHECK(chord(directions[i]));
         CHECK(chord(directions[i]));
         for (toggle = 0; toggle < TOGGLES; toggle++) {
-            CHECK(!port_toggles[toggle] && !port_chosen[toggle]);
+            CHECK(!port_toggles[toggle] &&
+                  port_chosen[toggle] == boot_chosen[toggle]);
         }
     }
     /* so the chord marks no toggle as the player's, and a load gives 16:9
      * the save's state */
     load(WIDE_SAVE);
     CHECK(port_toggles[TOGGLE_WIDE]);
+    /* a card may hold a save with 60 fps on, from a build whose chord set
+     * it. its load leaves 60 fps off, and a store keeps it off */
+    port_toggles[TOGGLE_FAST] = TRUE;
+    CHECK(store(FAST_SAVE, save_update) == (SAVE_WIDE | SAVE_FAST));
+    boot();
+    load(FAST_SAVE);
+    CHECK(port_toggles[TOGGLE_WIDE] && !port_toggles[TOGGLE_FAST]);
+    CHECK(store(FAST_SAVE, save_store) == SAVE_WIDE);
     return 0;
 }
 #endif
 
 int main(void)
 {
-    int line = check();
+    int line;
+    int i;
+
+    for (i = 0; i < TOGGLES; i++) {
+        boot_toggles[i] = port_toggles[i];
+        boot_chosen[i] = port_chosen[i];
+    }
+    line = check();
 
     if (line != 0) {
         fprintf(stderr, "save: line %d\n", line);
