@@ -29,6 +29,7 @@
  * core, less the disc's reads, which are told apart */
 #include <psp2/ctrl.h>
 #include <psp2/io/fcntl.h>
+#include <psp2/io/dirent.h>
 #include <psp2/io/stat.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/modulemgr.h>
@@ -39,6 +40,7 @@
 #include <kubridge.h>
 #include <stdarg.h>
 #include <string.h>
+#include <strings.h>
 
 #include "audio.h"
 #include "gxm.h"
@@ -400,6 +402,62 @@ char *native_symbol(const char *name)
 }
 
 /* ---- the start ---- */
+/* the disc a played game reads: the data track of the dump in DIRECTORY/disk, which its .gdi names, its sectors from
+ * 45000 on, or else PLAYED_DISC. A .gdi's rows give a track's number, first sector, kind (4 data), sector size and
+ * file, the name in quotes where it has spaces */
+static void find_disc(void)
+{
+    SceUID dir = sceIoDopen(DIRECTORY "/disk");
+    SceIoDirent entry;
+
+    snprintf(disc, sizeof disc, "%s", PLAYED_DISC);
+    while (dir >= 0 && sceIoDread(dir, &entry) > 0) {
+        size_t length = strlen(entry.d_name);
+        char path[300], line[300];
+        FILE *gdi;
+
+        if (length < 5 || strcasecmp(entry.d_name + length - 4, ".gdi")) {
+            continue;
+        }
+        snprintf(path, sizeof path, DIRECTORY "/disk/%s", entry.d_name);
+        if (!(gdi = fopen(path, "r"))) {
+            continue;
+        }
+        while (fgets(line, sizeof line, gdi)) {
+            unsigned number, first, kind, size;
+            int used = 0;
+            char name[256], *at;
+
+            if (sscanf(line, "%u %u %u %u %n", &number, &first, &kind, &size, &used) != 4 || first != 45000 ||
+                kind != 4) {
+                continue;
+            }
+            at = line + used;
+            if (*at == '"') {
+                char *end = strchr(++at, '"');
+
+                if (!end) {
+                    continue;
+                }
+                *end = 0;
+                snprintf(name, sizeof name, "%s", at);
+            } else if (sscanf(at, "%255s", name) != 1) {
+                continue;
+            }
+            snprintf(disc, sizeof disc, DIRECTORY "/disk/%s", name);
+            break;
+        }
+        fclose(gdi);
+        if (strcmp(disc, PLAYED_DISC)) {
+            break;
+        }
+    }
+    if (dir >= 0) {
+        sceIoDclose(dir);
+    }
+    fprintf(stderr, "disc: %s\n", disc);
+}
+
 static void settings(void)
 {
     char line[320];
@@ -444,7 +502,7 @@ static void settings(void)
         return;
     }
     playing = 1;
-    snprintf(disc, sizeof disc, "%s", PLAYED_DISC);
+    find_disc();
     snprintf(card, sizeof card, "%s", DIRECTORY "/card.bin");
     draw = 2;
     audible = 1;
