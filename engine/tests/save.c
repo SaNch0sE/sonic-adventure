@@ -1,9 +1,12 @@
 /* the game's saves, src/save/save.c, and the toggles' chord,
  * src/system/port.c, on a host with a game of the test's own. a save keeps
  * 16:9 and 60 fps as they stood when it was stored or reset. its load gives
- * each toggle that state, but for a toggle the player has set by the chord
- * since boot. engine-test runs this. it returns 0, or prints the line of the
- * first check that fails and returns 1 */
+ * each toggle that state, but for a toggle the player has set since boot.
+ * the chord sets the toggles on the Dreamcast alone: engine-test builds this
+ * once as the Vita and PC build port.c, where the chord leaves the pad and
+ * the toggles alone, and once with PORT_CHORD, which gives port.c the
+ * Dreamcast's chord. it returns 0, or prints the line of the first check
+ * that fails and returns 1 */
 #include <stdio.h>
 
 #include <ninja.h>
@@ -84,48 +87,69 @@ static void load(int slot)
 }
 
 /* the flags that writer, save_store, save_update or save_reset, leaves in
- * slot, or -1 where a save then fails its checksum */
+ * slot, or -1 where a save then fails its checksum. flags is signed, and
+ * outside Japan SAVE_FAST is its top bit, so they are read unsigned */
 static int store(int slot, void (*writer)(void))
 {
     save_slot = slot;
     writer();
-    return save_check_all(saves) ? saves[slot].flags : -1;
+    return save_check_all(saves) ? (Uint8)saves[slot].flags : -1;
 }
 
-/* hold the chord with a press of direction, then let go of it all */
-static void chord(Uint32 direction)
+/* hold the chord with a press of direction, then let go of it all. it
+ * returns TRUE where port_chord left each record of the pad as it was */
+static int chord(Uint32 direction)
 {
     PDS_PERIPHERAL pad = {0};
+    int kept;
 
-    pad.on = PDD_DGT_TL | PDD_DGT_TR | direction;
+    pad.on = pad.press = PDD_DGT_TL | PDD_DGT_TR | direction;
+    pad.l = pad.r = 255;
     port_chord(&pad);
-    pad.on = 0;
+    kept = pad.on == (PDD_DGT_TL | PDD_DGT_TR | direction) &&
+           pad.press == pad.on && pad.l == 255 && pad.r == 255;
+    pad.on = pad.press = 0;
+    pad.l = pad.r = 0;
     port_chord(&pad);
+    return kept && pad.on == 0 && pad.press == 0;
 }
 
-/* what the Dreamcast's chord does for right. the Vita and PC builds give the
- * chord no 16:9, which settings.ini and the settings panel choose, but a save
- * still leaves a 16:9 the player chose alone */
+#ifdef PORT_CHORD
+/* the Dreamcast's chord for right, which flips 16:9 */
 static void wide_chord(void)
 {
-    port_toggles[TOGGLE_WIDE] = !port_toggles[TOGGLE_WIDE];
-    port_chosen[TOGGLE_WIDE] = TRUE;
+    chord(PDD_DGT_KR);
 }
+#endif
 
-/* a boot: each toggle off, and none set by the player */
+/* the toggles and their marks as port.c starts them, which main keeps */
+static int boot_toggles[TOGGLES];
+static int boot_chosen[TOGGLES];
+
+/* a boot: each toggle and mark as port.c starts it */
 static void boot(void)
 {
     int i;
 
     for (i = 0; i < TOGGLES; i++) {
-        port_toggles[i] = FALSE;
-        port_chosen[i] = FALSE;
+        port_toggles[i] = boot_toggles[i];
+        port_chosen[i] = boot_chosen[i];
     }
 }
 
+#ifdef PORT_CHORD
 static int check(void)
 {
     int slot;
+    int i;
+
+    /* on the Dreamcast each toggle starts off, and none set by the player */
+    for (i = 0; i < TOGGLES; i++) {
+        CHECK(!boot_toggles[i] && !boot_chosen[i]);
+    }
+    /* the chord takes the pad from the game */
+    CHECK(!chord(PDD_DGT_KD));
+    chord(PDD_DGT_KD);
 
     /* the chord turns 16:9 on, and a reset writes every save. each keeps
      * 16:9 on and 60 fps off, and its checksum. at the next boot, a load of
@@ -177,10 +201,61 @@ static int check(void)
     CHECK(store(NEITHER_SAVE, save_store) == SAVE_FAST);
     return 0;
 }
+#else
+static int check(void)
+{
+    static const Uint32 directions[] = {PDD_DGT_KU, PDD_DGT_KR, PDD_DGT_KD,
+                                        PDD_DGT_KL};
+    int i;
+    int toggle;
+
+    /* the Vita and PC builds start with each toggle off. 60 fps counts as
+     * set by the player, so no save's load turns it on */
+    for (toggle = 0; toggle < TOGGLES; toggle++) {
+        CHECK(!boot_toggles[toggle]);
+        CHECK(boot_chosen[toggle] == (toggle == TOGGLE_FAST));
+    }
+    /* a reset writes every save with 16:9 on */
+    port_toggles[TOGGLE_WIDE] = TRUE;
+    save_reset_all();
+    CHECK(store(WIDE_SAVE, save_update) == SAVE_WIDE);
+    boot();
+    /* the chord leaves the game each button the player holds, as the
+     * original does, and sets no toggle, whichever direction it takes */
+    for (i = 0; i < (int)(sizeof(directions) / sizeof(directions[0])); i++) {
+        CHECK(chord(directions[i]));
+        CHECK(chord(directions[i]));
+        for (toggle = 0; toggle < TOGGLES; toggle++) {
+            CHECK(!port_toggles[toggle] &&
+                  port_chosen[toggle] == boot_chosen[toggle]);
+        }
+    }
+    /* so the chord marks no toggle as the player's, and a load gives 16:9
+     * the save's state */
+    load(WIDE_SAVE);
+    CHECK(port_toggles[TOGGLE_WIDE]);
+    /* a card may hold a save with 60 fps on, from a build whose chord set
+     * it. its load leaves 60 fps off, and a store keeps it off */
+    port_toggles[TOGGLE_FAST] = TRUE;
+    CHECK(store(FAST_SAVE, save_update) == (SAVE_WIDE | SAVE_FAST));
+    boot();
+    load(FAST_SAVE);
+    CHECK(port_toggles[TOGGLE_WIDE] && !port_toggles[TOGGLE_FAST]);
+    CHECK(store(FAST_SAVE, save_store) == SAVE_WIDE);
+    return 0;
+}
+#endif
 
 int main(void)
 {
-    int line = check();
+    int line;
+    int i;
+
+    for (i = 0; i < TOGGLES; i++) {
+        boot_toggles[i] = port_toggles[i];
+        boot_chosen[i] = port_chosen[i];
+    }
+    line = check();
 
     if (line != 0) {
         fprintf(stderr, "save: line %d\n", line);

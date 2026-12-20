@@ -1,13 +1,14 @@
 """What a step reads of the port's features is the game's, as src/system/port.h says: the toggles, their chord, the
-curtain's count, 16:9's window and whether the frames to come want the split. The game defines each once, under
-src/, in a source that make dc and the native slice both compile and no SHC route takes, and no machine's side
-defines one again: make dc's C and the PC's side of it, SA1's adapter, name the toggles, the chord, the curtain
-and the split only where the lists say, and the slice's link wraps neither call that asks the mode. A name that is
-a datum is assigned only in the functions the list says: frame_end sets the window and the split, and the chord, a
-save's load and the PC's two settings set the toggles. What passes between the game's port.c and a machine's
-overlay is declared apart, in src/system/chord.h, which they alone include. The link places port.c by the first
-cold row of config/jp/1st_read/kernel.txt. tests/test_wide.py holds the window's places, and engine/tests/pace.c runs
-frame_end beside an engine of its own for when the frames want the split."""
+curtain's count, 16:9's window and whether the frames to come want the split. The game defines each once, under src/,
+in a source that make dc and the native slice both compile and no SHC route takes, and no machine's side defines one
+again: make dc's C and the PC's side of it, SA1's adapter, name the toggles, the chord, the curtain and the split
+only where the lists say, and the slice's link wraps neither call that asks the mode. A name that is a datum is
+assigned only in the functions the list says: frame_end sets the window and the split, and the chord (on the
+Dreamcast alone: port_chord sets nothing on the Vita and the PC), a save's load and the PC's two settings set the
+toggles. What passes between the game's port.c and a machine's overlay is declared apart, in src/system/chord.h,
+which they alone include. The link places port.c by the first cold row of config/jp/1st_read/kernel.txt.
+tests/test_wide.py holds the window's places, and engine/tests/pace.c runs frame_end beside an engine of its own for
+when the frames want the split."""
 
 import re
 import unittest
@@ -38,8 +39,8 @@ SEAM_INCLUDED = ['engine/dc/overlay.c', 'engine/sa1/overlay.c', 'src/system/port
 # each place a name of the toggles, the chord, the curtain or the split appears, as (file, the function or macro
 # that holds it, or None at file scope)
 PLACES = {
-    # the chord flips them, a save keeps and loads two, and frame_end asks the mode by them. A machine's side reads
-    # them for its readout and its note, and the PC's turns two on from a player's settings, as a save does
+    # the Dreamcast's chord flips them, a save keeps and loads two, and frame_end asks the mode by them. A machine's
+    # side reads them for its readout and its note, and the PC's turns two on from a player's settings, as a save does
     'port_toggles': {
         ('src/system/port.h', None),
         ('src/system/port.c', None),
@@ -56,7 +57,8 @@ PLACES = {
         ('engine/sa1/overlay.c', 'sa1_wide_on'),
         ('engine/sa1/overlay.c', 'sa1_fast_on'),
     },
-    # the chord and the PC's two settings mark the toggle they set, and a save's load leaves a marked one alone
+    # the Dreamcast's chord and the PC's two settings mark the toggle they set, and a save's load leaves a marked one
+    # alone
     'port_chosen': {
         ('src/system/port.h', None),
         ('src/system/port.c', None),
@@ -65,7 +67,8 @@ PLACES = {
         ('engine/sa1/overlay.c', 'sa1_wide_on'),
         ('engine/sa1/overlay.c', 'sa1_fast_on'),
     },
-    # a machine gives it the first pad's record where it serves or samples the pad
+    # a machine gives it the first pad's record where it serves or samples the pad. it acts on the Dreamcast alone,
+    # which engine/tests/save.c checks
     'port_chord': {
         ('src/system/chord.h', None),
         ('src/system/port.c', 'port_chord'),
@@ -106,8 +109,8 @@ PLACES = {
     },
 }
 # the functions that assign each datum a step reads, as (file, function): frame_end sets the window and the split
-# once a frame, the chord flips the toggles, and a save's load and the PC's two settings set the two they keep. The
-# chord and those settings mark each toggle they set as the player's own.
+# once a frame, the Dreamcast's chord flips the toggles, and a save's load and the PC's two settings set the two they
+# keep. The chord and those settings mark each toggle they set as the player's own.
 # A definition's initialiser, at file scope, is no assignment
 WRITERS = {
     'port_view_aspect': {('src/system/pace.c', 'frame_end')},

@@ -570,7 +570,8 @@ static void settings(void)
     fprintf(stderr, "run: played, no run.txt\n");
 }
 
-/* the chord flipped 16:9: the file keeps it, its other lines as they were */
+/* the settings panel changed 16:9: the file keeps it, its other lines as
+ * they were */
 static void settings_wide_save(int on)
 {
     struct port_settings now;

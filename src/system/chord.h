@@ -8,10 +8,11 @@
 #include <shinobi.h>
 
 /* read the toggles' chord on pad, the first pad's record, each time a
- * machine fills it. the chord is L and R held with a fresh press of the
- * d-pad. up steps the port's timing readout through its pages. right flips
- * 16:9 (on the Dreamcast only; elsewhere settings.ini keeps it) and down flips 60 fps. from that press until L, R and the d-pad are
- * all up, the game sees none of them */
+ * machine fills it. on the Dreamcast the chord is L and R held with a fresh
+ * press of the d-pad. up steps the port's timing readout through its pages,
+ * right flips 16:9 and down flips 60 fps. from that press until L, R and the
+ * d-pad are all up, the game sees none of them. on the Vita and the PC it
+ * does nothing: the game sees the pad as the player holds it */
 void port_chord(PDS_PERIPHERAL *pad);
 
 /* the cache counters and per-task profiler belong to the Dreamcast */
@@ -24,7 +25,7 @@ enum readout_page {
 };
 
 /* each machine's overlay.c defines overlay_page and overlay_note for
- * port_chord. overlay_page steps the readout to its next page as up steps
+ * port_chord, which calls them on the Dreamcast alone. overlay_page steps the readout to its next page as up steps
  * it. it returns TRUE where a page then shows, and the readout's toggle
  * takes that */
 int overlay_page(void);

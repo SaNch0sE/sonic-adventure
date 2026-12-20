@@ -38,11 +38,11 @@
  *                    comes, before the game's own
  *   sound 0          a window plays no sound; 1, on the default device
  *   aspect 16:9      16:9 on from the start, as a save that kept it turns
- *                    it on; 4:3, the default, leaves it to the chord and
- *                    the saves
+ *                    it on; 4:3, the default, leaves it to the saves
  *   fps 60           60 fps on from the start, the same way. a frame the
  *                    game splits then shows step 0's picture and step 1's;
- *                    30, the default, leaves it to the chord and the saves
+ *                    30, the default, leaves it off,
+ *                    whatever a save holds
  *
  * the file's other lines bind a window's pads, with their dead zone and
  * rumble, as engine/pc/input.h names them.
