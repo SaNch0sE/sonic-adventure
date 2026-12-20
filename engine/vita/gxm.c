@@ -1273,13 +1273,17 @@ void gxm_picture(const uint8_t *records, size_t bytes)
     native_fpu_game(host);
 }
 
-void gxm_wait(void)
+int gxm_wait(void)
 {
     SceUInt second = 1000000;
 
-    if (taken > 0 && sceKernelWaitSema(taken, 2, &second) >= 0) {
+    if (taken > 0) {
+        if (sceKernelWaitSema(taken, 2, &second) < 0) {
+            return 0;
+        }
         sceKernelSignalSema(taken, 2);
     }
+    return 1;
 }
 
 /* ---- the settings panel over the frozen picture (panel.h) ----
@@ -1289,10 +1293,11 @@ void gxm_wait(void)
 #define BOX_H 220
 static vita2d_texture *held_picture;
 static vita2d_pgf *panel_font;
-static int holding, hold_failed;
+static int holding, hold_failed, hold_began, hold_busy_told;
 static uint32_t hold_shows;
 static unsigned long long hold_copy, hold_drawing;
 
+/* 1 when the panel can draw, 0 when it never can this open, -1 when the draw thread is busy: try again */
 static int hold_begin(void)
 {
     SceDisplayFrameBuf shown = {.size = sizeof shown};
@@ -1301,7 +1306,13 @@ static int hold_begin(void)
     unsigned long long before = sceKernelGetSystemTimeWide();
     uint32_t pitch, stride;
 
-    gxm_wait();
+    if (!gxm_wait()) {
+        if (!hold_busy_told) {
+            fprintf(stderr, "panel: draw thread busy\n");
+            hold_busy_told = 1;
+        }
+        return -1;
+    }
     vita2d_wait_rendering_done();
     if (!panel_font) {
         sceSysmoduleLoadModule(SCE_SYSMODULE_PGF);
@@ -1349,10 +1360,19 @@ void gxm_hold_show(const struct panel_view *view)
 
     if (!holding) {
         holding = 1;
-        hold_failed = !hold_begin();
+        hold_began = hold_failed = hold_busy_told = 0;
+    }
+    if (!hold_began && !hold_failed) {
+        int began = hold_begin();
+
+        hold_began = began > 0;
+        hold_failed = began == 0;
     }
     if (hold_failed) {
         return;
+    }
+    if (!hold_began) {
+        return; /* the draw thread was busy: no drawing this vsync */
     }
     before = sceKernelGetSystemTimeWide();
     vita2d_set_clear_color(0xff000000U);

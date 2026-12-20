@@ -10,7 +10,8 @@ int gxm_open(void);
 /* native_picture_sink's: it waits while two pictures are in hand */
 void gxm_picture(const uint8_t *records, size_t bytes);
 /* wait until the last picture is drawn, a second at most */
-void gxm_wait(void);
+/* waits for the draw thread to rest. 0 if it still draws after a second */
+int gxm_wait(void);
 /* a line for the log: pictures, draws, what was left out, times, memory */
 void gxm_report(void);
 extern unsigned long long gxm_waited;
