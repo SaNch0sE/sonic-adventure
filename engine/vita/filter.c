@@ -622,7 +622,7 @@ static void bake(struct bake *b, const struct filter_choice *c, float x, float w
     b->gain[3] = 0.0F;
 }
 
-void filter_present(float x, float width, const struct filter_choice *c)
+int filter_present(float x, float width, const struct filter_choice *c)
 {
     SceGxmContext *context = vita2d_get_context();
     struct bake *b;
@@ -634,7 +634,7 @@ void filter_present(float x, float width, const struct filter_choice *c)
     }
     f = c->filter;
     if (!ready || f <= FILTER_OFF || f >= FILTERS || !fragment_program[kind = kind_of[f]]) {
-        return;
+        return 0;
     }
     b = bake_at >= 0 ? &baked[bake_at] : NULL;
     if (!b || b->filter != f || memcmp(b->tune, c->tune[f], sizeof b->tune) != 0 || b->x != x || b->width != width) {
@@ -668,6 +668,7 @@ void filter_present(float x, float width, const struct filter_choice *c)
     sceGxmSetFragmentTexture(context, 2, &b->mask);
     sceGxmSetVertexStream(context, 0, b->grid);
     sceGxmDraw(context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, indices, INDICES);
+    return 1;
 }
 
 vita2d_texture *filter_picture(void)

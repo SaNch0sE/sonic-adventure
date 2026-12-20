@@ -22,8 +22,9 @@ int filter_active(void);
 SceGxmColorSurface *filter_surface(void);
 void filter_begin(void);
 /* inside a vita2d drawing pass: the whole screen, black, and the offscreen picture's x..x+width, 0..544 through the
- * filter's shader at the same place. c NULL: the choice filter_active took up */
-void filter_present(float x, float width, const struct filter_choice *c);
+ * filter's shader at the same place. c NULL: the choice filter_active took up. 0 when it drew nothing: no offscreen
+ * picture, the filter Off, or its shader not compiled */
+int filter_present(float x, float width, const struct filter_choice *c);
 /* mark folded with the filters' shader sources, for shaders.bin's mark: a change to one makes them all again */
 uint32_t filter_source_mark(uint32_t mark);
 /* the last picture drawn offscreen, unfiltered, or NULL before filter_init */
