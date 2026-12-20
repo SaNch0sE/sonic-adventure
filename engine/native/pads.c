@@ -64,15 +64,53 @@ static void next_keys(void)
 
 void (*native_pad_read)(void *pad);
 
+uint32_t native_port_buttons;
+
+/* the port's bits leave the record: native_port_buttons keeps them, and the
+ * press and release masks lose them too */
+static void strip_port(void)
+{
+    native_port_buttons = pad_record->on & PAD_PORT_BUTTONS;
+    pad_record->on &= ~PAD_PORT_BUTTONS;
+    pad_record->off |= PAD_PORT_BUTTONS;
+    pad_record->press &= ~PAD_PORT_BUTTONS;
+    pad_record->release &= ~PAD_PORT_BUTTONS;
+}
+
+/* read the first pad into its record, as a live pad or the keys give it. it
+ * returns 0 where neither does, and the record stays as it was */
+static int read_pad(void)
+{
+    if (!pad_record) {
+        return 0;
+    }
+    if (native_pad_read) {
+        native_pad_read(pad_record);
+    } else if (!native_hook_pads()) {
+        next_keys();
+    } else {
+        return 0;
+    }
+    strip_port();
+    return 1;
+}
+
 void pdExecPeripheralServer(void)
 {
-    if (native_pad_read && pad_record) {
-        native_pad_read(pad_record);
-        sa1_chord(pad_record);
-    } else if (pad_record && !native_hook_pads()) {
-        next_keys();
+    if (read_pad()) {
         sa1_chord(pad_record);
     }
+}
+
+uint32_t native_pad_held(void)
+{
+    return native_port_buttons | (pad_record ? pad_record->on : 0);
+}
+
+uint32_t native_pad_poll(void)
+{
+    read_pad();
+    return native_pad_held();
 }
 
 void __wrap_pad_scan(void)

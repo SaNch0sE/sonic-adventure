@@ -90,5 +90,7 @@ void sa1_adx_more(void *adxt, const void *more, size_t size);
  * and its sound's reader. a run that ends calls it before it exits, so no
  * thread of the movie's reads on as the process goes */
 void sa1_movie_stop(void);
+/* nonzero while a movie plays: from movie_run's start to its close */
+int sa1_movie_playing(void);
 
 #endif

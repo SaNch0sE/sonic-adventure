@@ -630,5 +630,12 @@ void skip_frame(void);
  * steps left, which ends the wait after this step */
 int skip_wait(int left);
 
+/* the settings panel's way into the game's pause (engine/sa1/panel.c). where
+ * the stage plays and Start could pause it, as the stage's own Start does
+ * (no demo, pause_enabled at 1, no event in control), it pauses the same
+ * way and returns TRUE. else it changes nothing and returns FALSE. it runs
+ * between the game's frames, in the vsync wait */
+Bool port_pause_request(void);
+
 #endif
 #endif

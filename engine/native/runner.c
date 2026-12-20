@@ -44,6 +44,7 @@
 #endif
 
 #include "native.h"
+#include "../sa1/panel.h"
 
 #define RAM_SIZE 0x01000000
 static const unsigned long ram_mirrors[] = {0x0c000000, 0x8c000000, 0xac000000};
@@ -262,15 +263,15 @@ void port_stop(const char *what, const char *name, uint32_t number)
     end_run("the game stopped", 2);
 }
 
-/* frame.c's waits call it. native_vsyncs counts the calls, not the host's
- * time, so a run decides at the same steps each time */
-void native_vsync(void)
+/* a vsync's count, wait, reports and the run's end, with the game's vsync
+ * function between the wait and the reports where game is nonzero */
+static void vsync_pass(int game)
 {
     native_vsyncs++;
     if (native_pace) {
         native_pace();
     }
-    if (vsync_function) {
+    if (game && vsync_function) {
         vsync_function();
     }
     if (trace_every && native_vsyncs % trace_every == 0) {
@@ -281,6 +282,26 @@ void native_vsync(void)
     }
     if (frames_wanted && native_vsyncs >= frames_wanted) {
         end_run("done", 0);
+    }
+}
+
+/* frame.c's waits call it. native_vsyncs counts the calls, not the host's
+ * time, so a run decides at the same steps each time. while the settings
+ * panel holds the game (panel.h), the call goes on counting vsyncs, reading
+ * the pad and feeding the music, and runs none of the game's code */
+void native_vsync(void)
+{
+    uint32_t held;
+
+    vsync_pass(1);
+    held = native_pad_held();
+    while (sa1_panel_vsync(held)) {
+        vsync_pass(0);
+        held = native_pad_poll();
+        ADXT_ExecServer();
+        if (native_panel_draw) {
+            native_panel_draw(sa1_panel_view());
+        }
     }
 }
 

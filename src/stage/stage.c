@@ -5037,4 +5037,20 @@ Bool stage_in_play(void)
 {
     return stage_mode == STAGE_PLAY || stage_mode == STAGE_FADE_IN;
 }
+
+/* what the Start branches of stage_step_action and stage_step_field do as
+ * they pause, under their tests, in STAGE_PLAY of either region's enum */
+Bool port_pause_request(void)
+{
+    if (stage_mode != STAGE_PLAY || recording_kind != RECORDING_OFF ||
+        pause_enabled != 1 || event_in_control()) {
+        return FALSE;
+    }
+    sound_play(SE_PAUSE, 0, 0, 0);
+    pause_choice = PAUSE_CONTINUE;
+    stage_mode = STAGE_PAUSE;
+    sound_pause();
+    sound_mute();
+    return TRUE;
+}
 #endif

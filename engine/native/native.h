@@ -241,6 +241,19 @@ struct native_pad {
 void native_pad_record(void *pad);
 void native_keys_open(const char *path);
 extern int native_scripted;
+/* a port-only button in a host's held word, above every one of Shinobi's
+ * PDD_DGT bits (the triggers are bits 16 and 17): the Vita's Select, and bit
+ * 0x100000 of a key script's buttons. pdExecPeripheralServer copies the
+ * port's bits into native_port_buttons and clears them from the record the
+ * game reads, so the game never sees them */
+#define PAD_PORT_SELECT 0x00100000u
+#define PAD_PORT_BUTTONS PAD_PORT_SELECT
+extern uint32_t native_port_buttons;
+/* the first pad's held word as the last read left it: the game's buttons
+ * with the port's. native_pad_poll reads the pad first, as the game's wait
+ * would, without the chord, for a loop that holds the game */
+uint32_t native_pad_held(void);
+uint32_t native_pad_poll(void);
 /* read the program's own symbols, once. it returns 0 once they are read.
  * else it returns -1 for a file it can't read, and 1 for one with no symbol
  * table. native_symbol gives an object's address by its name, or null.

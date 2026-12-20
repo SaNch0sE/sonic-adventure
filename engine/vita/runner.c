@@ -45,6 +45,7 @@
 #include "gxm.h"
 #include "image.h"
 #include "pad.h"
+#include "../sa1/panel.h"
 #include "../sa1/settings_ini.h"
 #include "native.h"
 #include "play_math.h"
@@ -259,7 +260,9 @@ static void wait_vsync(void)
     vsync_due = at + 16683;
 }
 
-void native_vsync(void)
+/* a vsync's count, wait, reports and the run's end, with the game's vsync
+ * function between the wait and the reports where game is nonzero */
+static void vsync_pass(int game)
 {
     native_vsyncs++;
     if (dolphin_from && native_vsyncs >= dolphin_from && native_vsyncs % 2 == 0) {
@@ -271,7 +274,7 @@ void native_vsync(void)
     if (pace) {
         wait_vsync();
     }
-    if (vsync_function) {
+    if (game && vsync_function) {
         vsync_function();
     }
     if (trace_every && native_vsyncs % trace_every == 0) {
@@ -288,6 +291,28 @@ void native_vsync(void)
     }
     if (frames_wanted && native_vsyncs >= frames_wanted) {
         end_run("done", 0);
+    }
+}
+
+/* frame.c's waits call it. while the settings panel holds the game
+ * (panel.h), the call goes on counting vsyncs, reading the pad, feeding the
+ * music and drawing the panel, and runs none of the game's code */
+void native_vsync(void)
+{
+    uint32_t held;
+
+    vsync_pass(1);
+    held = native_pad_held();
+    while (sa1_panel_vsync(held)) {
+        vsync_pass(0);
+        held = native_pad_poll();
+        ADXT_ExecServer();
+        if (native_panel_draw) {
+            uint32_t game = native_fpu_host();
+
+            native_panel_draw(sa1_panel_view());
+            native_fpu_game(game);
+        }
     }
 }
 
