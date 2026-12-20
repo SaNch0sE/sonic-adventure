@@ -1,0 +1,178 @@
+<div align="center">
+  <img src="logo.svg" alt="Sonic Adventure" width="160">
+  <h1>Sonic Adventure for PS Vita</h1>
+  <p>
+    A native PlayStation Vita port of <em>Sonic Adventure</em>, built from
+    <a href="https://github.com/reshaped/sonic-adventure">reshaped's matching decompilation</a>
+    <br /><br />
+    <a href="https://github.com/SaNch0sE/sonic-adventure/releases/latest"><strong>Download the latest release »</strong></a>
+  </p>
+</div>
+
+This isn't an emulator: the game's own C code runs on the Vita's CPU, with a
+Vita engine for drawing, sound, movies, pads and saves. You need your own copy
+of the game.
+
+This project isn't affiliated with or endorsed by SEGA.
+
+> This page is about the Vita port. The decompilation's own readme, with its
+> Dreamcast and Linux builds, is [README.md](../README.md).
+
+## Status
+
+- The game is playable, aimed at 30 fps on a Vita at 444 MHz. Not every
+  stage and story has been played through on the Vita yet: reports welcome
+- Music, sound effects, voices and movies
+- Saves, in a memory card file in the app's folder
+- 4:3 (original) or 16:9, chosen in the settings menu (**Select**)
+- LiveArea pictures made from your disc's own art
+
+## What you need
+
+- A PlayStation Vita with HENkaku/Ensō and VitaShell
+- [kubridge](https://github.com/bythos14/kubridge): `kubridge.skprx` under
+  `*KERNEL` in taiHEN's `config.txt`
+- Sony's shader compiler at `ur0:data/libshacccg.suprx`, extracted on your
+  own Vita (for example with
+  [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D))
+- Your own dump of the **European** Dreamcast disc, *Sonic Adventure*
+  MK-5100050 V1.003, as a `.gdi` with its track files. Other regions aren't
+  supported yet
+
+## Installing
+
+1. Install `SonicAdventure.vpk` from the
+   [latest release](https://github.com/SaNch0sE/sonic-adventure/releases/latest)
+   with VitaShell.
+2. Copy your whole disc dump (the `.gdi` and every track file) to
+   `ux0:data/sonicadventure/disk/`.
+3. Start the game. Each start reads the game's data from the disc behind a
+   short loading screen.
+
+If you installed an earlier build, delete it first: the Vita only takes an
+app's LiveArea pictures on its first install.
+
+## Controls
+
+| Vita | Dreamcast |
+|---|---|
+| Cross / Circle / Square / Triangle | A / B / X / Y |
+| L / R | L / R triggers |
+| D-pad, left stick | D-pad, analog stick |
+| Start | Start |
+| Select | the port's settings menu |
+
+## Settings
+
+Press **Select** on the title, in the menus or in play (play pauses first).
+Left/Right changes a value; Circle or Select closes. A change applies as soon
+as the menu closes, with no restart. The menu isn't available during
+cutscenes and movies.
+
+| Setting | Values |
+|---|---|
+| Aspect ratio | 4:3 (original), 16:9 |
+
+Menus, movies and attract demos always show 4:3, as on the Dreamcast.
+
+The choice is kept in `ux0:data/sonicadventure/settings.ini`, which you can
+also edit by hand:
+
+    [video]
+    aspect = 16:9        ; 4:3 (original) or 16:9
+
+## Files on the Vita
+
+Everything lives in `ux0:data/sonicadventure/`:
+
+| Path | What it is |
+|---|---|
+| `disk/` | your disc dump |
+| `card.bin` | your saves |
+| `settings.ini` | the settings menu's choices |
+| `shaders.bin` | compiled shaders, made on the first start |
+| `log.txt` | the last run's log, useful in bug reports |
+
+## Making the vpk from your disc
+
+The release's vpk is made from a disc by the maker in `tools/maker/`. To
+make it yourself, unpack the release's `maker-kit.zip` into `tools/maker/`
+and run, with Python 3:
+
+    python3 tools/maker/maker.py DISC.gdi "Sonic Adventure.vpk"
+
+The kit holds the app's program and the recipe, which says where on the
+disc each byte of the game's data lies. It holds no byte of the disc.
+
+## Building from source
+
+The kit itself is built from this repository with
+[VitaSDK](https://vitasdk.org) and the same European disc, set up for the
+decompilation's build as [README.md](../README.md#build) describes. These
+are the steps the release was built with:
+
+    export VITASDK=~/vitasdk PATH=~/vitasdk/bin:$PATH NM=~/vitasdk/bin/arm-vita-eabi-nm
+    export REGION=eu GAMEDATA_OPAQUE=1
+    # the full program, and the stand-in that holds no game data
+    NATIVE=build/engine/native-vita-op NATIVE_HOST=vita make -j8 vita
+    python3 tools/skeleton.py build/skel    # build/gen's bodies with their numbers blanked
+    NATIVE=build/engine/native-vita-stub NATIVE_BODIES=build/skel NATIVE_HOST=vita make -j8 vita
+    # the recipe: where the full program's data lies on the disc
+    python3 tools/recipe.py make build/engine/native-vita-op/sa1.elf build/engine/native-vita-stub/sa1.elf build/gamedata/recipe.bin
+    python3 tools/recipe.py check build/gamedata/recipe.bin build/engine/native-vita-stub/sa1.elf build/engine/native-vita-op/sa1.elf
+    # the kit, then the vpk
+    python3 tools/maker/kit.py build/engine/native-vita-stub build/gamedata/recipe.bin DISC.gdi tools/maker/kit
+    python3 tools/maker/maker.py DISC.gdi "Sonic Adventure.vpk"
+
+The Vita engine is in `engine/vita/`, the game's side of it in `engine/sa1/`.
+
+## Credits
+
+The port stands on these projects. Thank you to everyone behind them.
+
+**The game's code**
+
+- [reshaped/sonic-adventure](https://github.com/reshaped/sonic-adventure):
+  the matching decompilation this port is built from, and its contributors,
+  who allowed its use for this port
+
+**In the Vita app**
+
+- [VitaSDK](https://vitasdk.org): the toolchain, libraries and system stubs
+- [vita2d](https://github.com/xerpi/libvita2d) by xerpi: drawing (MIT)
+- [vitaShaRK](https://github.com/Rinnegatamante/vitaShaRK) by Rinnegatamante:
+  compiling shaders on the console (LGPL-3.0; this repository holds the
+  source to relink it)
+- [kubridge](https://github.com/bythos14/kubridge) by bythos14: placing the
+  game's memory where it expects it
+- [taiHEN](https://github.com/yifanlu/taiHEN) by yifanlu: the plugin
+  framework kubridge runs in
+- [pl_mpeg](https://github.com/phoboslab/pl_mpeg) by phoboslab: the movies'
+  MPEG-1 decoder (MIT)
+
+**On the PC** (the Linux build used to test the port)
+
+- [SDL3](https://libsdl.org): the window, sound and pads (zlib)
+
+**For development and testing**
+
+- [Flycast](https://github.com/flyinghead/flycast) and
+  [flycast-vita](https://github.com/Rinnegatamante/flycast-vita): the
+  emulators the port was compared against
+- [SARecomp3DS](https://github.com/EthanB100/SARecomp3DS) by EthanB100: the
+  static recompilation this project started from, before it moved to the
+  decompilation
+- [vita-agent-use](https://github.com/shoui520/vita-agent-use) by shoui520:
+  driving the console for tests (installs, screenshots, files, pads)
+- [VitaShell](https://github.com/TheOfficialFloW/VitaShell) by TheFloW:
+  installing and moving files
+
+SEGA and Sonic Team made *Sonic Adventure*. This project isn't affiliated
+with or endorsed by SEGA.
+
+## License
+
+As in the decompilation's [readme](../README.md#license): the files under
+`engine/` and `tools/` (the Vita engine and tools among them) are under the
+[MIT license](../tools/LICENSE). The MIT license doesn't cover the rest of
+the repository, and nothing here licenses SEGA's game.
