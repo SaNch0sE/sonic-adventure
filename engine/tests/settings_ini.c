@@ -206,13 +206,37 @@ static void bom_is_skipped(void)
     CHECK(!strcmp(got, "\xEF\xBB\xBF[video]\naspect = 4:3\n"));
 }
 
+static void names_ignore_case(void)
+{
+    const char *name = "names_ignore_case";
+    struct port_settings s = {0};
+    int wide;
+    CHECK(loaded("[Video]\nAspect = 16:9\n", &wide) == 1);
+    CHECK(wide == 1);
+    CHECK(settings_ini_save(PATH, &s) == 1);
+    slurp_back();
+    CHECK(!strcmp(got, "[Video]\nAspect = 4:3\n"));
+}
+
+static void hash_is_a_comment(void)
+{
+    const char *name = "hash_is_a_comment";
+    int wide;
+    CHECK(loaded("[video]\naspect = 16:9  # wide\n", &wide) == 1);
+    CHECK(wide == 1);
+    CHECK(loaded("[video]\n# aspect = 16:9\n", &wide) == 1);
+    CHECK(wide == 0);
+    CHECK(loaded("# [video]\naspect = 16:9\n", &wide) == 1);
+    CHECK(wide == 0);
+}
+
 int main(void)
 {
     void (*tests[])(void) = {missing_file_is_4_3, reads_16_9, spacing_crlf_comment, unknown_value_is_4_3,
                              key_outside_video_ignored, save_keeps_other_lines, save_adds_section,
                              save_adds_key_to_section, save_keeps_crlf, save_new_file_round_trip,
                              new_file_format, duplicate_aspect_last_wins, save_over_existing,
-                             bom_is_skipped};
+                             bom_is_skipped, names_ignore_case, hash_is_a_comment};
     for (count = 0; count < (int)(sizeof tests / sizeof *tests); count++)
         tests[count]();
     remove(PATH);

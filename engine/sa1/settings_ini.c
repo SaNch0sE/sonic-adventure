@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <strings.h>
 #include <string.h>
 
 enum { LINE_OTHER, LINE_VIDEO, LINE_SECTION, LINE_ASPECT };
@@ -15,7 +16,7 @@ static int is_blank(char c)
 }
 
 /* what a line is: a [video] header, another header, the aspect key (with
- * where its value lies in the line), or something else. comments start at ; */
+ * where its value lies in the line), or something else. comments start at ; or # */
 static int classify(const char *p, const char *end, const char **vs, const char **ve)
 {
     while (p < end && is_blank(*p))
@@ -31,9 +32,11 @@ static int classify(const char *p, const char *end, const char **vs, const char 
         const char *q = p;
         while (q > name && is_blank(q[-1]))
             q--;
-        return q - name == 5 && !memcmp(name, "video", 5) ? LINE_VIDEO : LINE_SECTION;
+        return q - name == 5 && !strncasecmp(name, "video", 5) ? LINE_VIDEO : LINE_SECTION;
     }
-    if (end - p < 6 || memcmp(p, "aspect", 6))
+    if (p < end && *p == '#')
+        return LINE_OTHER;
+    if (end - p < 6 || strncasecmp(p, "aspect", 6))
         return LINE_OTHER;
     p += 6;
     while (p < end && is_blank(*p))
@@ -44,7 +47,7 @@ static int classify(const char *p, const char *end, const char **vs, const char 
     while (p < end && is_blank(*p))
         p++;
     const char *q = p;
-    while (q < end && *q != ';' && *q != '\n' && *q != '\r')
+    while (q < end && *q != ';' && *q != '#' && *q != '\n' && *q != '\r')
         q++;
     while (q > p && is_blank(q[-1]))
         q--;
