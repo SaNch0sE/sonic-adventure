@@ -203,6 +203,9 @@ public:
     float master = 1.0F;
     uint64_t (*clock)() = nullptr;
     uint64_t voices_took = 0, streams_took = 0, echo_took = 0;
+    /* the voices' frames voice_frame took one at a time, which costs several
+     * times one of a run */
+    uint64_t frames_alone = 0;
 
 private:
     bool push(const Entry &entry, const void *data, uint32_t bytes);

@@ -1424,10 +1424,13 @@ uint32_t Sound::voice_frames(Voice &v, float *out, uint32_t count)
     while (done < count) {
         int phase =
             v.filter_phase > PHASE_RELEASE ? PHASE_RELEASE : v.filter_phase;
-        bool filter_stands = !v.filtered ||
-                             (phase >= PHASE_DECAY2 &&
-                              v.cutoff == v.cutoffs[phase + 1] &&
-                              v.filter_at == static_cast<int>(v.cutoff));
+        /* the filter stands at the last level it goes to, or short of any
+         * level it moves to at a rate of 0 */
+        bool there = v.cutoff == v.cutoffs[phase + 1];
+        bool filter_stands =
+            !v.filtered ||
+            ((there ? phase >= PHASE_DECAY2 : v.filter_rates[phase] == 0) &&
+             v.filter_at == static_cast<int>(v.cutoff));
         bool lfo = v.pitch_depth != 0 || v.level_depth != 0;
         /* the envelope's move a frame, and the level where its phase ends
          * or the voice does. a rate past 1024 is a phase of one frame */
@@ -1476,6 +1479,7 @@ uint32_t Sound::voice_frames(Voice &v, float *out, uint32_t count)
                 break;
             }
         }
+        frames_alone++;
         if (!voice_frame(v, out[done])) {
             break;
         }

@@ -1741,6 +1741,50 @@ int lfo_runs_on()
     return 0;
 }
 
+/* a filter whose envelope moves at a rate of 0 stands at FLV0 for good, short
+ * of FLV1, as Ice Cap's avalanche has it. program 4 with a far FLV1 sounds as
+ * program 4 held at 0x1600, and its voice is mixed in runs: only the frames
+ * that change a phase are taken alone */
+int still_filter()
+{
+    static pc::Sound sounds[2];
+    sa_audio_command set[] = {midi(0, 0xc0, 4, 0), midi(0, 0xb0, 7, 127),
+                              midi(0, 0xb0, 10, 64), midi(0, 0x90, 60, 127)};
+    int16_t out[2][2 * 300];
+
+    for (int i = 0; i < 2; i++) {
+        std::vector<uint8_t> bank = programs();
+
+        if (i) {
+            put16(bank, 0x6b8 + 24, 0x1ff8); /* FLV1 */
+        }
+        if (!sounds[i].create() ||
+            place(sounds[i], SA_BANK_PROGRAMS, 0, BANK, bank) != SA_OK) {
+            return 99;
+        }
+        sounds[i].submit(set, 4);
+        sounds[i].render(out[i], 300);
+    }
+    uint64_t alone = sounds[1].frames_alone;
+
+    for (auto &sound : sounds) {
+        sound.destroy();
+    }
+    for (int i = 0; i < 2 * 300; i++) {
+        if (abs(out[0][i] - out[1][i]) > 1) {
+            fprintf(stderr, "sound: a still filter gives %d, not %d, at %d\n",
+                    out[1][i], out[0][i], i);
+            return 88;
+        }
+    }
+    if (alone > 8) {
+        fprintf(stderr, "sound: a still filter takes %u of 300 frames alone\n",
+                static_cast<unsigned>(alone));
+        return 89;
+    }
+    return 0;
+}
+
 int main()
 {
     static pc::Sound sound;
@@ -1758,6 +1802,7 @@ int main()
     failed = failed ? failed : batches();
     failed = failed ? failed : shifts();
     failed = failed ? failed : lfo_runs_on();
+    failed = failed ? failed : still_filter();
 
     sound.destroy();
     if (failed) {
