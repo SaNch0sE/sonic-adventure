@@ -1,0 +1,92 @@
+# Building, testing and releasing
+
+## Build
+
+You need [VitaSDK](https://vitasdk.org), Clang and the European disc, set up as the [decompilation's readme](../../README.md#build) describes.
+
+```sh
+export VITASDK=~/vitasdk PATH=~/vitasdk/bin:$PATH REGION=eu
+NATIVE_HOST=vita make -j8 vita    # build/engine/native-vita/sonicnative.vpk
+make -j8 pc                       # build/engine/native/play
+```
+
+This development build has the disc's data compiled into it, so **never share its vpk**. It also has a Debug tab in the settings menu. Don't set `GAMEDATA_OPAQUE` for it: that makes a build which expects a data file and quits without one.
+
+Clang compiles the game to LLVM IR. [`vita.py`](../../engine/tools/vita.py) then makes two changes: it moves hardware addresses to the window past RAM, and it turns each integer-to-float conversion into the one instruction that rounds correctly. VitaSDK's GCC compiles the sound and links the program.
+
+### Where things are
+
+| Folder | Holds |
+|---|---|
+| [`engine/vita/`](../../engine/vita) | The Vita: start-up, GXM, sound thread, pad, disc image |
+| [`engine/sa1/`](../../engine/sa1) | The game's side: records, movies, music, settings menu |
+| [`engine/native/`](../../engine/native) | Shared with the PC: SDK calls, threads, memory card, files |
+| [`engine/pc/`](../../engine/pc) | The PC, and the sound mixer both use |
+| [`engine/tests/`](../../engine/tests) | Tests, the Vita's among them |
+| [`tools/maker/`](../../tools/maker) | What makes the vpk from a player's disc |
+
+## A test run on the console
+
+With no `run.txt`, the app just plays. Put one in `ux0:data/sonicadventure/` and the next start is a test run. The app deletes the file as it reads it. One setting goes on each line:
+
+```text
+disc=ux0:data/sonicadventure/disk/track03.bin
+vsyncs=3600
+stage=1
+act=0
+character=0
+keys=ux0:data/sonicadventure/run.keys
+draw=2
+sound=1
+pace=1
+wide=1
+```
+
+That starts Emerald Coast as Sonic, plays a script of button presses for a minute, and quits. The top of [`runner.c`](../../engine/vita/runner.c) lists every setting. For a test, give `card=` a file of its own, so your real save stays out of it.
+
+A keys file has one line for each change: the vsync, the held buttons in hex, and the stick's x and y if it isn't centered.
+
+### Reading the log
+
+`log.txt` is written as the run goes, so it survives a crash. The lines to look at:
+
+| Line | Good | Means |
+|---|---|---|
+| `pace: N of M vsyncs came late` | Few, at loading | Beats of the screen that were lost |
+| `sound: ... N late` | 0 | Blocks of sound that weren't ready in 11.61 ms |
+| `time: frames ... mean` | Under 33 ms | The game's own work on core 0, for each 6 seconds |
+| `fault: ...` | None | A crash, with its address and callers |
+| `end: 0` | Always | The run ended as asked |
+
+To name an address from a fault, subtract the log's `code at` address and look it up in the build's `names.txt`.
+
+### Comparing with the PC
+
+The strongest test. The game is deterministic: with the same start and the same buttons, two builds must reach the same state. `trace=N` writes the player's place and the random seed every N vsyncs. Build the PC with `NATIVE_ROUNDS_TWICE=1` and its trace should equal the Vita's, line for line. The first line that differs shows when things went wrong.
+
+## Tests on a PC
+
+`make engine-test` runs the engine's tests, with these of the port among them: the sound mixer, movies, settings file, controls, the Vita's pad, texture rows and triangle sorting. Files in `engine/vita/` that don't touch the hardware (`scene.c`, `cut.c`, `loose.c`, `texels.c`, `order.c`, `pace.h`) are written so that a PC can test them. Their tests are `engine/tests/vita_*`. Those outside `engine-test` (cutting, pacing, the scene, sprites and textures) are built by hand, and some need a capture or the disc.
+
+`make test` runs the decompilation's own suite, which also checks each link in these documents.
+
+## How a release holds no game data
+
+The game's code can't be split from its data by hand: models, tables and texts are compiled in all over. So:
+
+1. **Two builds.** One is complete. In the other, [`skeleton.py`](../../tools/skeleton.py) has blanked every number and text that came from the disc. Both lay out exactly alike in memory.
+2. **The recipe.** [`recipe.py`](../../tools/recipe.py) compares them. For each stretch that differs, it finds where on the disc the same bytes lie. The recipe holds only addresses, offsets and lengths.
+3. **The kit.** [`kit.py`](../../tools/maker/kit.py) packs the blank program and the recipe. This is the download.
+4. **The player's disc.** [`maker.py`](../../tools/maker/maker.py) checks that the disc is the right one, follows the recipe to build `gamedata.bin`, draws the home screen's pictures from the disc's art, and packs the vpk.
+5. **At the start,** [`gamedata.c`](../../engine/vita/gamedata.c) copies the data over the blanks, behind the loading bar. It refuses a file made for another build.
+
+Textures, music, movies and stage files are never in the vpk. The app reads them from the disc image as it plays.
+
+A vpk made this way does hold game data. It is for the owner of that disc, and it doesn't belong in a public release: **publish only the kit.** The commands are on the [front page](../../.github/README.md#building-from-source).
+
+### Before publishing
+
+1. Build from a clean tree, both builds and the recipe. `recipe.py check` must find no difference.
+2. Search the kit for private paths and names.
+3. Install the vpk made from *that* kit on a Vita, start it, play a little, and read the log.
+4. Push, then publish the kit.

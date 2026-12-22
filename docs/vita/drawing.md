@@ -1,0 +1,100 @@
+# Drawing
+
+The port draws with **GXM** (`sceGxm`), the Vita's own low-level graphics library. There is no OpenGL layer in between. [vita2d](https://github.com/xerpi/libvita2d) opens GXM, owns the frame buffers and swaps them, and draws the settings menu's text. The game's picture itself is our own code in [`gxm.c`](../../engine/vita/gxm.c).
+
+## The path of a picture
+
+```mermaid
+sequenceDiagram
+    participant G as Core 0: the game
+    participant D as Core 1: drawing
+    participant P as GPU
+    G->>G: Ninja calls become records
+    G->>D: one picture's records (copied)
+    Note over G: goes on with the next frame
+    D->>P: solid things at once
+    D->>D: sort and batch see-through triangles
+    D->>P: see-through things, farthest first
+    D->>P: screen filter, if one is on
+    P-->>D: shown at the swap
+```
+
+### 1. Records
+
+The game calls Ninja: draw this model, with this matrix, in this light. On the Dreamcast those calls write to the PowerVR. Here [`engine/sa1/`](../../engine/sa1) turns each into a **record**, a few plain numbers: which mesh, which materials, where, which shading. The first time a model, a texture or a list of materials is used, its contents go in too. After that, only its number does. [`sa_capture.h`](../../engine/sa1/sa_capture.h) describes the format.
+
+The PC build uses the same records. So one picture can be drawn by two renderers and compared, and a bug in the Vita's drawing shows up as a difference.
+
+### 2. The hand-over
+
+`gxm_picture` copies the finished records into one of two buffers, and two semaphores, `given` and `taken`, pass them to a thread on core 1. The game waits only if both buffers are full. The picture you see is therefore a little behind the game, and in return both cores work at once.
+
+### 3. Reading them
+
+[`scene.c`](../../engine/vita/scene.c) looks each number up and calls a function for each draw. Meshes become plain vertices and 16-bit indices the GPU can read, and they stay in video memory until the game drops the model. This file knows nothing about GXM, so it is tested on a PC.
+
+### 4. Memory the GPU is still reading
+
+The GPU works later than the processor that commands it. Anything written for one picture (matrices, palettes, triangles the CPU places) comes from one of four 2 MB blocks used in turn. A mesh or texture the game lets go is kept for four more pictures before its memory is used again.
+
+## Models on the GPU
+
+The vertex shader places *and lights* a model. It turns the point by three rows of a matrix, measures the angle to the light, and uses it to look up two colors in the game's palette: a base and a highlight. Palettes are bound as a uniform buffer, which the shader indexes like an array.
+
+One vertex shader does all models. Its uniforms choose between palette lighting, a fixed color, the linear and ramp lights of simpler models, and environment mapping, where the normal picks the place in the texture. The few models with several real lights at once are lit on the CPU ([`loose.c`](../../engine/vita/loose.c)), as are sprites, strips and 2D pictures. Those share a second, tiny vertex shader.
+
+The fragment shader is short: texture, color, highlight, fog. It is built in variants by `#define`, so no pixel pays for a branch. The fog rebuilds the PowerVR's method, a 128-entry table looked up by distance.
+
+Shaders are written in Cg and compiled **on the console** by Sony's compiler, `libshacccg.suprx`, through [vitaShaRK](https://github.com/Rinnegatamante/vitaShaRK). A compile takes about 0.1 s, so results are kept in `shaders.bin`. The file starts with a mark made from the shaders' source. When we change a shader, the mark differs and the file is made again.
+
+### Depth is 1/z
+
+The PowerVR compares `1/z`, where larger is nearer. The port keeps that rule, with "greater or equal" as the usual test, so the game's own depth settings mean what they did. The GPU cuts away anything nearer than 1. The title's logo lies at 0.6 and vanished until 2D strips were held at 1.
+
+## Textures
+
+[`texels.c`](../../engine/vita/texels.c) prepares them. The two machines are related, which helps:
+
+| On the disc | On the Vita |
+|---|---|
+| 16-bit, "twiddled" (square, scrambled for speed) | Copied as it is: the GPU's swizzled order is the same |
+| VQ (compressed by a code book) | Unpacked to 16-bit, since the GPU has no such format |
+| YUV422 (movies) | Converted to RGB, a row at a time |
+| Plain rows | Copied, as a linear texture |
+
+They live in a 48 MB pool of video memory. The processor writes there slowly, one uncached write at a time. A movie picture written texel by texel took 45.6 ms. Making each row in normal memory first and copying it whole took 6.2 ms.
+
+## See-through things
+
+This is the hard part, and where most of core 1's time goes.
+
+The Dreamcast's PowerVR sorts see-through surfaces **for each pixel**, in hardware. The game relies on it and sends glass, water, leaves and smoke in any order. The Vita's GPU blends in the order it is given, so the port has to sort. It works by triangle:
+
+1. **Drop** triangles outside the screen.
+2. **Cut** those that are too deep. The sea in Emerald Coast is two triangles from behind you to the horizon. One depth for all of that is wrong nearly everywhere. [`cut.c`](../../engine/vita/cut.c) first trims such a triangle to the screen's edges, then slices it into slabs by depth.
+3. **Sort** from the farthest. [`order.c`](../../engine/vita/order.c) is a radix sort: four passes over the bytes of the depth, with no comparisons. The merge sort before it guessed branches wrong about half the time and took twice as long.
+4. **Batch.** A triangle joins an earlier batch that looks the same if nothing drawn between them touches it on the screen. That took Sky Deck from 2,029 draw calls to 805.
+
+### Solid pixels first
+
+Sorting by triangle still fails where two surfaces almost touch, such as Sonic's pupils on the whites of his eyes. A material like that is mostly solid with a soft rim. So its fully solid pixels are drawn first, with depth, by a shader variant that discards the rest. Then the whole is drawn again in the sorted list. For a solid pixel, that gives what the PowerVR gives.
+
+This is close to the Dreamcast's result, not equal to it. Two see-through triangles that cross each other can still blend in the wrong order.
+
+## 16:9
+
+The game shows more of the world to the sides, and nothing is stretched. The world is drawn into the screen's full 960 pixels instead of the 725 that 4:3 takes. Menus, movies and attract demos stay 4:3. The rules come from the decompilation ([16:9](../../ENGINE.md#169)). One was added here: when a cutscene's painted backdrop grows to fill the wide screen, its 3D scene grows by the same 4/3. Without it, Sonic stood on the city lights instead of the roof.
+
+## Screen filters
+
+With a filter on ([`filter.c`](../../engine/vita/filter.c)), the picture goes to an offscreen surface first, then to the screen through one more shader.
+
+The first version worked out the scanlines and the mask in the shader and cost about 12.5 ms of GPU time. Now the CPU bakes them into tiny textures whenever a setting changes, and the curve into a grid of 32 × 18 cells. The shader is left with three texture reads and a few multiplications for each pixel, about 2 ms in all. With the filter off, none of this is even allocated.
+
+## The settings menu
+
+Select freezes the game inside its own wait for the screen. No records come, so the drawing thread rests, and the game's thread draws the last picture with the menu over it. In the Graphics tab that picture goes through the filter being edited, so changes show live. [`panel.c`](../../engine/sa1/panel.c) holds the menu's rules and knows nothing about drawing.
+
+## The loading screen
+
+It comes before any of this exists: the game's data isn't in memory yet, and GXM isn't open. [`loading.c`](../../engine/vita/loading.c) draws letters and a bar with the CPU, straight into a frame buffer.

@@ -1,0 +1,90 @@
+# Quirks and patches
+
+The rule: **keep the original's behaviour, bugs included, unless it crashes or breaks the game here.** The source tags more than a thousand of its bugs with `@bug`, and most stay ([Source tags](../../TAGS.md)).
+
+Changes to the game's code sit under `#ifdef NONMATCHING`, so the byte-for-byte build is untouched. A commit after an entry holds the details and measurements: `git show COMMIT`.
+
+## Bugs in the original game
+
+These are in the European disc's own code. A Dreamcast often survives them by luck: a read through a null pointer lands in its boot ROM and returns *something*. On the Vita it is a crash.
+
+### Ice Cap: falling out of the loop
+
+Fixed in `0b1e733`, in [`collision.c`](../../src/collision/collision.c).
+
+A player's path is tested at points 2.5 units apart. A head "bumps" the bottom of a box only when it is within 2 units of it. Rise faster than that and no point sees the bump. The code then thinks you are deep inside the box and pushes you out of its nearest *side*.
+
+Over the loop in Ice Cap's act 1 hang wide invisible boxes. A fast jump off the loop moved Sonic about 170 units sideways in one step, through the cave's wall and out of the stage. The patch keeps a player who was under a wide box under it. In scripted runs on a PC: 4 falls in 663 runs before, 0 in 778 after. It hasn't been compared with a real Dreamcast.
+
+### Ice Cap: a crash after dying in act 1
+
+Fixed in `fdd35f3`, in [`placement.c`](../../src/object/placement.c).
+
+Changing act packs the objects that must stay to the front of the list. If one is already in its right place, the later releases copy it onto itself and then clear it. The next death makes that empty entry active, and the game reads through a null pointer. The Japanese release has an `else` that avoids this.
+
+### E-102 aims at a boss
+
+Fixed in `bce9fb8`, in [`e102_shot.c`](../../src/player/e102_shot.c).
+
+When Gamma shoots something, the later releases check the target's parent. A boss has none, so the fight against E-101 mkII ended in a fault.
+
+### The buzz of the dolphins
+
+Kept as it is. While Sonic stands in one spot of Emerald Coast, the game starts a four-second dolphin sound every other step, 30 times a second. It buzzes in Flycast too. Our mixer made it far worse at first, and [that part](sound-and-movies.md#which-channel-plays) is fixed.
+
+## Bugs in the modern builds, now fixed here
+
+These came from code written for the PC and Dreamcast ports, or from how those builds are put together.
+
+| What you saw | Cause | Commit |
+|---|---|---|
+| Crash as Big in Chaos 6 | A faster search for animation keys trusted a count that the game sometimes fills with something else. The original's slow search never needs it. [Reported](https://github.com/reshaped/sonic-adventure/issues/38) | `8e85fd8` |
+| Tails' opening scenes ended by themselves | Two functions share an address in the original, and the wrong name was called. That is harmless on a Dreamcast | `1157060` |
+| Long colored strips from Sonic's arms and legs after a train ride | A shortcut that lets characters share saved weld points outlived the character | `efb7fb2` |
+| The game turned Japanese after saving in 16:9 | The port's "16:9" bit in a save was one of the European release's language bits | `3929a33` |
+| A new page of text flashed the last page | The Dreamcast draws a frame later than it uploads text. Our records don't | `a78b405` |
+| Sonic's snowboard was white, about every other ride | Two of the disc's 441 texture files have a shorter header, and the loader looked for the picture in the wrong place | `ac263e8` |
+
+## Changes on purpose
+
+| Change | Why | Commit |
+|---|---|---|
+| **Start** doesn't skip a scene in its first second | A tap meant for a menu skipped scenes nobody had seen | `a2756b1` |
+| The **L + R + D-pad** shortcuts do nothing | The game sees L, R and the D-pad as you hold them, as in the original. 16:9 is in the settings menu, and the 60 fps shortcut never changed the frame rate here | `1cb1e17`, `4f9d8f3` |
+| **Select** pauses through the game's own pause | The menu can then never open in the middle of a frame or over a death | `5bfd875` |
+| The right stick turns the camera | The Dreamcast's pad had no second stick. It presses L and R, and the Controls tab can change it | `fe18b16` |
+
+## Lessons from porting
+
+### Numbers must round the same way
+
+The Dreamcast's processor rounds toward zero, and a small difference can put Sonic on the other side of a wall. So the game's code runs with the Vita's floating-point unit set the same way. That rules out its fast vector unit (NEON) for gameplay, because NEON always rounds to the nearest. Drawing and sound use NEON freely.
+
+Two differences remain. The Dreamcast has instructions that multiply and add with a single rounding, where the Vita rounds twice. To test the rest, the PC can be built to [round twice as well](development.md#comparing-with-the-pc), and the two then agree bit for bit.
+
+### The kernel checks the stack
+
+A Vita thread that calls the system while its stack pointer is outside its own stack is killed. The game has threads of its own that switch stacks. All of those stacks are therefore cut from one big Vita thread's stack.
+
+### A late frame made the next one late
+
+At 30 fps a frame has two beats of the screen, and it is fine to miss the first if the second is met. Our timer started a new beat after each late one. A frame with 19.7 ms of work then took 36.4 ms instead of 33.4, which gave 27.5 fps however fast the drawing was. [`pace.h`](../../engine/vita/pace.h) now keeps the beat, as the Dreamcast's screen does (`9e79e44`).
+
+### "Lag" may be sound
+
+A player reported a stutter in Ice Cap's avalanche. The picture never missed a frame. 438 blocks of *sound* were late (`a0c5f50`). The log gives late frames and late sound blocks on separate lines, so look at both first.
+
+### Measuring changes what you measure
+
+Writing the run's state to the log caused spikes of 45 to 63 ms, which looked like slow frames. Timers around each small piece of drawing added 9 ms. Compare whole runs of the same script, and add fine timers only to learn the proportions.
+
+### Black rims on leaves
+
+The pass that draws [solid pixels first](drawing.md#solid-pixels-first) was set up like other solid draws, which ignore the texture's transparency. So it drew the leaves' transparent black corners as well. One flag fixed it (`3cad705`).
+
+## Known limits
+
+- Only the European disc (MK-5100050 V1.003) works in releases.
+- Not every stage and story has been played through on a Vita.
+- Crossing see-through surfaces can still blend [in the wrong order](drawing.md#see-through-things).
+- Two single hitches of about 70 ms were seen in the snowboard ride's upper part. Their cause isn't known.
