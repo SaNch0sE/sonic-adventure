@@ -20,7 +20,9 @@
 #include "sound/sound.h"
 #include "sound/stream.h"
 #include "stage/stage.h"
+#if REGION <= REGION_JAPAN
 #include "system/bitmap.h"
+#endif
 #include "system/pad.h"
 #include "system/task.h"
 #include "system/timer.h"
@@ -587,12 +589,6 @@ void story_step(void)
         return;
     }
 #endif
-    /* the releases after Japan's test only this. their symbols name its
-     * address bitmap_pages_active as well (config/eu/1st_read/symbols.txt,
-     * 0x8c049a4e), but the code there reads event_controlling (MOV.L of
-     * 0x8c7491ec). a story's step thus waits while an event holds control,
-     * as Tails' first section waits for event 48 to end before it goes to
-     * Emerald Coast */
     if (event_in_control()) {
         return;
     }

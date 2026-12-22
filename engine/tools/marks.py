@@ -142,9 +142,8 @@ SITES = {
         ('    fill = heap_arena;\n', '    fill = heap_arena;\n    __asm__("" : "+r"(fill));\n'),
         ('Uint8 heap_arena[HEAP_SIZE + sizeof(struct heap_block)]\n    __attribute__((aligned(HEAP_BOUNDARY)));\n',
          ''),
-        ('void task_destroy(struct task *task)\n{\n    struct task *next;\n    struct task *prev;\n\n',
-         'void task_destroy(struct task *task)\n{\n    struct task *next;\n    struct task *prev;\n\n'
-         '    native_hook_task_destroy(task);\n    native_task_destroy(task);\n'),
+        ('    present_forget(task);\n',
+         '    native_hook_task_destroy(task);\n    native_task_destroy(task);\n    present_forget(task);\n'),
         # the adapter keys a draw to the task whose step runs, a child's as a
         # root's
         ('                present_run(task, step);\n#endif\n#else', '                native_task_step(task, step);\n#endif\n#else'),
