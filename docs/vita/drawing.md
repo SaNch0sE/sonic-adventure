@@ -75,6 +75,10 @@ The Dreamcast's PowerVR sorts see-through surfaces **for each pixel**, in hardwa
 3. **Sort** from the farthest. [`order.c`](../../engine/vita/order.c) is a radix sort: four passes over the bytes of the depth, with no comparisons. The merge sort before it guessed branches wrong about half the time and took twice as long.
 4. **Batch.** A triangle joins an earlier batch that looks the same if nothing drawn between them touches it on the screen. That took Sky Deck from 2,029 draw calls to 805.
 
+### Not everything called see-through is
+
+The title's rippling water is 4,000 triangles, blended at 254 of 255. Sorting them took core 1 to 15.9 ms of the 16.7 it has for a picture there. A material that hides at least 254 of 255 of what lies behind it, under a texture with no transparency, is now drawn as solid. No color differs by more than a step, and the title takes 3.0 ms.
+
 ### Solid pixels first
 
 Sorting by triangle still fails where two surfaces almost touch, such as Sonic's pupils on the whites of his eyes. A material like that is mostly solid with a soft rim. So its fully solid pixels are drawn first, with depth, by a shader variant that discards the rest. Then the whole is drawn again in the sorted list. For a solid pixel, that gives what the PowerVR gives.

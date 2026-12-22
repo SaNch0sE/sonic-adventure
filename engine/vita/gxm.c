@@ -42,7 +42,7 @@ int gxm_gpu_time;
 static struct {
     uint32_t pictures, draws, sets, shaders, errors, palettes;
     uint32_t lights, sprites, strips, pink; /* the CPU's, and sets whose texture is lacking */
-    uint32_t runs, sorted, pieces, cut;
+    uint32_t runs, sorted, pieces, cut, hiding;
     uint32_t made; /* textures made on core 1 */
     unsigned long long reading, swapping, making, drawing_ms, resting;
     unsigned long long finishing; /* gxm_gpu_time's waits */
@@ -741,6 +741,18 @@ static int solid_first(const sa_cap_material *m, uint32_t fog)
            m->alpha == 255 && (fog & 3U) != 3;
 }
 
+/* a set's alpha where it hides what lies behind it (cut_hides), and so needs no place in the blend list */
+static int hides(const sa_cap_material *m, uint32_t alpha)
+{
+    uint32_t width, height, format = TEXELS_565, levels, linear;
+    const struct gxm_texture *t = m->flags & SA_MAT_TEXTURE ? texture_of(m->texture) : NULL;
+
+    if (t) {
+        textures_texels(t, &width, &height, &format, &levels, &linear);
+    }
+    return (t || !(m->flags & SA_MAT_TEXTURE)) && cut_hides(m, alpha, format);
+}
+
 /* set what differs, and draw count of indices. uniforms and palettes are the models' */
 static void put(const struct look *look, int under, const void *stream, const void *uniforms_at, const void *palettes,
                 const uint16_t *indices, uint32_t count)
@@ -1168,7 +1180,18 @@ static void on_draw_timed(const sa_draw *d, struct scene_mesh *mesh, const struc
                 ofs[0] = ofs[1] = ofs[2] = ofs[3] = 1.0F;
             }
         }
-        struct look what = look_of(m, MODELS, sh->fog, sh->depth, no_write);
+        sa_cap_material solid_one;
+        uint32_t depth = sh->depth;
+
+        if (blend && !no_write && (sh->fog & 3U) != 3 && hides(m, (uint32_t)(add[3] * 255.0F + 0.5F))) {
+            solid_one = *m;
+            solid_one.flags &= (uint16_t)~SA_MAT_BLEND;
+            m = &solid_one;
+            depth = SA_DEPTH_GEQUAL; /* nearer or level, as the blend list tests */
+            blend = 0;
+            told.hiding++;
+        }
+        struct look what = look_of(m, MODELS, sh->fog, depth, no_write);
         const void *made = uniforms_put(u);
 
         if (!made) {
@@ -1989,5 +2012,6 @@ void gxm_report(void)
             told.shaders, told.palettes, told.errors);
     fprintf(stderr, "picture: a picture sorted %u triangles, %u cut, in %u batches\n", told.sorted / told.pictures, told.cut / told.pictures,
             told.pieces / told.pictures);
+    fprintf(stderr, "picture: %u see-through sets hid what lay behind and drew as the opaque\n", told.hiding);
     fprintf(stderr, "picture: the game's core waited %.2f ms a picture\n", (double)gxm_waited / 1000 / told.pictures);
 }

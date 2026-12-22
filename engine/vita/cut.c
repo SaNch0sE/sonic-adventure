@@ -1,5 +1,7 @@
 #include "cut.h"
 
+#include "texels.h"
+
 #include <math.h>
 
 /* from 1, where the GPU clips, each slab is an eighth of its depth thick, and 8 at least */
@@ -12,6 +14,12 @@ int cut_wanted(float low, float high)
 {
     low = low > 1.0F ? low : 1.0F;
     return high - low > 1.5F * (beyond(low) - low);
+}
+
+int cut_hides(const sa_cap_material *m, uint32_t alpha, uint32_t format)
+{
+    return m->flags & SA_MAT_BLEND && m->src == SA_BLEND_SRC_ALPHA && m->dst == SA_BLEND_INV_SRC_ALPHA && alpha >= 254 &&
+           (!(m->flags & SA_MAT_TEXTURE) || format == TEXELS_565);
 }
 
 struct corner {

@@ -5,6 +5,7 @@
 #include <stdlib.h>
 
 #include "cut.h"
+#include "texels.h"
 
 static float some(float low, float high) { return low + (high - low) * (float)rand() / (float)RAND_MAX; }
 static double turned(const struct scene_vertex *t)
@@ -59,6 +60,20 @@ static double inside(const struct scene_vertex *t)
     return sum;
 }
 
+/* cut_hides takes the title's water, and nothing that shows what lies behind */
+static uint32_t hides_wrong(void)
+{
+    sa_cap_material water = {.flags = SA_MAT_TEXTURE | SA_MAT_BLEND, .src = SA_BLEND_SRC_ALPHA, .dst = SA_BLEND_INV_SRC_ALPHA};
+    sa_cap_material plain = water, glow = water, solid = water;
+
+    plain.flags = SA_MAT_BLEND;
+    glow.dst = SA_BLEND_ONE;
+    solid.flags = SA_MAT_TEXTURE;
+    return !cut_hides(&water, 254, TEXELS_565) + !cut_hides(&water, 255, TEXELS_565) + !cut_hides(&plain, 254, TEXELS_4444) +
+           cut_hides(&water, 253, TEXELS_565) + cut_hides(&water, 255, TEXELS_1555) + cut_hides(&water, 255, TEXELS_4444) +
+           cut_hides(&water, 255, TEXELS_8888) + cut_hides(&glow, 255, TEXELS_565) + cut_hides(&solid, 255, TEXELS_565);
+}
+
 int main(void)
 {
     static struct scene_vertex out[900];
@@ -104,5 +119,7 @@ int main(void)
     printf("200000 triangles, %u cut, %u pieces, at most %u; bad: %u turned, %u thick, %u misplaced, %u uvs, %u areas, "
            "%u past the edges\n",
            cut, pieces, most, turn, thick, place, uv, area, edge);
-    return turn || thick || place || uv || area || edge;
+    uint32_t hides = hides_wrong();
+    printf("cut_hides: %u wrong of 9\n", hides);
+    return hides || turn || thick || place || uv || area || edge;
 }

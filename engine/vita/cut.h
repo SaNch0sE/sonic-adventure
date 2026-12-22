@@ -18,6 +18,11 @@ int cut_wanted(float low, float high);
  * edges, three vertices each to out, and their depths to zs, and returns their count, at most most */
 uint32_t cut_triangle(const struct scene_vertex corner[3], const float at[3][3], struct scene_vertex *out, float *zs,
                       uint32_t most);
+/* whether a see-through set hides what lies behind it: blended by its alpha, which is 254 of 255 or more, under no
+ * texture or one of format (texels.h) with no alpha of its own. the title's water is so, 4,000 triangles at 254. drawn
+ * as the opaque are, it differs by a step of a color at most, and the sort never sees it. alpha is what the set's points
+ * take, and format is any where it has no texture */
+int cut_hides(const sa_cap_material *m, uint32_t alpha, uint32_t format);
 #ifdef __cplusplus
 }
 #endif
