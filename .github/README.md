@@ -42,12 +42,19 @@ This project isn't affiliated with or endorsed by SEGA.
 
 ## Installing
 
-1. Install `SonicAdventure.vpk` from the
-   [latest release](https://github.com/SaNch0sE/sonic-adventure/releases/latest)
-   with VitaShell.
-2. Copy your whole disc dump (the `.gdi` and every track file) to
+You make the app on a PC from your own disc. The PC needs Python 3
+and [Pillow](https://pypi.org/project/pillow/).
+
+1. Get this repository at the
+   [latest release](https://github.com/SaNch0sE/sonic-adventure/releases/latest)'s
+   tag, and unpack that release's `maker-kit.zip` into `tools/maker/`, so its
+   files sit in `tools/maker/kit/`.
+2. Run `python3 tools/maker/maker.py DISC.gdi "Sonic Adventure.vpk"`, where
+   `DISC.gdi` is your disc dump. It checks the disc, then makes the vpk.
+3. Install the vpk with VitaShell.
+4. Copy your whole disc dump (the `.gdi` and every track file) to
    `ux0:data/sonicadventure/disk/`.
-3. Start the game. Each start reads the game's data from the disc behind a
+5. Start the game. Each start reads the game's data from the app behind a
    short loading screen.
 
 If you installed an earlier build, delete it first: the Vita only takes an
@@ -138,16 +145,15 @@ Everything lives in `ux0:data/sonicadventure/`:
 | `shaders.bin` | compiled shaders, made on the first start |
 | `log.txt` | the last run's log, useful in bug reports |
 
-## Making the vpk from your disc
+## How it works
 
-The release's vpk is made from a disc by the maker in `tools/maker/`. To
-make it yourself, unpack the release's `maker-kit.zip` into `tools/maker/`
-and run, with Python 3:
+[The Vita port, inside](../docs/vita/README.md) explains the port: how the
+game's code works, how it draws with GXM, the sound, the original's quirks and
+our patches, and how to build and test it.
 
-    python3 tools/maker/maker.py DISC.gdi "Sonic Adventure.vpk"
-
-The kit holds the app's program and the recipe, which says where on the
-disc each byte of the game's data lies. It holds no byte of the disc.
+The release's kit holds the app's program and a recipe, which says where on
+the disc each byte of the game's data lies. It holds no byte of the disc.
+[More on that](../docs/vita/development.md#how-a-release-holds-no-game-data).
 
 ## Building from source
 
