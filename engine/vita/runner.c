@@ -57,6 +57,7 @@
 #include "image.h"
 #include "pad.h"
 #include "pace.h"
+#include "../sa1/debug.h"
 #include "../sa1/panel.h"
 #include "../sa1/settings_ini.h"
 #include "native.h"
@@ -298,6 +299,9 @@ static void vsync_pass(int game)
     }
     if (game && vsync_function) {
         vsync_function();
+    }
+    if (game) {
+        sa1_debug_vsync();
     }
     if (trace_every && native_vsyncs % trace_every == 0) {
         uint32_t game = native_fpu_host();
@@ -775,6 +779,9 @@ static int run(SceSize size, void *unused)
         if (native_picture_sink == gxm_picture) {
             native_panel_draw = gxm_hold_show;
             native_panel_graphics = 1;
+#ifndef GAMEDATA_STAND_IN
+            sa1_debug_open(DIRECTORY "/debug-spot.txt");
+#endif
             filter_drawn = 1;
         }
         told_memory("with the picture");

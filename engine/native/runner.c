@@ -44,6 +44,7 @@
 #endif
 
 #include "native.h"
+#include "../sa1/debug.h"
 #include "../sa1/panel.h"
 
 #define RAM_SIZE 0x01000000
@@ -270,6 +271,9 @@ static void vsync_pass(int game)
     native_vsyncs++;
     if (native_pace) {
         native_pace();
+    }
+    if (game) {
+        sa1_debug_vsync();
     }
     if (game && vsync_function) {
         vsync_function();

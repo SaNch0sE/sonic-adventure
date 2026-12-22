@@ -319,6 +319,10 @@ MARKED_SITES = {
         ('    void **keys = (void **)anim->blend->motion->mdata;',
          f'    void *{MARK} *keys = (void *{MARK} *)anim->blend->motion->mdata;') if LATER else
         ('    void **keys = (void **)motion->mdata;', f'    void *{MARK} *keys = (void *{MARK} *)motion->mdata;'),
+        # a fall out of the stage, for the debug tab's log (engine/sa1/debug.h)
+        ('static void player_fall_cry(Uint8 player)\n{\n    struct task_work *work = player_work[player];\n',
+         'static void player_fall_cry(Uint8 player)\n{\n    struct task_work *work = player_work[player];\n'
+         '    extern void sa1_debug_fell(int player);\n    sa1_debug_fell(player);\n'),
     ],
     # a message file's runs of lines, which script.c walks, by its
     # declaration and its definition

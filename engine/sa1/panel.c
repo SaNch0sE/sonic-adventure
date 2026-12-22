@@ -13,6 +13,7 @@
 #pragma clang diagnostic ignored "-Wmain-return-type"
 #include "main.h"
 #pragma clang diagnostic pop
+#include "debug.h"
 #include "filters.h"
 #include "native.h"
 #include "panel.h"
@@ -22,8 +23,6 @@
 #include "system/port.h"
 
 enum panel_state { PANEL_CLOSED, PANEL_PAUSING, PANEL_OPEN };
-
-enum { TAB_DISPLAY, TAB_GRAPHICS };
 
 enum { ROW_ASPECT, DISPLAY_ROWS };
 
@@ -41,6 +40,7 @@ int (*native_panel_draw)(const struct panel_view *view);
 int native_panel_graphics;
 
 static enum panel_state state;
+static enum panel_page pages[PANEL_TABS];
 static uint32_t last_held;
 static unsigned long opened_at, pausing_at;
 static int paused;
@@ -55,7 +55,7 @@ static uint32_t watched;
 static struct panel_view shown = {
     .title = "Settings",
     .tabs = 1,
-    .tab_name = {"Display", "Graphics"},
+    .page = PAGE_DISPLAY,
     .rows = DISPLAY_ROWS,
     .label = {"Aspect ratio"},
     .bar = {-1, -1, -1, -1, -1, -1, -1, -1},
@@ -100,13 +100,18 @@ static int graphics_rows(void)
 /* the shown tab's rows, with the cursor kept on one of them */
 static void lay_out(void)
 {
-    shown.rows = shown.tab == TAB_GRAPHICS ? graphics_rows() : DISPLAY_ROWS;
+    shown.page = pages[shown.tab];
+    shown.rows = shown.page == PAGE_GRAPHICS ? graphics_rows()
+                 : shown.page == PAGE_DEBUG  ? DEBUG_ROWS
+                                             : DISPLAY_ROWS;
     if (shown.cursor >= shown.rows) {
         shown.cursor = shown.rows - 1;
     }
-    if (!native_panel_graphics) {
+    if (shown.page == PAGE_DEBUG) {
+        shown.hint = "L/R: tab   Up/Down: choose   Cross: do it   Circle/Select: close";
+    } else if (shown.tabs == 1) {
         shown.hint = "Left/Right: change   Circle/Select: close";
-    } else if (shown.tab == TAB_GRAPHICS) {
+    } else if (shown.page == PAGE_GRAPHICS) {
         shown.hint = "L/R: tab   Left/Right: change   Cross: reset   Circle/Select: close";
     } else {
         shown.hint = "L/R: tab   Left/Right: change   Circle/Select: close";
@@ -115,13 +120,15 @@ static void lay_out(void)
 
 static void switch_tab(int tab)
 {
-    if (shown.tab == tab) {
+    static const char *const names[] = {"debug", "display", "graphics"};
+
+    if (tab < 0 || tab >= shown.tabs) {
         return;
     }
     shown.tab = tab;
     shown.cursor = 0;
     lay_out();
-    fprintf(stderr, "panel: tab %s\n", tab == TAB_GRAPHICS ? "graphics" : "display");
+    fprintf(stderr, "panel: tab %s\n", names[shown.page]);
 }
 
 static void open_panel(void)
@@ -130,9 +137,19 @@ static void open_panel(void)
     opened_at = native_vsyncs;
     aspect = aspect_at_open = port_toggles[TOGGLE_WIDE] ? 1 : 0;
     work = port_filter;
-    shown.tabs = native_panel_graphics ? 2 : 1;
-    shown.tab = TAB_DISPLAY;
-    shown.cursor = ROW_ASPECT;
+    shown.tabs = 0;
+    if (sa1_debug_on) {
+        shown.tab_name[shown.tabs] = "Debug";
+        pages[shown.tabs++] = PAGE_DEBUG;
+    }
+    shown.tab_name[shown.tabs] = "Display";
+    pages[shown.tabs++] = PAGE_DISPLAY;
+    if (native_panel_graphics) {
+        shown.tab_name[shown.tabs] = "Graphics";
+        pages[shown.tabs++] = PAGE_GRAPHICS;
+    }
+    shown.tab = 0;
+    shown.cursor = 0;
     lay_out();
     fprintf(stderr, "panel: open (%s)\n", paused ? "pause" : "menu");
 }
@@ -282,15 +299,21 @@ int sa1_panel_vsync(uint32_t held)
     if (press & PDD_DGT_KD) {
         shown.cursor = (shown.cursor + 1) % shown.rows;
     }
-    if (native_panel_graphics) {
-        if (press & PDD_DGT_TR) {
-            switch_tab(TAB_GRAPHICS);
-        }
-        if (press & PDD_DGT_TL) {
-            switch_tab(TAB_DISPLAY);
-        }
+    if (press & PDD_DGT_TR) {
+        switch_tab(shown.tab + 1);
     }
-    if (shown.tab == TAB_GRAPHICS) {
+    if (press & PDD_DGT_TL) {
+        switch_tab(shown.tab - 1);
+    }
+    if (shown.page == PAGE_DEBUG) {
+        if ((press & PDD_DGT_TA) && sa1_debug_do(shown.cursor)) {
+            close_panel();
+            return 0;
+        }
+        if (press & (PDD_DGT_KL | PDD_DGT_KR)) {
+            sa1_debug_change(shown.cursor);
+        }
+    } else if (shown.page == PAGE_GRAPHICS) {
         if (press & PDD_DGT_KL) {
             graphics_change(-1);
         }
@@ -346,12 +369,21 @@ static void graphics_view(void)
 
 const struct panel_view *sa1_panel_view(void)
 {
-    if (shown.tab == TAB_GRAPHICS) {
+    if (shown.page == PAGE_GRAPHICS) {
         graphics_view();
+        return &shown;
+    }
+    if (shown.page == PAGE_DEBUG) {
+        for (int i = 0; i < DEBUG_ROWS; i++) {
+            shown.bar[i] = -1;
+            shown.fixed[i] = i != DEBUG_LOG;
+            sa1_debug_row(i, &shown.label[i], &shown.value[i]);
+        }
         return &shown;
     }
     shown.label[ROW_ASPECT] = "Aspect ratio";
     shown.value[ROW_ASPECT] = aspects[aspect];
     shown.bar[ROW_ASPECT] = -1;
+    shown.fixed[ROW_ASPECT] = 0;
     return &shown;
 }

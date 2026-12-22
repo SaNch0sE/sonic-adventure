@@ -1452,25 +1452,27 @@ static void arrow(float x, float y, int way, unsigned color)
     vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES, v, 3);
 }
 
-/* the tabs, "Display | Graphics", the shown one white, from x along the line at y. right: x is where they end */
+/* the tabs, as "Display | Graphics", the shown one white, from x along the line at y. right: x is where they end */
 static void tab_bar(const struct panel_view *view, int x, int y, int right)
 {
     static const char sep[] = " | ";
     const float size = 1.1F;
-    const int wide = vita2d_pgf_text_width(panel_font, size, view->tab_name[0]) +
-                     vita2d_pgf_text_width(panel_font, size, sep) +
-                     vita2d_pgf_text_width(panel_font, size, view->tab_name[1]);
+    int wide = 0;
 
+    for (int t = 0; t < view->tabs; t++) {
+        wide += vita2d_pgf_text_width(panel_font, size, view->tab_name[t]);
+        wide += t ? vita2d_pgf_text_width(panel_font, size, sep) : 0;
+    }
     if (right) {
         x -= wide;
     }
-    for (int t = 0; t < 2; t++) {
-        vita2d_pgf_draw_text(panel_font, x, y, t == view->tab ? 0xffffffffU : 0xff808080U, size, view->tab_name[t]);
-        x += vita2d_pgf_text_width(panel_font, size, view->tab_name[t]);
-        if (t == 0) {
+    for (int t = 0; t < view->tabs; t++) {
+        if (t) {
             vita2d_pgf_draw_text(panel_font, x, y, 0xff808080U, size, sep);
             x += vita2d_pgf_text_width(panel_font, size, sep);
         }
+        vita2d_pgf_draw_text(panel_font, x, y, t == view->tab ? 0xffffffffU : 0xff808080U, size, view->tab_name[t]);
+        x += vita2d_pgf_text_width(panel_font, size, view->tab_name[t]);
     }
 }
 
@@ -1486,12 +1488,13 @@ static void row_value(const char *value, int x, int y, int at, unsigned color)
     }
 }
 
-/* the Display tab, and the panel without tabs: the box in the middle, as it always was */
+/* the Display and Debug tabs, and the panel without tabs: the box in the middle, taller past two rows */
 static void display_box(const struct panel_view *view)
 {
-    const float left = (SCREEN_W - BOX_W) / 2.0F, top = (SCREEN_H - BOX_H) / 2.0F;
+    const int height = BOX_H + (view->rows > 2 ? (view->rows - 2) * 36 : 0);
+    const float left = (SCREEN_W - BOX_W) / 2.0F, top = (SCREEN_H - height) / 2.0F;
 
-    vita2d_draw_rectangle(left, top, BOX_W, BOX_H, 0xe6000000U); /* black, 90% */
+    vita2d_draw_rectangle(left, top, BOX_W, height, 0xe6000000U); /* black, 90% */
     vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)top + 44, 0xffffffffU, 1.4F, view->title);
     if (view->tabs > 1) {
         tab_bar(view, (int)(left + BOX_W) - 28, (int)top + 44, 1);
@@ -1503,11 +1506,11 @@ static void display_box(const struct panel_view *view)
 
         vita2d_pgf_draw_text(panel_font, (int)left + 40, y, color, 1.1F, view->label[i]);
         if (view->value[i]) {
-            row_value(view->value[i], (int)left + 300, y, at, color);
+            row_value(view->value[i], (int)left + 300, y, at && !view->fixed[i], color);
         }
     }
     if (view->hint) {
-        vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)(top + BOX_H) - 20, 0xffa0a0a0U, 0.9F, view->hint);
+        vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)(top + height) - 20, 0xffa0a0a0U, 0.9F, view->hint);
     }
 }
 
@@ -1580,7 +1583,7 @@ static void graphics_box(const struct panel_view *view)
 int gxm_hold_show(const struct panel_view *view)
 {
     const struct filter_choice *choice = view->graphics;
-    const int graphics = view->tabs > 1 && view->tab == 1;
+    const int graphics = view->page == PAGE_GRAPHICS;
     unsigned long long before;
     SceGxmContext *c;
     int through = 0;

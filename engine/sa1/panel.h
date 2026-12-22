@@ -19,9 +19,10 @@
  * and the panel then opens only if the stage is paused; else it is refused.
  * the panel closes on Circle or Select, and leaves the game's pause screen up.
  *
- * where native_panel_graphics is set (the Vita), the panel has two tabs: it
- * opens on Display, and R goes to Graphics, L back. the game, frozen, never
- * sees those presses. Graphics edits a copy of port_filter, which the close
+ * where native_panel_graphics is set (the Vita), the panel has two tabs,
+ * Display and Graphics, and a development build puts Debug (debug.h) ahead
+ * of them. it opens on the first, R goes to the next and L back. the game,
+ * frozen, never sees those presses. Graphics edits a copy of port_filter, which the close
  * keeps where it changed */
 #ifndef SA1_PANEL_H
 #define SA1_PANEL_H
@@ -31,6 +32,9 @@
 /* the vsyncs the game runs between its pause and the panel's opening */
 #define PANEL_PAUSE_VSYNCS 30
 #define PANEL_ROWS 8
+#define PANEL_TABS 3
+
+enum panel_page { PAGE_DEBUG, PAGE_DISPLAY, PAGE_GRAPHICS };
 
 struct filter_choice;
 
@@ -39,10 +43,12 @@ struct filter_choice;
 struct panel_view {
     const char *title;
     int tabs, tab;
-    const char *tab_name[2];
+    const char *tab_name[PANEL_TABS];
+    enum panel_page page; /* the shown tab's */
     int rows, cursor;
     const char *label[PANEL_ROWS], *value[PANEL_ROWS];
     int bar[PANEL_ROWS]; /* -1, or 0-100 drawn as a bar */
+    int fixed[PANEL_ROWS]; /* 1 where Left and Right don't change the row */
     const struct filter_choice *graphics; /* the panel's working choice, for the preview */
     const char *hint;
 };
