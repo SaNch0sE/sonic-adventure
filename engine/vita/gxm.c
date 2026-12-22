@@ -37,6 +37,7 @@
 #define PALETTE_WORDS (SA_PALETTES * SA_PALETTE_ENTRIES * 2 + SA_UNLIT_OFFSETS)
 
 unsigned long long gxm_waited;
+volatile unsigned gxm_took;
 int gxm_gpu_time;
 
 static struct {
@@ -1350,7 +1351,7 @@ int gxm_wait(void)
  * screen, as the game's own, unfiltered. either is drawn through the panel's working filter (its Graphics tab), live,
  * or plain where that is Off. a filter picked over the copy moves the copy into the offscreen picture, which the
  * filter's first pick makes, and gives the copy back: video memory is short with a filter on */
-#define BOX_W 560
+#define BOX_W 608
 #define BOX_H 220
 #define SIDE_W 384 /* the Graphics tab's box: the screen's left 40 % */
 static vita2d_texture *held_picture; /* the copy, only while the panel shows */
@@ -1878,7 +1879,9 @@ static int draw_thread(SceSize size, void *unused)
         sceKernelWaitSema(given, 1, NULL);
         before = sceKernelGetSystemTimeWide();
         scene_take(&sink, hand[at].records, hand[at].bytes);
-        told.reading += sceKernelGetSystemTimeWide() - before;
+        before = sceKernelGetSystemTimeWide() - before;
+        gxm_took = (unsigned)before;
+        told.reading += before;
         window_tell();
         at ^= 1;
         sceKernelSignalSema(taken, 1);

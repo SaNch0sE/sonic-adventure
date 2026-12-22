@@ -86,8 +86,13 @@ movies.
 | Setting | Values |
 |---|---|
 | Aspect ratio | 4:3 (original), 16:9 |
+| Frame rate | 30 fps (original), 60 fps (experimental) |
 
 Menus, movies and attract demos always show 4:3, as on the Dreamcast.
+
+60 fps draws twice as many pictures in stages and fields. The game runs at the
+same speed. In heavy places it goes back to 30 by itself, and returns to 60 when
+it can.
 
 **Graphics**
 
@@ -111,6 +116,7 @@ writes and you can also edit by hand:
 
     [video]
     aspect = 16:9        ; 4:3 (original) or 16:9
+    fps = 30             ; 30 (original) or 60 (experimental)
 
     [graphics]
     filter = slot-mask   ; off, trinitron, slot-mask, shadow-mask or sharp

@@ -19,4 +19,11 @@ static inline int pace_late(unsigned long long due, unsigned long long at)
 {
     return due && at >= due + PACE_VSYNC;
 }
+
+/* the time since the last vsync, where the next is due at due, in syTmrGetCount's counts of 1.28 microseconds. work that
+ * runs past the next goes on counting */
+static inline unsigned pace_past(unsigned long long due, unsigned long long at)
+{
+    return due && at + PACE_VSYNC > due ? (unsigned)((at + PACE_VSYNC - due) * 25 / 32) : 0;
+}
 #endif

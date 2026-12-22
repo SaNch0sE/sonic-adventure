@@ -3707,6 +3707,17 @@ void present_step(void)
     Uint8 run;
 
     overlay_mark(frame_step == 0 ? MARK_STEP0_END : MARK_LATER_END);
+#ifndef DREAMCAST
+    /* a host's step 1 waits for the middle vsync, which a console's flip has
+     * waited out by here. the wait is no work of the step's */
+    if (frame_step == 1 &&
+        (Sint32)(step1_start - _nj_wait_vsync_out_) < VSYNC_COUNTS) {
+        step1_start = _nj_wait_vsync_out_ + VSYNC_COUNTS;
+        if ((Sint32)(now - step1_start) < 0) {
+            step1_start = now;
+        }
+    }
+#endif
     if (frame_step == 1 && frame_split && step0_cost != 0) {
         step1_share = (now - step1_start) * WHOLE_SHARE / step0_cost;
     }

@@ -219,6 +219,20 @@ void sa1_wide_set(int on);
  * to 16:9. NULL where nothing keeps it */
 extern void (*sa1_wide_changed)(int on);
 void sa1_fast_on(void);
+/* 60 fps on or off, for the settings panel, and its change as sa1_wide_changed
+ * has 16:9's */
+void sa1_fast_set(int on);
+extern void (*sa1_fast_changed)(int on);
+/* the split frame's figures (src/system/present.c) from a host that times
+ * its work. native_count_past gives the counts since the last vsync, which
+ * syTmrGetCount adds, and is null where the count moves at vsyncs alone.
+ * sa1_fast_wanted is 1 while the game asks for 60. sa1_render_took takes the
+ * last picture's time to draw, in counts of 1.28 us, as Kamui times a
+ * render. sa1_fast_report tells how many frames showed both pictures */
+extern uint32_t (*native_count_past)(void);
+int sa1_fast_wanted(void);
+void sa1_render_took(uint32_t counts);
+void sa1_fast_report(FILE *stream);
 /* play.c's figures for the readout, the port's on-screen timing display.
  * waited_ns is the time the game's thread waited out vsyncs. device_ns is
  * the device's time for the last picture it timed. late counts the vsyncs

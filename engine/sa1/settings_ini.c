@@ -162,7 +162,7 @@ static void read_controls(struct controls *c, const struct parsed *k)
 
 int settings_ini_load(const char *path, struct port_settings *out)
 {
-    out->wide = 0;
+    out->wide = out->fast = 0;
     filter_defaults(&out->graphics);
     controls_defaults(&out->controls);
     size_t len;
@@ -179,6 +179,8 @@ int settings_ini_load(const char *path, struct port_settings *out)
                    : name_is(r.ns, r.ne, "controls") ? 3 : 0;
         else if (kind == LINE_KEY && sect == 1 && name_is(r.ns, r.ne, "aspect"))
             out->wide = r.ve - r.vs == 4 && !memcmp(r.vs, "16:9", 4);
+        else if (kind == LINE_KEY && sect == 1 && name_is(r.ns, r.ne, "fps"))
+            out->fast = name_is(r.vs, r.ve, "60");
         else if (kind == LINE_KEY && sect == 2)
             read_graphics(&out->graphics, &r);
         else if (kind == LINE_KEY && sect == 3)
@@ -287,6 +289,7 @@ static void write_settings(struct text *t, const struct port_settings *s)
     char key[64];
 
     set_key(t, "video", "aspect", s->wide ? "16:9" : "4:3");
+    set_key(t, "video", "fps", s->fast ? "60" : "30");
     set_key(t, "graphics", "filter", filter_key(s->graphics.filter));
     for (int f = FILTER_TRINITRON; f < FILTERS; f++)
         for (int r = 0; r < TUNES; r++)

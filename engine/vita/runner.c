@@ -57,6 +57,7 @@
 #include "image.h"
 #include "pad.h"
 #include "pace.h"
+#include "sa_engine.h"
 #include "../sa1/debug.h"
 #include "../sa1/panel.h"
 #include "../sa1/settings_ini.h"
@@ -93,6 +94,8 @@ static unsigned long dolphin_from;
 static char disc[256], keys[256], card[256], wav[256], gamedata[256], settings_file[256];
 /* wide= in run.txt, which wins over the settings file */
 static int wide_given;
+/* fast= likewise: 60 fps */
+static int fast, fast_given;
 /* filter= in run.txt: the filter's index, -1 where none was given */
 static int filter_given = -1;
 /* the picture goes to the screen through gxm, so a filter can apply */
@@ -242,6 +245,7 @@ static void end_run(const char *why, int status)
     tell_times();
     if (pace) {
         fprintf(stderr, "pace: %lu of %lu vsyncs came late\n", vsyncs_late, native_vsyncs);
+        sa1_fast_report(stderr);
     }
     fprintf(stderr, "end: %d\n", status);
     fflush(stderr);
@@ -281,6 +285,41 @@ static void wait_vsync(void)
         vsyncs_late += (unsigned long)pace_late(vsync_due, at);
     }
     vsync_due = pace_next(vsync_due, at);
+}
+
+/* ---- 60 fps: a frame of play may show two pictures (src/system/present.c), where its two halves and core 1's drawing
+ * fit. the frame's end asks for it here, and the clock moves between the vsyncs while it does ---- */
+static uint32_t count_past(void)
+{
+    static uint32_t last;
+    static unsigned long at_vsync;
+    uint32_t past = pace && sa1_fast_wanted() ? pace_past(vsync_due, now()) : 0;
+
+    /* a beat that starts afresh after a late vsync never turns the count back */
+    if (native_vsyncs != at_vsync) {
+        uint32_t passed = (uint32_t)((native_vsyncs - at_vsync) * 13034);
+
+        last = last > passed ? last - passed : 0;
+        at_vsync = native_vsyncs;
+    }
+    if (past < last) {
+        past = last;
+    }
+    last = past;
+    return past;
+}
+
+sa_result __wrap_sa_present_mode(sa_engine *engine, const sa_mode *asked, sa_mode *applied);
+sa_result __wrap_sa_present_mode(sa_engine *engine, const sa_mode *asked, sa_mode *applied)
+{
+    (void)engine;
+    *applied = *asked;
+    /* unpaced, the clock says nothing of the time */
+    if (!pace) {
+        applied->rate = 30;
+    }
+    sa1_render_took((uint32_t)(gxm_took * 25ULL / 32));
+    return SA_OK;
 }
 
 /* a vsync's count, wait, reports and the run's end, with the game's vsync
@@ -568,6 +607,7 @@ static void settings(void)
         else if (!strcmp(line, "pace")) pace = atoi(value);
         else if (!strcmp(line, "math")) check_math = atoi(value);
         else if (!strcmp(line, "wide")) wide = atoi(value), wide_given = 1;
+        else if (!strcmp(line, "fast")) fast = atoi(value), fast_given = 1;
         else if (!strcmp(line, "settings")) snprintf(settings_file, sizeof settings_file, "%s", value);
         else if (!strcmp(line, "pad")) live_pad = atoi(value);
         else if (!strcmp(line, "soundlog")) sound_log = atoi(value);
@@ -619,6 +659,17 @@ static void settings_wide_save(int on)
     settings_ini_load(vita_settings_path, &now);
     now.wide = on;
     fprintf(stderr, "settings: %s aspect %s, %s\n", vita_settings_path, on ? "16:9" : "4:3",
+            settings_ini_save(vita_settings_path, &now) ? "saved" : "not saved");
+}
+
+/* and 60 fps */
+static void settings_fast_save(int on)
+{
+    struct port_settings now;
+
+    settings_ini_load(vita_settings_path, &now);
+    now.fast = on;
+    fprintf(stderr, "settings: %s fps %s, %s\n", vita_settings_path, on ? "60" : "30",
             settings_ini_save(vita_settings_path, &now) ? "saved" : "not saved");
 }
 
@@ -819,6 +870,10 @@ static int run(SceSize size, void *unused)
         file_filter = loaded.graphics;
         have_file = 1;
         sa1_wide_changed = settings_wide_save;
+        if (!fast_given) {
+            fast = loaded.fast;
+        }
+        sa1_fast_changed = settings_fast_save;
         port_controls = loaded.controls;
         sa1_controls_changed = settings_controls_save;
     }
@@ -832,6 +887,9 @@ static int run(SceSize size, void *unused)
         /* the saves' own 16:9 flag is never read here */
         sa1_wide_set(0);
     }
+    native_count_past = count_past;
+    sa1_fast_set(fast);
+    fprintf(stderr, "settings: %s fps\n", fast ? "60" : "30");
     native_threads_reserve();
     if ((lacking = sa1_statics_find())) {
         fprintf(stderr, "sa1: no name %s\n", lacking);

@@ -9,6 +9,7 @@
  * the overlay goes over the first, where present.c draws it. it goes over each
  * frame's last picture as frame_wait begins. that one shows the overlay as the
  * last frame's end left it */
+#include <kmistat.h>
 #include <ninja.h>
 #include <string.h>
 #include <time.h>
@@ -49,6 +50,9 @@
 extern Uint8 _nj_debug_char_[];
 
 struct sa1_figures sa1_figures;
+
+/* the frames of the run by what each showed, for sa1_fast_report */
+static unsigned fast_frames[SHOWNS];
 
 /* the note's text, its vsyncs left, and the vsyncs it has faded in */
 static struct {
@@ -223,6 +227,7 @@ void overlay_end(Uint32 wait, Uint32 busy, int late)
     int vsyncs = frame_interval + late;
     int most;
 
+    fast_frames[present_shown(late)]++;
     (void)wait;
     (void)busy;
     if (stage_current != act_stage || act_current != act_act) {
@@ -348,8 +353,40 @@ void sa1_wide_on(void)
     sa1_wide_set(1);
 }
 
+void (*sa1_fast_changed)(int on);
+
+void sa1_fast_set(int on)
+{
+    port_toggles[TOGGLE_FAST] = on ? TRUE : FALSE;
+    port_chosen[TOGGLE_FAST] = TRUE;
+}
+
 void sa1_fast_on(void)
 {
-    port_toggles[TOGGLE_FAST] = TRUE;
-    port_chosen[TOGGLE_FAST] = TRUE;
+    sa1_fast_set(1);
+}
+
+int sa1_fast_wanted(void)
+{
+    return port_split_wanted;
+}
+
+void sa1_render_took(uint32_t counts)
+{
+    kmiIntStatisticData.render_time = counts;
+}
+
+void sa1_fast_report(FILE *stream)
+{
+    static const char *const names[SHOWNS] = {
+        "not asked", "both",  "engaging", "late",   "stopped", "dropped",
+        "full",      "first", "drawing",  "second", "bitmap",  "no room"};
+
+    fprintf(stream, "fast: frames");
+    for (int i = 0; i < SHOWNS; i++) {
+        if (fast_frames[i]) {
+            fprintf(stream, " %s %u", names[i], fast_frames[i]);
+        }
+    }
+    fprintf(stream, "\n");
 }

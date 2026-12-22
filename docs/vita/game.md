@@ -18,7 +18,7 @@ The port links all of them at once. When the game "loads" a program, [`loads.c`]
 4. send the queued sound commands;
 5. `frame_wait` waits for the screen.
 
-Play is counted in 60ths of a second. A normal frame lasts two vertical blanks and runs **two steps of play for one picture**: the world updates 60 times a second and is drawn 30 times. That is why the port aims at 30 fps. It is the game's own rate, not half of something.
+Play is counted in 60ths of a second. A normal frame lasts two vertical blanks and runs **two steps of play for one picture**: the world updates 60 times a second and is drawn 30 times. That is why the port aims at 30 fps. It is the game's own rate, not half of something. An optional mode [draws twice for each frame](drawing.md#60-fps).
 
 ## Tasks
 

@@ -85,6 +85,18 @@ Sorting by triangle still fails where two surfaces almost touch, such as Sonic's
 
 This is close to the Dreamcast's result, not equal to it. Two see-through triangles that cross each other can still blend in the wrong order.
 
+## 60 fps
+
+Off unless you ask for it: **Frame rate** in the settings menu's Display tab, or `fps = 60` in `settings.ini`. It is the decompilation's own mode ([`present.c`](../../src/system/present.c)), and it works in stages and fields. Menus, scenes and mini-games keep their own rate.
+
+A frame of play still takes two steps in 33.3 ms, so the game runs at its own speed. What changes is the pictures. The first step's picture is shown at the frame's middle. A second is then drawn from what the second step left, without running any more of the game.
+
+**It moves between 30 and 60 by itself.** Before each second picture the game works out whether it will fit: the time of the first step, of the second, of the extra drawing, and of core 1's last picture. Three frames in a row with room to spare turn 60 on. Two misses within a second turn it off.
+
+Those rules need a clock. The port's game clock used to move only at the screen's beats, so every frame looked free. While 60 is on it now counts real time between them. The game also asks core 1 how long its last picture took, where it used to ask the PowerVR.
+
+One difference mattered. On a Dreamcast the second step starts at once. Here it first waits for the screen, and those 7 ms of waiting were counted as work. That kept Emerald Coast at 30 for nine frames in ten. Without them, 82 in 100 frames of the same run showed both pictures.
+
 ## 16:9
 
 The game shows more of the world to the sides, and nothing is stretched. The world is drawn into the screen's full 960 pixels instead of the 725 that 4:3 takes. Menus, movies and attract demos stay 4:3. The rules come from the decompilation ([16:9](../../ENGINE.md#169)). One was added here: when a cutscene's painted backdrop grows to fill the wide screen, its 3D scene grows by the same 4/3. Without it, Sonic stood on the city lights instead of the roof.

@@ -142,10 +142,14 @@ void syFree(void *block)
  * 16.68 ms at Shinobi's 1.28 us a count */
 #define VSYNC_COUNTS 13034
 
-/* the count moves only at the slice's vsyncs, by a vsync's counts at each */
+/* the count moves at the slice's vsyncs, by a vsync's counts at each, and
+ * between them where the host times its work */
+uint32_t (*native_count_past)(void);
+
 uint32_t syTmrGetCount(void)
 {
-    return (uint32_t)(native_vsyncs * VSYNC_COUNTS);
+    return (uint32_t)(native_vsyncs * VSYNC_COUNTS) +
+           (native_count_past ? native_count_past() : 0);
 }
 
 /* Shinobi's SYS_RTC_DATE. the clock counts seconds from the start of 1950 in

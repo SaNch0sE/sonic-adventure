@@ -46,6 +46,7 @@ static struct port_settings made(int wide)
 {
     struct port_settings s;
     s.wide = wide;
+    s.fast = 0;
     filter_defaults(&s.graphics);
     controls_defaults(&s.controls);
     return s;
@@ -114,7 +115,7 @@ static void save_keeps_other_lines(void)
     put("; hi\n[video]\naspect = 4:3 ; c\nfoo = 1\n[x]\ny=2\n");
     CHECK(settings_ini_save(PATH, &s) == 1);
     slurp_back();
-    CHECK(starts("; hi\n[video]\naspect = 16:9 ; c\nfoo = 1\n[x]\ny=2\n"));
+    CHECK(starts("; hi\n[video]\naspect = 16:9 ; c\nfoo = 1\nfps = 30\n[x]\ny=2\n"));
 }
 
 static void save_adds_section(void)
@@ -136,7 +137,7 @@ static void save_adds_key_to_section(void)
     put("[video]\nfoo = 1\n[x]\ny=2\n");
     CHECK(settings_ini_save(PATH, &s) == 1);
     slurp_back();
-    CHECK(starts("[video]\nfoo = 1\naspect = 16:9\n[x]\ny=2\n"));
+    CHECK(starts("[video]\nfoo = 1\naspect = 16:9\nfps = 30\n[x]\ny=2\n"));
 }
 
 static void save_keeps_crlf(void)
@@ -178,6 +179,27 @@ static void new_file_format(void)
     slurp_back();
     CHECK(starts("; Sonic Adventure (Vita) settings. The in-game menu (Select) writes this file.\n"
                        "[video]\naspect = 16:9        ; 4:3 (original) or 16:9\n"));
+}
+
+static void rate_is_30_unless_60_is_asked(void)
+{
+    const char *name = "rate_is_30_unless_60_is_asked";
+    struct port_settings s = made(1), back;
+    CHECK(settings_ini_load("no such file", &back) == 0 && back.fast == 0);
+    put("[video]\naspect = 16:9\n");
+    CHECK(settings_ini_load(PATH, &back) == 1 && back.fast == 0 && back.wide == 1);
+    put("[video]\nfps = 60 ; mine\n");
+    CHECK(settings_ini_load(PATH, &back) == 1 && back.fast == 1 && back.wide == 0);
+    put("[video]\nfps = 120\n");
+    CHECK(settings_ini_load(PATH, &back) == 1 && back.fast == 0);
+    put("[audio]\nfps = 60\n");
+    CHECK(settings_ini_load(PATH, &back) == 1 && back.fast == 0);
+    s.fast = 1;
+    CHECK(settings_ini_save(PATH, &s) == 1 && settings_ini_load(PATH, &back) == 1);
+    CHECK(back.fast == 1 && back.wide == 1);
+    s.fast = 0;
+    CHECK(settings_ini_save(PATH, &s) == 1 && settings_ini_load(PATH, &back) == 1);
+    CHECK(back.fast == 0 && back.wide == 1);
 }
 
 static void duplicate_aspect_last_wins(void)
@@ -304,7 +326,7 @@ static void graphics_other_section_ignored(void)
 static void graphics_save_keeps_lines(void)
 {
     const char *name = "graphics_save_keeps_lines";
-    const char *old = "; mine\n[video]\naspect = 4:3\n[other]\nx = 1\n# end\n";
+    const char *old = "; mine\n[video]\naspect = 4:3\nfps = 30\n[other]\nx = 1\n# end\n";
     struct port_settings s = made(0), back;
     put(old);
     s.graphics.filter = FILTER_SHARP;
@@ -482,7 +504,7 @@ int main(void)
     void (*tests[])(void) = {missing_file_is_4_3, reads_16_9, spacing_crlf_comment, unknown_value_is_4_3,
                              key_outside_video_ignored, save_keeps_other_lines, save_adds_section,
                              save_adds_key_to_section, save_keeps_crlf, save_new_file_round_trip,
-                             new_file_format, duplicate_aspect_last_wins, save_over_existing,
+                             new_file_format, rate_is_30_unless_60_is_asked, duplicate_aspect_last_wins, save_over_existing,
                              bom_is_skipped, names_ignore_case, hash_is_a_comment,
                              graphics_missing, graphics_read, graphics_bad_values,
                              graphics_other_section_ignored, graphics_save_keeps_lines,

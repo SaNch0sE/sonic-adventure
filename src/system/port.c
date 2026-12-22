@@ -17,8 +17,8 @@
 
 /* the chord sets the toggles on the Dreamcast alone. the Vita and PC builds
  * give the game L, R and the d-pad as the player holds them, as the original
- * does: 16:9 comes from their settings, and neither shows the readout or
- * asks 60 fps. engine/tests/save.c defines PORT_CHORD to run the
+ * does: 16:9 and 60 fps come from their settings, and neither shows the
+ * readout. engine/tests/save.c defines PORT_CHORD to run the
  * Dreamcast's chord on a host */
 #if defined(DREAMCAST) && !defined(PORT_CHORD)
 #define PORT_CHORD
@@ -30,8 +30,8 @@ int port_chosen[TOGGLES] = {FALSE, FALSE, FALSE};
 #else
 /* a card may hold a save with 60 fps on, from a build whose chord set it.
  * the Vita and PC builds start with it set as the player's, and off, so no
- * save's load turns it on and each store keeps it off. the PC's fps 60
- * setting still turns it on */
+ * save's load turns it on. the PC's fps 60 setting and the Vita's settings
+ * still turn it on */
 int port_chosen[TOGGLES] = {FALSE, FALSE, TRUE};
 #endif
 

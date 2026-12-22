@@ -16,6 +16,8 @@ int gxm_wait(void);
 /* a line for the log: pictures, draws, what was left out, times, memory */
 void gxm_report(void);
 extern unsigned long long gxm_waited;
+/* the microseconds core 1 took for the last picture, its records' end to end */
+extern volatile unsigned gxm_took;
 /* gputime=1 in run.txt: after each swap the draw thread waits for the GPU (sceGxmFinish) and the log tells that wait
  * a picture, which perturbs the pace: a test's alone */
 extern int gxm_gpu_time;

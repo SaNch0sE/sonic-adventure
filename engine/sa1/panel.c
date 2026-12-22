@@ -25,7 +25,7 @@
 
 enum panel_state { PANEL_CLOSED, PANEL_PAUSING, PANEL_OPEN };
 
-enum { ROW_ASPECT, DISPLAY_ROWS };
+enum { ROW_ASPECT, ROW_RATE, DISPLAY_ROWS };
 
 /* a Graphics row's place in the tab: the filter, a tuning row (its
  * enum filter_row), or the reset */
@@ -36,6 +36,7 @@ enum { ROW_FILTER = -1, ROW_RESET = -2 };
 
 static const char *const aspects[] = {"4:3 (original)", "16:9"};
 #define ASPECTS (int)(sizeof aspects / sizeof aspects[0])
+static const char *const rates[] = {"30 fps (original)", "60 fps (experimental)"};
 
 int (*native_panel_draw)(const struct panel_view *view);
 int native_panel_graphics;
@@ -46,6 +47,7 @@ static uint32_t last_held;
 static unsigned long opened_at, pausing_at;
 static int paused;
 static int aspect, aspect_at_open;
+static int fast, fast_at_open;
 /* the Graphics tab's copy of port_filter, and what each of its rows shows */
 static struct filter_choice work;
 /* the Controls tab's copy of port_controls */
@@ -62,7 +64,7 @@ static struct panel_view shown = {
     .tabs = 1,
     .page = PAGE_DISPLAY,
     .rows = DISPLAY_ROWS,
-    .label = {"Aspect ratio"},
+    .label = {"Aspect ratio", "Frame rate"},
     .bar = {-1, -1, -1, -1, -1, -1, -1, -1},
     .graphics = &work,
     .controls = &mapping,
@@ -146,6 +148,7 @@ static void open_panel(void)
     state = PANEL_OPEN;
     opened_at = native_vsyncs;
     aspect = aspect_at_open = port_toggles[TOGGLE_WIDE] ? 1 : 0;
+    fast = fast_at_open = port_toggles[TOGGLE_FAST] ? 1 : 0;
     work = port_filter;
     mapping = port_controls;
     shown.tabs = 0;
@@ -197,6 +200,13 @@ static void close_panel(void)
         if (sa1_wide_changed) {
             sa1_wide_changed(aspect);
         }
+    }
+    if (fast != fast_at_open) {
+        sa1_fast_set(fast);
+        if (sa1_fast_changed) {
+            sa1_fast_changed(fast);
+        }
+        fprintf(stderr, "panel: frame rate %s\n", rates[fast]);
     }
     if (filter_changed) {
         port_filter = work;
@@ -382,6 +392,10 @@ int sa1_panel_vsync(uint32_t held)
         if (press & PDD_DGT_KR) {
             aspect = (aspect + 1) % ASPECTS;
         }
+    } else if (shown.cursor == ROW_RATE) {
+        if (press & (PDD_DGT_KL | PDD_DGT_KR)) {
+            fast = !fast;
+        }
     }
     return 1;
 }
@@ -443,7 +457,9 @@ const struct panel_view *sa1_panel_view(void)
     }
     shown.label[ROW_ASPECT] = "Aspect ratio";
     shown.value[ROW_ASPECT] = aspects[aspect];
-    shown.bar[ROW_ASPECT] = -1;
-    shown.fixed[ROW_ASPECT] = 0;
+    shown.label[ROW_RATE] = "Frame rate";
+    shown.value[ROW_RATE] = rates[fast];
+    shown.bar[ROW_ASPECT] = shown.bar[ROW_RATE] = -1;
+    shown.fixed[ROW_ASPECT] = shown.fixed[ROW_RATE] = 0;
     return &shown;
 }

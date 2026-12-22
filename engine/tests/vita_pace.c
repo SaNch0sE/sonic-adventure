@@ -78,6 +78,14 @@ int main(void)
         printf("the frame after a stall: %.3f ms\n", (double)(at - start) / 1000);
         bad += at - start < 2 * PACE_VSYNC - 100;
     }
+    /* the count since a vsync, whose next is due at 100000: a vsync is 13034 counts, and late work counts on */
+    {
+        unsigned at_vsync = pace_past(100000, 100000 - PACE_VSYNC), whole = pace_past(100000, 100000),
+                 over = pace_past(100000, 100000 + PACE_VSYNC), none = pace_past(0, 5000);
+
+        printf("counts past a vsync: %u at it, %u a vsync on, %u two on, %u with no beat\n", at_vsync, whole, over, none);
+        bad += at_vsync != 0 || whole < 13033 || whole > 13034 || over < 26066 || over > 26068 || none != 0;
+    }
     printf("%s\n", bad ? "bad" : "good");
     return bad != 0;
 }
