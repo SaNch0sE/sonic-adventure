@@ -420,8 +420,9 @@ static uint32_t texture_take(void)
 
 /* a texture file is chunks. each is a tag of 4 bytes, the size of what
  * follows the size, and that much. a GBIX chunk holds a global index, in
- * GBIX_BYTES in all. a PVRT chunk holds a texture. its first PVRT_HEAD bytes
- * hold its pixel format's byte, and its width and height as 16-bit words */
+ * GBIX_BYTES in all at most. a PVRT chunk holds a texture. its first
+ * PVRT_HEAD bytes hold its pixel format's byte, and its width and height as
+ * 16-bit words */
 #define CHUNK_SIZE 4
 #define CHUNK_BODY 8
 #define GBIX_BYTES 16
@@ -595,11 +596,14 @@ static uint32_t file_record(const char *name, uint32_t index)
         whole = file_whole(in, &size);
     }
     fclose(in);
-    /* a GBIX chunk, or none, comes first */
+    /* a GBIX chunk, or none, comes first. most files' hold 8 bytes, but
+     * MIW_B001.PVR's and CAPTUREBEAM.PVR's hold the 4 of their index alone */
     if (!memcmp(head, "PVRT", 4)) {
         pvrt = head;
-    } else if (!memcmp(head + GBIX_BYTES, "PVRT", 4)) {
-        pvrt = head + GBIX_BYTES;
+    } else if (!memcmp(head, "GBIX", 4) &&
+               read32(head + CHUNK_SIZE) <= GBIX_BYTES - CHUNK_BODY &&
+               !memcmp(chunk_end(head), "PVRT", 4)) {
+        pvrt = chunk_end(head);
     }
     texaddr = texture_record(index ? index : chunk_index(head), pvrt,
                              native_disc_file_id(file));

@@ -3963,13 +3963,22 @@ uint32_t native_disc_file_id(const char *name)
     }
     return id;
 }
-/* the disc: T and an index names a file of that global index, and any other name none */
+/* the disc: T and an index names a file of that global index, S and an index one whose GBIX holds the index alone,
+ * without the 4 bytes most files' have after it, and any other name none */
 FILE *native_disc_file(const char *name)
 {
     static uint8_t head[32] = "GBIX";
     uint32_t index, bytes = 8;
     uint16_t width, height;
 
+    if (sscanf(name, "S%u.PVR", &index) == 1) {
+        static uint8_t brief[32];
+
+        bytes = 4, width = WIDTH(index), height = HEIGHT(index);
+        memcpy(brief, "GBIX", 4), memcpy(brief + 4, &bytes, 4), memcpy(brief + 8, &index, 4);
+        memcpy(brief + 12, "PVRT", 4), memcpy(brief + 24, &width, 2), memcpy(brief + 26, &height, 2);
+        return fmemopen(brief, sizeof brief, "rb");
+    }
     if (sscanf(name, "T%u.PVR", &index) != 1) {
         return NULL;
     }
@@ -4028,6 +4037,17 @@ static int from(const struct texname *texture, const char *name)
 {
     return native_texture_file(texture->texaddr) == native_disc_file_id(name);
 }
+
+/* the host's textures: whether the last chunk it was given is a PVRT, and its bytes */
+static int texels_pvrt;
+static uint32_t texels_bytes;
+static void texels_loaded(uint32_t slot, const uint8_t *chunk, uint32_t length)
+{
+    (void)slot;
+    texels_pvrt = !memcmp(chunk, "PVRT", 4), texels_bytes = length;
+}
+static uint32_t texels_named(uint32_t slot) { return slot; }
+static void texels_released(uint32_t slot) { (void)slot; }
 
 int main(int argc, char **argv)
 {
@@ -4179,6 +4199,18 @@ int main(int argc, char **argv)
         njLoadTexture(&gones);
         njLoadTexture(&theres);
         printf("shared %d, held with the file's size %d\n", gone.texaddr == there.texaddr, holds(&gone, 43));
+    } else if (!strcmp(run, "headers")) {
+        /* a file whose PVRT follows a GBIX of 8 bytes, and one whose follows a GBIX of 4, as MIW_B001.PVR's does */
+        static const struct native_texels host = {texels_loaded, texels_named, texels_released};
+        struct texname usual = {"T41", 0, 0}, brief = {"S42", 0, 0};
+        struct texlist usuals = {&usual, 1}, briefs = {&brief, 1};
+
+        native_texels = &host;
+        njLoadTexture(&usuals);
+        printf("8: held %d, the host's PVRT %d of %u bytes\n", holds(&usual, 41), texels_pvrt, texels_bytes);
+        texels_pvrt = 0, texels_bytes = 0;
+        njLoadTexture(&briefs);
+        printf("4: held %d, the host's PVRT %d of %u bytes\n", holds(&brief, 42), texels_pvrt, texels_bytes);
     } else if (!strcmp(run, "from")) {
         /* a PVM the game opened as first.prs and decoded, loaded from where the decode wrote it; a PVR's file of
          * an index the PVM's record holds; and the PVM again from bytes no decode wrote */
@@ -4319,6 +4351,11 @@ class Textures(unittest.TestCase):
             f'after the last: kept 0, found 0, the adapter heard {heard}',
             f'after one too many: the next held 1, apart 1, the adapter heard {heard}',
             self.held(8, 1, 17, late=8)], ''))
+
+    def test_a_files_picture_is_found_past_a_header_of_either_size(self):
+        self.assertEqual(self.run_textures('headers'), ([
+            "8: held 1, the host's PVRT 1 of 16 bytes", "4: held 1, the host's PVRT 1 of 20 bytes",
+            self.held(2, 2, 2)], ''))
 
     def test_every_record_goes_when_all_are_released(self):
         # the adapter hears of each record once, whatever its users
