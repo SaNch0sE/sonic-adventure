@@ -58,16 +58,19 @@ app's LiveArea pictures on its first install.
 | Vita | Dreamcast |
 |---|---|
 | Cross / Circle / Square / Triangle | A / B / X / Y |
-| L / R | L / R triggers |
+| L / R, right stick left / right | L / R triggers (the camera) |
 | D-pad, left stick | D-pad, analog stick |
 | Start | Start |
 | Select | the port's settings menu (L / R switch its tabs) |
+
+The face buttons, L, R and the right stick can be changed in the settings
+menu's **Controls** tab.
 
 ## Settings
 
 Press **Select** on the title, in the menus or in play (play pauses first).
 Up/Down picks a line, Left/Right changes a value, **L** / **R** switch between
-the two tabs, and Circle or Select closes. A change applies as soon as the
+the three tabs, and Circle or Select closes. A change applies as soon as the
 menu closes, with no restart. The menu isn't available during cutscenes and
 movies.
 
@@ -112,6 +115,16 @@ writes and you can also edit by hand:
 
 Each filter has its own keys, named like the filter (`trinitron.`,
 `slot-mask.`, `shadow-mask.`, `sharp.`).
+
+**Controls**
+
+Each line is a Dreamcast button and each column one of the Vita's: the face
+buttons, L, R and the right stick's four directions. The D-pad moves over
+them, and **Cross** gives the line's button that input or takes it away.
+A button can have several inputs and never loses its last one: if a choice
+would take it, the two buttons trade. Start, Select, the D-pad and the left
+stick stay as they are, and so do the buttons of this menu itself. The game's
+own menus follow your choice. **Reset to default** puts everything back.
 
 ## Files on the Vita
 

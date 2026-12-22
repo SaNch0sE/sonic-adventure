@@ -64,6 +64,8 @@ static void next_keys(void)
 
 void (*native_pad_read)(void *pad);
 
+uint32_t (*native_pad_unmapped)(void);
+
 uint32_t native_port_buttons;
 
 /* the port's bits leave the record: native_port_buttons keeps them, and the
@@ -104,6 +106,9 @@ void pdExecPeripheralServer(void)
 
 uint32_t native_pad_held(void)
 {
+    if (native_pad_unmapped) {
+        return native_pad_unmapped();
+    }
     return native_port_buttons | (pad_record ? pad_record->on : 0);
 }
 

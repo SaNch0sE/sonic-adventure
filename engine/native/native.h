@@ -251,7 +251,10 @@ extern int native_scripted;
 extern uint32_t native_port_buttons;
 /* the first pad's held word as the last read left it: the game's buttons
  * with the port's. native_pad_poll reads the pad first, as the game's wait
- * would, without the chord, for a loop that holds the game */
+ * would, without the chord, for a loop that holds the game. a host whose
+ * pad is remapped (controls.h) sets native_pad_unmapped, and both then give
+ * its word: the settings panel's buttons stay where they are */
+extern uint32_t (*native_pad_unmapped)(void);
 uint32_t native_pad_held(void);
 uint32_t native_pad_poll(void);
 /* read the program's own symbols, once. it returns 0 once they are read.

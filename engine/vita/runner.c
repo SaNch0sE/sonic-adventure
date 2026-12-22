@@ -622,6 +622,17 @@ static void settings_wide_save(int on)
             settings_ini_save(vita_settings_path, &now) ? "saved" : "not saved");
 }
 
+/* the settings panel changed the controls, which the pad's next scan takes: the file keeps them */
+static void settings_controls_save(const struct controls *c)
+{
+    struct port_settings now;
+
+    settings_ini_load(vita_settings_path, &now);
+    now.controls = *c;
+    fprintf(stderr, "settings: %s controls, %s\n", vita_settings_path,
+            settings_ini_save(vita_settings_path, &now) ? "saved" : "not saved");
+}
+
 /* the filter the game starts with: every filter's tuning from the settings file (file is NULL with none: the
  * defaults), even where its filter is Off, then run.txt's filter over it. the panel edits a copy of it. the draw
  * thread makes the offscreen picture at the first picture a filter is on: with Off, nothing */
@@ -808,6 +819,8 @@ static int run(SceSize size, void *unused)
         file_filter = loaded.graphics;
         have_file = 1;
         sa1_wide_changed = settings_wide_save;
+        port_controls = loaded.controls;
+        sa1_controls_changed = settings_controls_save;
     }
     if (filter_drawn) {
         sa1_filter_changed = settings_filter_save;

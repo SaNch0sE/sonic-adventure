@@ -24,6 +24,7 @@
 #include "filter.h"
 #include "loose.h"
 #include "native.h"
+#include "../sa1/controls.h"
 #include "../sa1/panel.h"
 #include "scene.h"
 #include "texels.h"
@@ -1580,6 +1581,156 @@ static void graphics_box(const struct panel_view *view)
     }
 }
 
+/* ---- the Controls tab: a row for each Dreamcast button, a column for each of the Vita's inputs ---- */
+#define GRID_W 880
+#define GRID_H 456
+#define GRID_ROW 46
+#define CELL 56
+#define ICON 13.0F
+#define DIM 0xff585858U
+
+/* a ring between two radii, or a disc where the inner is 0 */
+static void ring(float x, float y, float outer, float inner, unsigned color)
+{
+    enum { SIDES = 24 };
+    vita2d_color_vertex *v = vita2d_pool_memalign(2 * (SIDES + 1) * sizeof *v, sizeof(vita2d_color_vertex));
+
+    if (!v) {
+        return;
+    }
+    for (int i = 0; i <= SIDES; i++) {
+        const float a = i * (2.0F * 3.14159265F / SIDES), c = cosf(a), s = sinf(a);
+
+        v[2 * i] = (vita2d_color_vertex){x + c * outer, y + s * outer, 0.5F, color};
+        v[2 * i + 1] = (vita2d_color_vertex){x + c * inner, y + s * inner, 0.5F, color};
+    }
+    vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLE_STRIP, v, 2 * (SIDES + 1));
+}
+
+/* a line 3 wide */
+static void stroke(float x0, float y0, float x1, float y1, unsigned color)
+{
+    vita2d_color_vertex *v = vita2d_pool_memalign(4 * sizeof *v, sizeof(vita2d_color_vertex));
+    const float dx = x1 - x0, dy = y1 - y0, k = 1.5F / sqrtf(dx * dx + dy * dy);
+    const float ax = dx * k, ay = dy * k; /* the ends go on half a width, so corners close */
+
+    if (!v) {
+        return;
+    }
+    v[0] = (vita2d_color_vertex){x0 - ax - ay, y0 - ay + ax, 0.5F, color};
+    v[1] = (vita2d_color_vertex){x0 - ax + ay, y0 - ay - ax, 0.5F, color};
+    v[2] = (vita2d_color_vertex){x1 + ax - ay, y1 + ay + ax, 0.5F, color};
+    v[3] = (vita2d_color_vertex){x1 + ax + ay, y1 + ay - ax, 0.5F, color};
+    vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLE_STRIP, v, 4);
+}
+
+static void letter(float x, float y, const char *text, unsigned color)
+{
+    const float size = 1.0F;
+
+    vita2d_pgf_draw_text(panel_font, (int)(x - vita2d_pgf_text_width(panel_font, size, text) / 2.0F), (int)y + 7,
+                         color, size, text);
+}
+
+/* a frame of lines about a middle */
+static void outline(float x, float y, float w, float h, unsigned color)
+{
+    stroke(x - w, y - h, x + w, y - h, color);
+    stroke(x + w, y - h, x + w, y + h, color);
+    stroke(x + w, y + h, x - w, y + h, color);
+    stroke(x - w, y + h, x - w, y - h, color);
+}
+
+/* one of the Vita's inputs, in its own color where it is lit */
+static void input_icon(int input, float x, float y, int lit)
+{
+    static const unsigned colors[INPUTS] = {0xffffa070U, 0xff6060ffU, 0xffd080ffU, 0xffa0e060U, 0xffffffffU,
+                                            0xffffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU};
+    static const signed char ways[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+    const unsigned color = lit ? colors[input] : DIM;
+    const float r = ICON;
+
+    switch (input) {
+    case INPUT_CROSS:
+        stroke(x - r * 0.75F, y - r * 0.75F, x + r * 0.75F, y + r * 0.75F, color);
+        stroke(x - r * 0.75F, y + r * 0.75F, x + r * 0.75F, y - r * 0.75F, color);
+        break;
+    case INPUT_CIRCLE:
+        ring(x, y, r, r - 3.0F, color);
+        break;
+    case INPUT_SQUARE:
+        outline(x, y, r * 0.8F, r * 0.8F, color);
+        break;
+    case INPUT_TRIANGLE:
+        stroke(x, y - r * 0.9F, x + r, y + r * 0.7F, color);
+        stroke(x + r, y + r * 0.7F, x - r, y + r * 0.7F, color);
+        stroke(x - r, y + r * 0.7F, x, y - r * 0.9F, color);
+        break;
+    case INPUT_L:
+    case INPUT_R:
+        outline(x, y, r * 1.2F, r * 0.85F, color);
+        letter(x, y, input == INPUT_L ? "L" : "R", color);
+        break;
+    default: { /* the right stick: its cap, and an arrow to the side it is pushed to */
+        const float dx = ways[input - INPUT_STICK_LEFT][0], dy = ways[input - INPUT_STICK_LEFT][1];
+        const float tx = x + dx * 21.0F, ty = y + dy * 17.0F; /* a cell is wider than tall */
+
+        ring(x - dx * 4.0F, y - dy * 4.0F, 10.0F, 7.0F, color);
+        ring(x - dx * 4.0F, y - dy * 4.0F, 3.5F, 0.0F, color);
+        stroke(tx, ty, tx - dx * 6.0F - dy * 6.0F, ty - dy * 6.0F - dx * 6.0F, color);
+        stroke(tx, ty, tx - dx * 6.0F + dy * 6.0F, ty - dy * 6.0F + dx * 6.0F, color);
+    }
+    }
+}
+
+/* a Dreamcast button: a letter on its color, the triggers grey boxes */
+static void control_icon(int button, float x, float y)
+{
+    static const unsigned colors[CONTROLS] = {0xff3030d8U, 0xffd87830U, 0xff20b8e8U, 0xff40a840U, 0xffa0a0a0U,
+                                              0xffa0a0a0U};
+
+    if (button == CONTROL_L || button == CONTROL_R) {
+        vita2d_draw_rectangle(x - 17.0F, y - 13.0F, 34.0F, 26.0F, colors[button]);
+    } else {
+        ring(x, y, 16.0F, 0.0F, colors[button]);
+    }
+    letter(x, y, control_button_key(button), button == CONTROL_X || button >= CONTROL_L ? 0xff000000U : 0xffffffffU);
+}
+
+static void controls_box(const struct panel_view *view)
+{
+    const float left = (SCREEN_W - GRID_W) / 2.0F, top = (SCREEN_H - GRID_H) / 2.0F;
+
+    vita2d_draw_rectangle(left, top, GRID_W, GRID_H, 0xe6000000U);
+    vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)top + 44, 0xffffffffU, 1.4F, view->title);
+    tab_bar(view, (int)(left + GRID_W) - 28, (int)top + 44, 1);
+    for (int i = 0; i < view->rows; i++) {
+        const float y = top + 92.0F + (float)(i * GRID_ROW);
+        const int at = i == view->cursor;
+        const unsigned color = at ? 0xff40d0ffU : 0xffc0c0c0U;
+
+        if (i >= CONTROLS) {
+            vita2d_pgf_draw_text(panel_font, (int)left + 40, (int)y + 8, color, 1.1F, view->label[i]);
+            continue;
+        }
+        control_icon(i, left + 54.0F, y);
+        vita2d_pgf_draw_text(panel_font, (int)left + 86, (int)y + 8, color, 1.1F, view->label[i]);
+        for (int input = 0; input < INPUTS; input++) {
+            const float x = left + 296.0F + (float)(input * CELL);
+            const int lit = view->controls->to[input] == i;
+
+            if (lit) {
+                vita2d_draw_rectangle(x - 25.0F, y - 20.0F, 50.0F, 40.0F, 0xff504038U);
+            }
+            if (at && input == view->column) {
+                outline(x, y, 25.0F, 20.0F, 0xff40d0ffU);
+            }
+            input_icon(input, x, y, lit);
+        }
+    }
+    vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)(top + GRID_H) - 20, 0xffa0a0a0U, 0.9F, view->hint);
+}
+
 int gxm_hold_show(const struct panel_view *view)
 {
     const struct filter_choice *choice = view->graphics;
@@ -1622,6 +1773,8 @@ int gxm_hold_show(const struct panel_view *view)
     }
     if (graphics) {
         graphics_box(view);
+    } else if (view->page == PAGE_CONTROLS) {
+        controls_box(view);
     } else {
         display_box(view);
     }

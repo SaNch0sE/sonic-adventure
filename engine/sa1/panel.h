@@ -19,11 +19,13 @@
  * and the panel then opens only if the stage is paused; else it is refused.
  * the panel closes on Circle or Select, and leaves the game's pause screen up.
  *
- * where native_panel_graphics is set (the Vita), the panel has two tabs,
- * Display and Graphics, and a development build puts Debug (debug.h) ahead
+ * where native_panel_graphics is set (the Vita), the panel has three tabs,
+ * Display, Graphics and Controls, and a development build puts Debug (debug.h) ahead
  * of them. it opens on the first, R goes to the next and L back. the game,
- * frozen, never sees those presses. Graphics edits a copy of port_filter, which the close
- * keeps where it changed */
+ * frozen, never sees those presses. Graphics and Controls edit copies of
+ * port_filter and port_controls, which the close keeps where they changed.
+ * the held word it takes is the pad unmapped (native_pad_unmapped): the
+ * mapping never moves the panel's own buttons */
 #ifndef SA1_PANEL_H
 #define SA1_PANEL_H
 
@@ -32,11 +34,12 @@
 /* the vsyncs the game runs between its pause and the panel's opening */
 #define PANEL_PAUSE_VSYNCS 30
 #define PANEL_ROWS 8
-#define PANEL_TABS 3
+#define PANEL_TABS 4
 
-enum panel_page { PAGE_DEBUG, PAGE_DISPLAY, PAGE_GRAPHICS };
+enum panel_page { PAGE_DEBUG, PAGE_DISPLAY, PAGE_GRAPHICS, PAGE_CONTROLS };
 
 struct filter_choice;
+struct controls;
 
 /* what the panel shows: its tabs and the one shown, its rows' labels and
  * values, the cursor's row, and a line of help */
@@ -50,10 +53,14 @@ struct panel_view {
     int bar[PANEL_ROWS]; /* -1, or 0-100 drawn as a bar */
     int fixed[PANEL_ROWS]; /* 1 where Left and Right don't change the row */
     const struct filter_choice *graphics; /* the panel's working choice, for the preview */
+    /* the Controls tab's working choice, and the cursor's input: a row is an
+     * enum control_button, and past them the reset */
+    const struct controls *controls;
+    int column;
     const char *hint;
 };
 
-/* 1 where the panel has its Graphics tab: the Vita, whose runner sets it,
+/* 1 where the panel has its Graphics and Controls tabs: the Vita, whose runner sets it,
  * and a PC play run with --panel_graphics 1, for the tests. 0 elsewhere */
 extern int native_panel_graphics;
 

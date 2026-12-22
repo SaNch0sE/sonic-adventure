@@ -13,6 +13,7 @@
 #pragma clang diagnostic ignored "-Wmain-return-type"
 #include "main.h"
 #pragma clang diagnostic pop
+#include "controls.h"
 #include "debug.h"
 #include "filters.h"
 #include "native.h"
@@ -47,6 +48,10 @@ static int paused;
 static int aspect, aspect_at_open;
 /* the Graphics tab's copy of port_filter, and what each of its rows shows */
 static struct filter_choice work;
+/* the Controls tab's copy of port_controls */
+static struct controls mapping;
+#define ROW_CONTROLS_RESET CONTROLS
+#define CONTROLS_ROWS (CONTROLS + 1)
 static int graphics_row[PANEL_ROWS];
 static char numbers[PANEL_ROWS][8];
 /* the game's L and R presses in the vsyncs after a close over its pause */
@@ -60,6 +65,7 @@ static struct panel_view shown = {
     .label = {"Aspect ratio"},
     .bar = {-1, -1, -1, -1, -1, -1, -1, -1},
     .graphics = &work,
+    .controls = &mapping,
     .hint = "Left/Right: change   Circle/Select: close",
 };
 
@@ -103,12 +109,15 @@ static void lay_out(void)
     shown.page = pages[shown.tab];
     shown.rows = shown.page == PAGE_GRAPHICS ? graphics_rows()
                  : shown.page == PAGE_DEBUG  ? DEBUG_ROWS
+                 : shown.page == PAGE_CONTROLS ? CONTROLS_ROWS
                                              : DISPLAY_ROWS;
     if (shown.cursor >= shown.rows) {
         shown.cursor = shown.rows - 1;
     }
     if (shown.page == PAGE_DEBUG) {
         shown.hint = "L/R: tab   Up/Down: choose   Cross: do it   Circle/Select: close";
+    } else if (shown.page == PAGE_CONTROLS) {
+        shown.hint = "L/R: tab   D-pad: choose   Cross: set or clear   Circle/Select: close";
     } else if (shown.tabs == 1) {
         shown.hint = "Left/Right: change   Circle/Select: close";
     } else if (shown.page == PAGE_GRAPHICS) {
@@ -120,13 +129,14 @@ static void lay_out(void)
 
 static void switch_tab(int tab)
 {
-    static const char *const names[] = {"debug", "display", "graphics"};
+    static const char *const names[] = {"debug", "display", "graphics", "controls"};
 
     if (tab < 0 || tab >= shown.tabs) {
         return;
     }
     shown.tab = tab;
     shown.cursor = 0;
+    shown.column = 0;
     lay_out();
     fprintf(stderr, "panel: tab %s\n", names[shown.page]);
 }
@@ -137,6 +147,7 @@ static void open_panel(void)
     opened_at = native_vsyncs;
     aspect = aspect_at_open = port_toggles[TOGGLE_WIDE] ? 1 : 0;
     work = port_filter;
+    mapping = port_controls;
     shown.tabs = 0;
     if (sa1_debug_on) {
         shown.tab_name[shown.tabs] = "Debug";
@@ -147,11 +158,30 @@ static void open_panel(void)
     if (native_panel_graphics) {
         shown.tab_name[shown.tabs] = "Graphics";
         pages[shown.tabs++] = PAGE_GRAPHICS;
+        shown.tab_name[shown.tabs] = "Controls";
+        pages[shown.tabs++] = PAGE_CONTROLS;
     }
     shown.tab = 0;
     shown.cursor = 0;
     lay_out();
     fprintf(stderr, "panel: open (%s)\n", paused ? "pause" : "menu");
+}
+
+/* the working mapping to the game, where it changed, and to the log */
+static void keep_controls(void)
+{
+    if (!memcmp(&mapping, &port_controls, sizeof mapping)) {
+        return;
+    }
+    port_controls = mapping;
+    fprintf(stderr, "panel: controls changed:");
+    for (int i = 0; i < INPUTS; i++) {
+        fprintf(stderr, " %s %s", control_input_key(i), control_button_key(mapping.to[i]));
+    }
+    fprintf(stderr, "\n");
+    if (sa1_controls_changed) {
+        sa1_controls_changed(&port_controls);
+    }
 }
 
 static void close_panel(void)
@@ -178,6 +208,7 @@ static void close_panel(void)
                  tune[TUNE_SCANLINES], tune[TUNE_MASK], tune[TUNE_CURVE],
                  tune[TUNE_BRIGHTNESS], tune[TUNE_LINES]);
     }
+    keep_controls();
     fprintf(stderr, "panel: closed after %lu vsyncs, aspect %s (%s), filter %s (%s)\n",
             native_vsyncs - opened_at, aspect ? "16:9" : "4:3",
             changed ? "changed" : "kept", filter_key(work.filter), what);
@@ -226,6 +257,25 @@ static void graphics_change(int step)
     }
     *value += 10 * step;
     *value = *value < 0 ? 0 : *value > 100 ? 100 : *value;
+}
+
+/* the Controls tab's grid: Left and Right go round a button's inputs, Cross
+ * chooses the cell, or the reset */
+static void controls_press(uint32_t press)
+{
+    if (press & PDD_DGT_KL) {
+        shown.column = (shown.column + INPUTS - 1) % INPUTS;
+    }
+    if (press & PDD_DGT_KR) {
+        shown.column = (shown.column + 1) % INPUTS;
+    }
+    if (press & PDD_DGT_TA) {
+        if (shown.cursor == ROW_CONTROLS_RESET) {
+            controls_defaults(&mapping);
+        } else {
+            controls_choose(&mapping, shown.column, shown.cursor);
+        }
+    }
 }
 
 /* Select on a closed panel: open it in the menus, ask the pause in play, and
@@ -323,6 +373,8 @@ int sa1_panel_vsync(uint32_t held)
         if ((press & PDD_DGT_TA) && graphics_row[shown.cursor] == ROW_RESET) {
             filter_reset(&work, work.filter);
         }
+    } else if (shown.page == PAGE_CONTROLS) {
+        controls_press(press);
     } else if (shown.cursor == ROW_ASPECT) {
         if (press & PDD_DGT_KL) {
             aspect = (aspect + ASPECTS - 1) % ASPECTS;
@@ -378,6 +430,14 @@ const struct panel_view *sa1_panel_view(void)
             shown.bar[i] = -1;
             shown.fixed[i] = i != DEBUG_LOG;
             sa1_debug_row(i, &shown.label[i], &shown.value[i]);
+        }
+        return &shown;
+    }
+    if (shown.page == PAGE_CONTROLS) {
+        for (int i = 0; i < CONTROLS_ROWS; i++) {
+            shown.label[i] = i == ROW_CONTROLS_RESET ? "Reset to default" : control_button_use(i);
+            shown.value[i] = NULL;
+            shown.bar[i] = -1;
         }
         return &shown;
     }

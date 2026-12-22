@@ -47,6 +47,7 @@ static struct port_settings made(int wide)
     struct port_settings s;
     s.wide = wide;
     filter_defaults(&s.graphics);
+    controls_defaults(&s.controls);
     return s;
 }
 
@@ -439,6 +440,43 @@ static void start_given_overrides_file(void)
     CHECK(c.tune[FILTER_SHARP][TUNE_MASK] == 90);
 }
 
+static void controls_missing_are_defaults(void)
+{
+    const char *name = "controls_missing_are_defaults";
+    struct port_settings s, want = made(0);
+    put("[video]\naspect = 4:3\n");
+    CHECK(settings_ini_load(PATH, &s) == 1);
+    CHECK(!memcmp(&s.controls, &want.controls, sizeof s.controls));
+}
+
+static void controls_round_trip(void)
+{
+    const char *name = "controls_round_trip";
+    struct port_settings s = made(1), back;
+    put("[video]\naspect = 4:3\n[other]\ncross = B\n");
+    controls_choose(&s.controls, INPUT_CIRCLE, CONTROL_A);
+    controls_choose(&s.controls, INPUT_STICK_LEFT, CONTROL_L);
+    CHECK(settings_ini_save(PATH, &s) == 1);
+    CHECK(settings_ini_load(PATH, &back) == 1);
+    CHECK(!memcmp(&s.controls, &back.controls, sizeof s.controls));
+    slurp_back();
+    CHECK(strstr(got, "[other]\ncross = B\n"));
+    CHECK(strstr(got, "circle = A\n") && strstr(got, "right_stick_left = none\n"));
+}
+
+static void controls_bad_values(void)
+{
+    const char *name = "controls_bad_values";
+    struct port_settings s, want = made(0);
+    put("[controls]\ncross = Z\nright_stick_up = a\nnothing = B\n");
+    settings_ini_load(PATH, &s);
+    CHECK(s.controls.to[INPUT_CROSS] == CONTROL_A && s.controls.to[INPUT_STICK_UP] == CONTROL_A);
+    /* no input left for A: all the defaults */
+    put("[controls]\ncross = B\n");
+    settings_ini_load(PATH, &s);
+    CHECK(!memcmp(&s.controls, &want.controls, sizeof s.controls));
+}
+
 int main(void)
 {
     void (*tests[])(void) = {missing_file_is_4_3, reads_16_9, spacing_crlf_comment, unknown_value_is_4_3,
@@ -451,7 +489,8 @@ int main(void)
                              graphics_save_round_trip, graphics_save_rewrites_in_place,
                              graphics_save_new_file, graphics_save_no_trailing_newline,
                              start_no_file_is_defaults, start_file_off_keeps_tunes,
-                             start_given_overrides_file};
+                             start_given_overrides_file,
+                             controls_missing_are_defaults, controls_round_trip, controls_bad_values};
     for (count = 0; count < (int)(sizeof tests / sizeof *tests); count++)
         tests[count]();
     remove(PATH);

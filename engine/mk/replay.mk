@@ -140,9 +140,22 @@ build/engine/tests/vita_order: engine/tests/vita_order.c engine/vita/order.c eng
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/vita_order.c engine/vita/order.c
 
-build/engine/tests/settings_ini: engine/tests/settings_ini.c engine/sa1/settings_ini.c engine/sa1/settings_ini.h engine/sa1/filters.c engine/sa1/filters.h $(REPLAY_DEPS)
+build/engine/tests/settings_ini: engine/tests/settings_ini.c engine/sa1/settings_ini.c engine/sa1/settings_ini.h engine/sa1/filters.c engine/sa1/filters.h \
+		engine/sa1/controls.c engine/sa1/controls.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/sa1 -o $@ engine/tests/settings_ini.c engine/sa1/settings_ini.c engine/sa1/filters.c
+	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/sa1 -o $@ engine/tests/settings_ini.c engine/sa1/settings_ini.c engine/sa1/filters.c \
+		engine/sa1/controls.c
+
+build/engine/tests/controls: engine/tests/controls.c engine/sa1/controls.c engine/sa1/controls.h $(REPLAY_DEPS)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/sa1 -o $@ engine/tests/controls.c engine/sa1/controls.c
+
+# the Vita's pad, over a psp2/ctrl.h of the test's own
+build/engine/tests/vita_pad: engine/tests/vita_pad.c engine/vita/pad.c engine/sa1/controls.c engine/sa1/controls.h $(REPLAY_DEPS)
+	$(Q)mkdir -p $(@D)/pad/psp2
+	$(Q): > $(@D)/pad/psp2/ctrl.h
+	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -I$(@D)/pad -Iengine/vita -Iengine/native -Iengine/sa1 -o $@ \
+		engine/tests/vita_pad.c engine/sa1/controls.c -lm
 
 build/engine/tests/texels_rows: engine/tests/texels_rows.c engine/vita/texels.c engine/vita/texels.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)
@@ -182,7 +195,7 @@ build/engine/abi/capture-sh4.ok:
 	$(Q)touch $@
 engine-test: engine-test-replay
 engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/engine/tests/device \
-		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/tests/settings_ini build/engine/tests/texels_rows build/engine/tests/vita_order build/engine/abi/capture.ok \
+		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/tests/settings_ini build/engine/tests/controls build/engine/tests/vita_pad build/engine/tests/texels_rows build/engine/tests/vita_order build/engine/abi/capture.ok \
 		$(if $(ENGINE_SH4),build/engine/abi/capture-sh4.ok) \
 		$(if $(SDL3_LIBS),build/engine/tests/input)
 	$(Q)build/engine/tests/replay
@@ -192,6 +205,8 @@ engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/
 	$(Q)build/engine/tests/sound
 	$(Q)build/engine/tests/sfd
 	$(Q)build/engine/tests/settings_ini
+	$(Q)build/engine/tests/controls
+	$(Q)build/engine/tests/vita_pad
 	$(Q)build/engine/tests/texels_rows
 	$(Q)build/engine/tests/vita_order
 	$(Q)$(if $(SDL3_LIBS),build/engine/tests/input)

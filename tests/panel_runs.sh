@@ -35,6 +35,7 @@ done
 SELECT=100000 # PAD_PORT_SELECT, in the key scripts' hex
 RIGHT=80
 DOWN=20
+CROSS=4
 CIRCLE=2
 TAB_L=20000 # PDD_DGT_TL
 TAB_R=10000 # PDD_DGT_TR
@@ -273,6 +274,18 @@ if [ "$(count tabs 'panel: open (pause)')" = 1 ] &&
     pass "tabs in pause" "$(grep 'panel:' "$T/tabs.log" | tr '\n' ';')"
 else
     fail "tabs in pause" "$(grep 'panel:' "$T/tabs.log" | tr '\n' ';')"
+fi
+
+# controls: on the tab after Graphics, Right and Cross in A's row give A
+# Circle, whose B goes to Cross. the panel's own Cross and Circle stay
+keys "$SA_MENU_KEYS" "$T/controls.keys" 1500 $SELECT 10 1515 $TAB_R 5 1525 $TAB_R 5 \
+    1535 $RIGHT 5 1545 $CROSS 5 1555 $CIRCLE 5
+run controls "$SA_CARD" "$T/controls.keys" 1700 $GRAPHICS
+if [ "$(count controls 'panel: tab controls')" = 1 ] && [ "$(count controls 'panel: closed')" = 1 ] &&
+    grep -q 'panel: controls changed: cross B circle A square X' "$T/controls.log"; then
+    pass controls "$(grep 'panel:' "$T/controls.log" | tr '\n' ';')"
+else
+    fail controls "$(grep 'panel:' "$T/controls.log" | tr '\n' ';')"
 fi
 
 # no tabs: without the Graphics tab (the PC's own play) R does nothing

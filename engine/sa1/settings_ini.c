@@ -147,28 +147,47 @@ static void read_graphics(struct filter_choice *g, const struct parsed *k)
     }
 }
 
+/* one [controls] key: an input and the button it gives, or none. another
+ * value leaves the input's default */
+static void read_controls(struct controls *c, const struct parsed *k)
+{
+    for (int i = 0; i < INPUTS; i++) {
+        if (!name_is(k->ns, k->ne, control_input_key(i)))
+            continue;
+        for (int b = CONTROL_NONE; b < CONTROLS; b++)
+            if (name_is(k->vs, k->ve, control_button_key(b)))
+                c->to[i] = (signed char)b;
+    }
+}
+
 int settings_ini_load(const char *path, struct port_settings *out)
 {
     out->wide = 0;
     filter_defaults(&out->graphics);
+    controls_defaults(&out->controls);
     size_t len;
     char *buf = slurp(path, &len);
     if (!buf)
         return 0;
-    int sect = 0; /* 1 is [video], 2 is [graphics] */
+    int sect = 0; /* 1 is [video], 2 is [graphics], 3 is [controls] */
     for (const char *p = buf + bom_len(buf, len), *end = buf + len; p < end;) {
         const char *next = line_end(p, end);
         struct parsed r;
         int kind = classify(p, next, &r);
         if (kind == LINE_SECTION)
-            sect = name_is(r.ns, r.ne, "video") ? 1 : name_is(r.ns, r.ne, "graphics") ? 2 : 0;
+            sect = name_is(r.ns, r.ne, "video") ? 1 : name_is(r.ns, r.ne, "graphics") ? 2
+                   : name_is(r.ns, r.ne, "controls") ? 3 : 0;
         else if (kind == LINE_KEY && sect == 1 && name_is(r.ns, r.ne, "aspect"))
             out->wide = r.ve - r.vs == 4 && !memcmp(r.vs, "16:9", 4);
         else if (kind == LINE_KEY && sect == 2)
             read_graphics(&out->graphics, &r);
+        else if (kind == LINE_KEY && sect == 3)
+            read_controls(&out->controls, &r);
         p = next;
     }
     free(buf);
+    if (!controls_whole(&out->controls)) /* a file edited by hand left a button with no input */
+        controls_defaults(&out->controls);
     return 1;
 }
 
@@ -275,6 +294,8 @@ static void write_settings(struct text *t, const struct port_settings *s)
                 snprintf(key, sizeof key, "%s.%s", filter_key(f), filter_tune_key(r));
                 set_int(t, "graphics", key, s->graphics.tune[f][r]);
             }
+    for (int i = 0; i < INPUTS; i++)
+        set_key(t, "controls", control_input_key(i), control_button_key(s->controls.to[i]));
 }
 
 int settings_ini_save(const char *path, const struct port_settings *s)
