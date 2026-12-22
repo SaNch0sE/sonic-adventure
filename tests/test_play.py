@@ -1,5 +1,7 @@
-"""Change acts with a placement held, then look at what the restart would read."""
+"""Change acts with a placement held, then look at what the restart would read. The same build runs a player up into a
+wide box."""
 import os
+import re
 import shlex
 import subprocess
 import unittest
@@ -11,6 +13,11 @@ class Play(unittest.TestCase):
     def test_a_held_placement_keeps_its_entry_at_either_place(self):
         # The releases after Japan's compact in their own way.
         self.run_c('tests/object/placement.c')
+
+    def test_a_wide_box_keeps_a_rising_player_under_it(self):
+        # The shapes' debug drawing alone reads the disc's tables.
+        source = (ROOT / 'src/collision/collision.c').read_text()
+        self.run_c('tests/collision/roof.c', *re.findall(r'#include "(collision/collision/\w+\.inc)"', source))
 
     def run_c(self, source, *tables):
         # What these don't call stays unresolved: the object lists, say, need the disc.

@@ -30,6 +30,13 @@
  * bottom lies deeper */
 #define LAND_DEPTH 4.0F
 
+#ifdef NONMATCHING
+/* a rectangle whose half sizes across are both over ROOF_HALF keeps a player
+ * who comes from under it there. a smaller one may push it out of a side, as
+ * the image's do */
+#define ROOF_HALF 30.0F
+#endif
+
 /* an end of a cylinder2 counts as a top the sphere stands on when it faces
  * within about 49 degrees of straight up. END_UP is the cosine it must
  * pass */
@@ -2659,6 +2666,9 @@ static void collide_sweep_rectangle(struct collision_work *collision,
     Float top;
     Float other_bottom;
     Float other_top;
+#ifdef NONMATCHING
+    Bool under;
+#endif
 
 #if REGION <= REGION_JAPAN
     player_get_history(PLAYER_VARS(work)->player, 1, &last, NULL);
@@ -2700,6 +2710,18 @@ static void collide_sweep_rectangle(struct collision_work *collision,
     shape_get_box_center(other_work, rectangle, &center);
     other_top = center.y + height;
     other_bottom = center.y - height;
+#ifdef NONMATCHING
+    /* @bug logic: a head meets the rectangle's bottom only at a point less
+     * than 2 past it, and the sweep's points lie up to SWEEP_STRIDE apart. a
+     * player at the bottom that still rises faster than that passes the bump,
+     * and is pushed out of a side instead, however far. in Icecap's act 1, a
+     * jump off the loop meets the wide boxes over it, whose sides lie past
+     * the cave's wall, and the player falls out of the stage. this side takes
+     * a player that was under the rectangle a step before as at its bottom */
+    under = rectangle->radius > ROOF_HALF && rectangle->size_z > ROOF_HALF &&
+            pos.y + radius < other_bottom + 2.0F &&
+            rectangle_contains(collision, &pos, other, &center, radius);
+#endif
     if (debug_hidden >= 0) {
         shape_draw(other_work, rectangle, &center);
     }
@@ -2748,7 +2770,11 @@ static void collide_sweep_rectangle(struct collision_work *collision,
             break;
         } else if (rectangle_contains(collision, &pos, other, &center,
                                       radius)) {
+#ifdef NONMATCHING
+            if (top > other_bottom && (under || top < other_bottom + 2.0F)) {
+#else
             if (top > other_bottom && top < other_bottom + 2.0F) {
+#endif
                 collision_hit(work, collision, other_work, other);
                 collision_hurt(collision, other);
                 other_work->flags |= COLLISION_ON_TOP;
