@@ -1017,6 +1017,16 @@ static void compact_placements(void)
             *moved = placements[i];
             moved->task->placement = moved;
             kept++;
+#ifdef NONMATCHING
+            /* @bug memory: a held placement already in its place is cleared
+             * below, after the move onto itself. placement_reset makes it
+             * active again with no entry, and the scans read through the null.
+             * Icecap's first passage is held at placements[0], so a restart
+             * in act 1 gets there. this side keeps such a placement */
+            if (moved == &placements[i]) {
+                continue;
+            }
+#endif
         }
         if (!(placements[i].flags & PLACEMENT_SAVED)) {
             placements[i].flags = 0;
