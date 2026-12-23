@@ -6,15 +6,17 @@
 
 #include <string.h>
 
-/* farther first: the bits of z as a number that grows as z shrinks. -0 is 0, as a comparison has them alike */
+/* farther first: the bits of z as a number that grows as z shrinks. -0 is 0, as a comparison has them alike. it stays
+ * among the integers, since a float's comparison holds the Cortex-A9 up for some 20 cycles */
 static uint32_t key_of(float z)
 {
     uint32_t bits;
 
-    z = z == 0.0F ? 0.0F : z;
     memcpy(&bits, &z, sizeof bits);
-    bits = bits & 0x80000000U ? ~bits : bits | 0x80000000U; /* grows with z */
-    return ~bits;
+    if (bits << 1 == 0) {
+        bits = 0;
+    }
+    return bits & 0x80000000U ? bits : ~bits & 0x7fffffffU;
 }
 
 const struct order_place *order_places(struct order_place *places, struct order_place *other, uint32_t count,
@@ -30,6 +32,7 @@ const struct order_place *order_places(struct order_place *places, struct order_
     for (uint32_t i = 0; i < count; i++) {
         uint32_t key = key_of(places[i].z);
 
+        places[i].key = key;
         counts[0][key & 0xff]++;
         counts[1][key >> 8 & 0xff]++;
         counts[2][key >> 16 & 0xff]++;
@@ -39,7 +42,7 @@ const struct order_place *order_places(struct order_place *places, struct order_
     for (int pass = 0; pass < 4; pass++) {
         uint32_t *c = counts[pass], at = 0, shift = (uint32_t)pass * 8;
 
-        if (c[key_of(places[0].z) >> shift & 0xff] == count) {
+        if (c[places[0].key >> shift & 0xff] == count) {
             continue; /* every key alike in these bits */
         }
         for (int b = 0; b < 256; b++) {
@@ -49,7 +52,7 @@ const struct order_place *order_places(struct order_place *places, struct order_
             at += n;
         }
         for (uint32_t i = 0; i < count; i++) {
-            to[c[key_of(from[i].z) >> shift & 0xff]++] = from[i];
+            to[c[from[i].key >> shift & 0xff]++] = from[i];
         }
         struct order_place *swap = from;
 

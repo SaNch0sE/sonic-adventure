@@ -5,11 +5,15 @@
 #include <stdint.h>
 
 struct order_place {
-    float z; /* the depth: the larger, the farther */
+    union {
+        float z; /* the depth: the larger, the farther */
+        uint32_t key; /* what it is sorted by, once ordered */
+    };
     uint32_t item;
 };
 
-/* order count places, with other's room as much. it returns whichever of the two then holds them in order */
+/* order count places, with other's room as much. it returns whichever of the two then holds them in order,
+ * their depths lost */
 const struct order_place *order_places(struct order_place *places, struct order_place *other, uint32_t count,
                                        uint32_t screen);
 #endif

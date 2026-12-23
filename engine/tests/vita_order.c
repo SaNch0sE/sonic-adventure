@@ -51,7 +51,7 @@ int main(void)
             for (uint32_t i = 0; i < count; i++) {
                 float z = round == 2 ? (float)rand() / 1000.0F : depths[rand() % 10];
 
-                given[i] = (struct order_place){z, i | (rand() % 5 == 0 ? SCREEN : 0)};
+                given[i] = (struct order_place){.z = z, .item = i | (rand() % 5 == 0 ? SCREEN : 0)};
             }
             memcpy(want_a, given, count * sizeof *given);
             memcpy(got_a, given, count * sizeof *given);
