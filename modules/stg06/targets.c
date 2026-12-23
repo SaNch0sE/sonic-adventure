@@ -82,7 +82,20 @@ struct sky_deck_target *sky_deck_target_add(struct task_work *work)
             return target;
         }
     }
+#ifdef NONMATCHING
+    /* @bug no caller tests for a full list, and each writes to what it gets.
+     * on the Dreamcast NULL is the boot ROM, which ignores a write; here it
+     * is a fault. so they share an entry no search looks at */
+    {
+        static struct sky_deck_target spare;
+
+        memset(&spare, 0, sizeof spare);
+        spare.work = work;
+        return &spare;
+    }
+#else
     return NULL;
+#endif
 }
 
 Bool sky_deck_target_remove(struct sky_deck_target *target)

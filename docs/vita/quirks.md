@@ -28,6 +28,12 @@ Fixed in `bce9fb8`, in [`e102_shot.c`](../../src/player/e102_shot.c).
 
 When Gamma shoots something, the later releases check the target's parent. A boss has none, so the fight against E-101 mkII ended in a fault.
 
+### Sky Deck: a full list of targets
+
+Guarded in [`targets.c`](../../modules/stg06/targets.c).
+
+Sky Deck's platforms, cylinders and cannons each take one of 100 entries in a list. When it is full, the function returns null, and all ten callers write through it. A Dreamcast ignores a write to its boot ROM. We have only seen the list fill up when a test run jumped from place to place, so normal play may never reach it. The late ones now share a spare entry that nothing searches.
+
 ### The buzz of the dolphins
 
 Kept as it is. While Sonic stands in one spot of Emerald Coast, the game starts a four-second dolphin sound every other step, 30 times a second. It buzzes in Flycast too. Our mixer made it far worse at first, and [that part](sound-and-movies.md#which-channel-plays) is fixed.
