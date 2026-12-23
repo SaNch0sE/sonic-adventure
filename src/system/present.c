@@ -416,8 +416,12 @@ extern Sint32 _stack_size_;
  * draw as the first picture's room does */
 #define TAIL_ROOM (VSYNC_COUNTS / 100)
 /* the margin pvr_fits adds to the last render's length, since the next render
- * can be longer */
-#define RENDER_ROOM (VSYNC_COUNTS / 10)
+ * can be longer: this part of a vsync. a host whose renders vary less gives
+ * its own */
+#ifndef RENDER_PART
+#define RENDER_PART 10
+#endif
+#define RENDER_ROOM (VSYNC_COUNTS / RENDER_PART)
 /* a whole step 0 in the shares' unit, 256ths of it */
 #define WHOLE_SHARE 256
 /* the pass's and step 1's shares of step 0 that a stage starts from.

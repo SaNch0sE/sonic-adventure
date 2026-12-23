@@ -110,6 +110,10 @@ One difference mattered. On a Dreamcast the second step starts at once. Here it 
 
 The other was loading. The game expects the second step to cost the same share of the first as it last did. A step that loads something can take five times its usual share, once, and that kept 60 off for up to two seconds. Now one such step is passed over, and only a second in a row counts. In Windy Valley 78 in 100 frames showed both pictures, up from 70.
 
+The third was the margin. A picture had to leave a tenth of a beat free, so 15.0 of its 16.7 ms, in case the next takes longer. The cave by the ice door in Mystic Ruins takes 15.1, and stayed at 30 with half of the console idle. Core 1's time is steadier than that: at a standing view it strays by some 0.6 ms. The Vita now leaves a twentieth, and that cave holds 60.
+
+One idea for the same cave was tried and dropped: finding the big walls first, and skipping what stands wholly behind them. It hid some 40% of the see-through triangles, but looking for the walls took about 5 ms, and what they hid would have taken 1.5 to 3.
+
 ## 16:9
 
 The game shows more of the world to the sides, and nothing is stretched. The world is drawn into the screen's full 960 pixels instead of the 725 that 4:3 takes. Menus, movies and attract demos stay 4:3. The rules come from the decompilation ([16:9](../../ENGINE.md#169)). One was added here: when a cutscene's painted backdrop grows to fill the wide screen, its 3D scene grows by the same 4/3. Without it, Sonic stood on the city lights instead of the roof.
