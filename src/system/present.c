@@ -638,6 +638,10 @@ static struct task *present_task;
  * under its start holds no frame off, and stays until the next split frame
  * measures it */
 static Uint32 step1_share = STEP1_SHARE;
+#ifndef DREAMCAST
+/* TRUE where the last split frame's step 1 ran past a whole vsync */
+static int step1_long;
+#endif
 static Uint32 pass_share = PASS_SHARE;
 static int shares_age;
 /* this frame's step 0 in syTmrGetCount's counts, from the end of the last
@@ -3719,6 +3723,18 @@ void present_step(void)
     }
 #endif
     if (frame_step == 1 && frame_split && step0_cost != 0) {
+#ifndef DREAMCAST
+        /* a host's step 1 that loads can take several times its half, once. its
+         * share would hold the split off for seconds, so a lone one is passed
+         * over and a second in a row is taken */
+        if (now - step1_start <= VSYNC_COUNTS) {
+            step1_long = FALSE;
+        } else if (!step1_long) {
+            step1_long = TRUE;
+            later_end = now;
+            return;
+        }
+#endif
         step1_share = (now - step1_start) * WHOLE_SHARE / step0_cost;
     }
     if (frame_step != 0) {

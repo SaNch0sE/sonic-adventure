@@ -97,6 +97,8 @@ Those rules need a clock. The port's game clock used to move only at the screen'
 
 One difference mattered. On a Dreamcast the second step starts at once. Here it first waits for the screen, and those 7 ms of waiting were counted as work. That kept Emerald Coast at 30 for nine frames in ten. Without them, 82 in 100 frames of the same run showed both pictures.
 
+The other was loading. The game expects the second step to cost the same share of the first as it last did. A step that loads something can take five times its usual share, once, and that kept 60 off for up to two seconds. Now one such step is passed over, and only a second in a row counts. In Windy Valley 78 in 100 frames showed both pictures, up from 70.
+
 ## 16:9
 
 The game shows more of the world to the sides, and nothing is stretched. The world is drawn into the screen's full 960 pixels instead of the 725 that 4:3 takes. Menus, movies and attract demos stay 4:3. The rules come from the decompilation ([16:9](../../ENGINE.md#169)). One was added here: when a cutscene's painted backdrop grows to fill the wide screen, its 3D scene grows by the same 4/3. Without it, Sonic stood on the city lights instead of the roof.
