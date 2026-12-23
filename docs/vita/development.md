@@ -18,7 +18,7 @@ Clang compiles the game to LLVM IR. [`vita.py`](../../engine/tools/vita.py) then
 
 [`play.profdata`](../../engine/vita/play.profdata) says how often each piece of the game's code ran on a real Vita, over 16 short runs: the title, both main fields, the Egg Carrier, a boss and eleven stages. Clang uses it to keep busy code together and move the rest out of the way. The game's own work on core 0 takes 5 to 8% less time with it, and plays out exactly the same.
 
-The drawing code in `engine/vita/` is built without it. With it, `gxm.c` grew by a third and core 1 got 2 to 3% slower.
+The drawing code in `engine/vita/` is built without it. With it, `gxm.c` grew by a third and core 1 got 2 to 3% slower. The files that draw also skip the rounding the game needs, because it makes clang do vector maths one number at a time (`NATIVE_DRAWING` in `native.mk`).
 
 It doesn't break as the code changes. A function that no longer matches is built as if there were no profile, so it only helps less. To build with none, set `NATIVE_PROFILE=` to nothing. A Clang older than 23 needs that, as it can't read the file.
 

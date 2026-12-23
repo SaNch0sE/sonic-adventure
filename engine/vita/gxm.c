@@ -347,7 +347,8 @@ static void *mesh_room(size_t bytes)
     return sceClibMspaceMemalign(mesh_pool, 16, bytes ? bytes : 16);
 }
 
-/* what the CPU reads of a mesh, made when it first does: video memory is slow to read */
+/* what the CPU reads of a mesh, made when it first does: video memory is slow to read. three more vertices than the mesh's
+ * may be read, and mean nothing */
 struct mesh_copy {
     struct scene_vertex *vertices;
     uint16_t *indices;
@@ -361,7 +362,7 @@ static const struct mesh_copy *copy_of(struct scene_mesh *mesh)
         return copy;
     }
     copy = calloc(1, sizeof *copy);
-    if (!copy || !(copy->vertices = malloc(mesh->vertex_count * sizeof *copy->vertices + 1)) ||
+    if (!copy || !(copy->vertices = malloc((mesh->vertex_count + 3) * sizeof *copy->vertices)) ||
         !(copy->indices = malloc(mesh->index_count * 2 + 1))) {
         abort();
     }
@@ -628,7 +629,7 @@ static void item_put(float z, uint32_t look, uint32_t screen, uint32_t first, co
     for (uint32_t i = 0; i < 3; i++) {
         item->index[i] = (uint16_t)(first + i);
     }
-    places[item_count] = (struct order_place){z, item_count | screen};
+    places[item_count] = (struct order_place){.z = z, .item = item_count | screen};
     item_count++;
 }
 
@@ -1097,55 +1098,80 @@ static void place(const float u[UNIFORMS][4], const struct scene_vertex *v, floa
 }
 
 /* ---- a see-through meshset. each of its vertices is placed once, and each of its triangles goes into the list ---- */
-struct placed {
-    int16_t low[2], high[2]; /* where it lies on the screen, two pixels to each side */
-    int32_t z, deep; /* the bits of its depth, and of the depth at which a triangle from it is cut (cut_wanted). those above
-                      * 0 compare as their floats do, and a core moves integers to its branches sooner */
+struct placed_box {
+    int16_t low[2], high[2]; /* where a vertex lies on the screen, two pixels to each side */
 };
-static struct placed *placed;
+/* the bits of a vertex's depth, and of the depth at which a triangle from it is cut (cut_wanted). those above 0 compare
+ * as their floats do, and a core moves integers to its branches sooner */
+struct placed_depth {
+    int32_t z, deep;
+};
+static struct placed_box *boxes;
+static struct placed_depth *depths;
 static uint32_t placed_room;
 static const int32_t one_bits = 0x3f800000; /* 1.0 */
 
-static int place_all(const float u[UNIFORMS][4], const struct scene_vertex *v, uint32_t count)
+/* four at a time: each step of one vertex waits for its last, some nine cycles, and three others fill the wait. so it
+ * reads up to three past the last, which copy_of leaves room for */
+static void place_all(const float u[UNIFORMS][4], const struct scene_vertex *v, uint32_t count)
 {
-    const float32x4x4_t rows = {{vld1q_f32(u[RX]), vld1q_f32(u[RY]), vld1q_f32(u[RZ]), vdupq_n_f32(0)}};
-    const float32x4x2_t a = vtrnq_f32(rows.val[0], rows.val[1]), b = vtrnq_f32(rows.val[2], rows.val[3]);
-    const float32x4_t c0 = vcombine_f32(vget_low_f32(a.val[0]), vget_low_f32(b.val[0])),
-                      c1 = vcombine_f32(vget_low_f32(a.val[1]), vget_low_f32(b.val[1])),
-                      c2 = vcombine_f32(vget_high_f32(a.val[0]), vget_high_f32(b.val[0])),
-                      c3 = vcombine_f32(vget_high_f32(a.val[1]), vget_high_f32(b.val[1]));
-    const float32x2_t half = {363.0F, 272.0F}, far = vdup_n_f32(1000.0F), one = vdup_n_f32(1.0F), two = vdup_n_f32(2.0F);
-    struct placed *to;
+    const float32x4_t rx = vld1q_f32(u[RX]), ry = vld1q_f32(u[RY]), rz = vld1q_f32(u[RZ]);
+    const float32x4_t one = vdupq_n_f32(1.0F), two = vdupq_n_f32(2.0F), far = vdupq_n_f32(1000.0F), back = vdupq_n_f32(-1000.0F);
 
-    if (count > placed_room) {
-        free(placed);
+    if (count + 3 > placed_room) {
+        free(boxes);
+        free(depths);
         placed_room = count + 1024;
-        placed = malloc(placed_room * sizeof *placed);
-        if (!placed) {
+        boxes = malloc(placed_room * sizeof *boxes);
+        depths = malloc(placed_room * sizeof *depths);
+        if (!boxes || !depths) {
             abort();
         }
     }
-    to = placed;
-    for (uint32_t i = 0; i < count; i++, v++, to++) {
-        const float32x2_t xy = vld1_f32(v->at), zz = vld1_dup_f32(&v->at[2]);
-        const float32x4_t p = vaddq_f32(vmlaq_lane_f32(vmlaq_lane_f32(vmulq_lane_f32(c0, xy, 0), c1, xy, 1), c2, zz, 0), c3);
-        const float32x2_t w = vdup_lane_f32(vget_high_f32(p), 0), near = vmax_f32(w, one);
-        float32x2_t over = vrecpe_f32(near);
+    for (uint32_t i = 0; i < count; i += 4) {
+        const float32x4x2_t a = vtrnq_f32(vld1q_f32(v[i].at), vld1q_f32(v[i + 1].at)),
+                            b = vtrnq_f32(vld1q_f32(v[i + 2].at), vld1q_f32(v[i + 3].at));
+        const float32x4_t x = vcombine_f32(vget_low_f32(a.val[0]), vget_low_f32(b.val[0])),
+                          y = vcombine_f32(vget_low_f32(a.val[1]), vget_low_f32(b.val[1])),
+                          z = vcombine_f32(vget_high_f32(a.val[0]), vget_high_f32(b.val[0]));
+        float32x4_t px = vmulq_lane_f32(x, vget_low_f32(rx), 0), py = vmulq_lane_f32(x, vget_low_f32(ry), 0),
+                    w = vmulq_lane_f32(x, vget_low_f32(rz), 0);
 
-        __builtin_prefetch(v + 4);
-        over = vmul_f32(over, vrecps_f32(near, over));
-        over = vmul_f32(over, vrecps_f32(near, over));
-        /* one through the GPU's near plane may reach anywhere */
-        const uint32x2_t before = vclt_f32(w, one);
-        const float32x2_t at = vmul_f32(vmul_f32(vget_low_f32(p), over), half);
-        const float32x2_t low = vbsl_f32(before, vneg_f32(far), vmax_f32(at, vneg_f32(far))),
-                          high = vbsl_f32(before, far, vmin_f32(at, far));
-        const float32x2_t deep = vmax_f32(vadd_f32(near, vdup_n_f32(12.0F)), vmul_f32(near, vdup_n_f32(1.1875F)));
+        __builtin_prefetch(&v[i + 8]);
+        __builtin_prefetch(&v[i + 9]);
+        __builtin_prefetch(&v[i + 10]);
+        __builtin_prefetch(&v[i + 11]);
+        px = vmlaq_lane_f32(px, y, vget_low_f32(rx), 1);
+        py = vmlaq_lane_f32(py, y, vget_low_f32(ry), 1);
+        w = vmlaq_lane_f32(w, y, vget_low_f32(rz), 1);
+        px = vmlaq_lane_f32(px, z, vget_high_f32(rx), 0);
+        py = vmlaq_lane_f32(py, z, vget_high_f32(ry), 0);
+        w = vmlaq_lane_f32(w, z, vget_high_f32(rz), 0);
+        px = vaddq_f32(px, vdupq_lane_f32(vget_high_f32(rx), 1));
+        py = vaddq_f32(py, vdupq_lane_f32(vget_high_f32(ry), 1));
+        w = vaddq_f32(w, vdupq_lane_f32(vget_high_f32(rz), 1));
 
-        vst1_s16(to->low, vqmovn_s32(vcvtq_s32_f32(vcombine_f32(vsub_f32(low, two), vadd_f32(high, two)))));
-        vst1_f32((float *)&to->z, vtrn_f32(w, deep).val[0]);
+        const float32x4_t near = vmaxq_f32(w, one);
+        const uint32x4_t before = vcltq_f32(w, one); /* one through the GPU's near plane may reach anywhere */
+        float32x4_t over = vrecpeq_f32(near);
+
+        over = vmulq_f32(over, vrecpsq_f32(near, over));
+        over = vmulq_f32(over, vrecpsq_f32(near, over));
+        px = vmulq_n_f32(vmulq_f32(px, over), 363.0F);
+        py = vmulq_n_f32(vmulq_f32(py, over), 272.0F);
+
+        int16x4x4_t box;
+        float32x4x2_t depth;
+
+        box.val[0] = vqmovn_s32(vcvtq_s32_f32(vsubq_f32(vbslq_f32(before, back, vmaxq_f32(px, back)), two)));
+        box.val[1] = vqmovn_s32(vcvtq_s32_f32(vsubq_f32(vbslq_f32(before, back, vmaxq_f32(py, back)), two)));
+        box.val[2] = vqmovn_s32(vcvtq_s32_f32(vaddq_f32(vbslq_f32(before, far, vminq_f32(px, far)), two)));
+        box.val[3] = vqmovn_s32(vcvtq_s32_f32(vaddq_f32(vbslq_f32(before, far, vminq_f32(py, far)), two)));
+        depth.val[0] = w;
+        depth.val[1] = vmaxq_f32(vaddq_f32(near, vdupq_n_f32(12.0F)), vmulq_n_f32(near, 1.1875F));
+        vst4_s16(boxes[i].low, box);
+        vst2q_f32((float *)&depths[i], depth);
     }
-    return 1;
 }
 
 static int32_t least(int32_t a, int32_t b)
@@ -1227,8 +1253,9 @@ static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const
     place_all(u, copy->vertices + set->vertex, set->vertices);
     for (; k < over; k += 3) {
         const uint32_t at[3] = {k[0] - set->vertex, k[1] - set->vertex, k[2] - set->vertex};
-        const struct placed *a = &placed[at[0]], *b = &placed[at[1]], *c = &placed[at[2]];
-        const int32_t high = most(a->z, most(b->z, c->z));
+        const struct placed_box *a = &boxes[at[0]], *b = &boxes[at[1]], *c = &boxes[at[2]];
+        const struct placed_depth *az = &depths[at[0]], *bz = &depths[at[1]], *cz = &depths[at[2]];
+        const int32_t high = most(az->z, most(bz->z, cz->z));
         const int32_t left = least(a->low[0], least(b->low[0], c->low[0])), top = least(a->low[1], least(b->low[1], c->low[1])),
                       right = most(a->high[0], most(b->high[0], c->high[0])),
                       bottom = most(a->high[1], most(b->high[1], c->high[1]));
@@ -1244,7 +1271,7 @@ static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const
                 solid_index[solid_used++] = (uint16_t)(first + at[j]);
             }
         }
-        if (high > least(a->deep, least(b->deep, c->deep))) {
+        if (high > least(az->deep, least(bz->deep, cz->deep))) {
             const struct scene_vertex corner[3] = {copy->vertices[k[0]], copy->vertices[k[1]], copy->vertices[k[2]]};
 
             deep_put(u, corner, look, own);
@@ -1264,7 +1291,8 @@ static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const
         item->box[1] = (int16_t)top;
         item->box[2] = (int16_t)right;
         item->box[3] = (int16_t)bottom;
-        places[item_count] = (struct order_place){(float_of(a->z) + float_of(b->z) + float_of(c->z)) / 3.0F, item_count};
+        places[item_count] = (struct order_place){.z = (float_of(az->z) + float_of(bz->z) + float_of(cz->z)) / 3.0F,
+                                                  .item = item_count};
         item_count++;
     }
     if (solid_used > solid_from) {
@@ -1308,7 +1336,9 @@ static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scen
 {
     const float *w = d->object_to_world, *look = v->world_to_view;
     const sa_shade *sh = &shade->shade;
-    float u[UNIFORMS][4], view[3][4], light[3];
+    float u[UNIFORMS][4], light[3];
+    float32x4_t view[3];
+    const float32x4_t w0 = vld1q_f32(w), w1 = vld1q_f32(w + 4), w2 = vld1q_f32(w + 8);
     int no_write = (sh->flags & SA_SHADE_NO_DEPTH_WRITE) != 0;
     int white = 0, specular = (list->materials[0].flags & SA_MAT_SPECULAR) != 0;
     uint32_t palette = sh->palette & 7;
@@ -1324,20 +1354,18 @@ static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scen
     told.draws++;
     palettes_ready();
     for (int i = 0; i < 3; i++) {
-        for (int j = 0; j < 4; j++) {
-            view[i][j] = look[i * 4] * w[j] + look[i * 4 + 1] * w[4 + j] + look[i * 4 + 2] * w[8 + j] +
-                         (j == 3 ? look[i * 4 + 3] : 0.0F);
-        }
+        view[i] = vmlaq_n_f32(vmlaq_n_f32(vmulq_n_f32(w0, look[i * 4]), w1, look[i * 4 + 1]), w2, look[i * 4 + 2]);
+        view[i] = vaddq_f32(view[i], vsetq_lane_f32(look[i * 4 + 3], vdupq_n_f32(0), 3));
         light[i] = w[i] * sh->light[0] + w[4 + i] * sh->light[1] + w[8 + i] * sh->light[2];
     }
     memset(u, 0, sizeof u);
-    for (int j = 0; j < 4; j++) {
-        u[RX][j] = (v->focal[0] * view[0][j] + v->center[0] * view[2][j]) / 320.0F - view[2][j];
-        u[RY][j] = view[2][j] - (v->focal[1] * view[1][j] + v->center[1] * view[2][j]) / 240.0F;
-        u[RZ][j] = view[2][j];
-        u[NX][j] = j < 3 ? view[0][j] : 0.0F;
-        u[NY][j] = j < 3 ? view[1][j] : 0.0F;
-    }
+    vst1q_f32(u[RX], vsubq_f32(vmulq_n_f32(vmlaq_n_f32(vmulq_n_f32(view[0], v->focal[0]), view[2], v->center[0]), 1.0F / 320.0F),
+                               view[2]));
+    vst1q_f32(u[RY], vsubq_f32(view[2], vmulq_n_f32(vmlaq_n_f32(vmulq_n_f32(view[1], v->focal[1]), view[2], v->center[1]),
+                                                    1.0F / 240.0F)));
+    vst1q_f32(u[RZ], view[2]);
+    vst1q_f32(u[NX], vsetq_lane_f32(0, view[0], 3));
+    vst1q_f32(u[NY], vsetq_lane_f32(0, view[1], 3));
     memcpy(u[LIGHT], light, sizeof light);
     u[ROWS_OF][0] = (float)(palette * 512);
     u[ROWS_OF][1] = (float)((palette + (uint32_t)specular) * 512);

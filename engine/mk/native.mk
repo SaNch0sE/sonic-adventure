@@ -340,11 +340,14 @@ $(NATIVE)/obj/engine/native/%.o: engine/native/%.c engine/tools/refs.py $(NATIVE
 		$(@:.o=.ll) --base $(NATIVE_DOMAIN) --host)
 	$(Q)$(NATIVE_CC) $(NATIVE_HOST_CFLAGS) -w -c -o $@ $(@:.o=.ll)
 # the drawing takes no profile: what it inlines makes gxm.c's code a third larger, and core 1 slower by 2 to 3%
+# nor the game's rounding, as its thread rounds to nearest: under the strict mode clang makes four operations of each one
+# on a vector, and placing the see-through triangles of a heavy scene took core 1 5.0 ms of a picture
+NATIVE_DRAWING := gxm scene cut loose order texels textures filter
 $(NATIVE)/obj/engine/vita/%.o: engine/vita/%.c engine/tools/vita.py $(wildcard engine/vita/*.h) $(PLAY_MATH_SINE) \
 		$(NATIVE_NEEDS) $(NATIVE_HEADERS)
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(NATIVE_CC) $(filter-out $(PLAY_MATH_INCLUDE) -fprofile-use=%,$(NATIVE_HOST_CFLAGS)) $(if $(filter %/math_check.o,$@),,$(NATIVE_VITA_MATH)) -O2 -Iengine/vita -I$(dir $(PLAY_MATH_SINE)) -Wall $(if $(GAMEDATA_OPAQUE),-DGAMEDATA_STAND_IN) -c -o $@ $<
+	$(Q)$(NATIVE_CC) $(filter-out $(PLAY_MATH_INCLUDE) -fprofile-use=%,$(if $(filter $(NATIVE_DRAWING),$*),$(subst $(NATIVE_ROUNDING),,$(NATIVE_HOST_CFLAGS)),$(NATIVE_HOST_CFLAGS))) $(if $(filter %/math_check.o,$@),,$(NATIVE_VITA_MATH)) -O2 -Iengine/vita -I$(dir $(PLAY_MATH_SINE)) -Wall $(if $(GAMEDATA_OPAQUE),-DGAMEDATA_STAND_IN) -c -o $@ $<
 # The movies' MPEG-1 decoder, pl_mpeg's one header, fetched at the commit
 # tools/SHA256SUMS sums, under the MIT licence the header gives. It keeps the
 # receipt of its pin, as engine.mk says, which the movie's object waits on
