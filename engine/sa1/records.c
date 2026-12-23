@@ -193,6 +193,8 @@ struct table {
 };
 
 static uint32_t picture_number;
+/* steps where a texture loses its name, so nothing kept by its id is read on */
+static uint32_t textures_epoch;
 
 static uint32_t table_home(uint64_t key)
 {
@@ -210,6 +212,7 @@ static void table_forget(struct table *table, uint32_t slot)
     table->keys[slot] = TABLE_GONE;
     table->held[slot / 32] &= ~(1U << slot % 32);
     table->live--;
+    textures_epoch += table->kind == SA_KIND_TEXTURE;
 }
 
 /* empty the GONE slots, and put each name back from its home. where the live
@@ -1782,6 +1785,54 @@ struct reads {
  * sa_cap_materials in its record */
 #define LIST_MOST ((SA_CAP_RECORD_MOST - sizeof(sa_cap_materials)) / 4)
 
+/* the lists of materials last named, by all that material_as_drawn reads. the
+ * same materials under the same state give the same list, so a draw that finds
+ * its list here makes none of them. a list outlives its materials' names, as
+ * materials_of says, so only the list's own name is looked at */
+#define LISTS_KEPT 4096U
+static struct {
+    uint64_t from, list;
+    uint32_t slot, epoch;
+} lists_kept[LISTS_KEPT];
+
+/* what the list of count materials of model is made from */
+static uint64_t list_from(const NJS_MODEL *model, uint32_t count, uint8_t mode,
+                          const struct draw_state *state)
+{
+    struct {
+        uint32_t mode, count, first, constant, flags, and_bits, or_bits, forms;
+        NJS_ARGB material;
+        float tint[4];
+    } with = {.mode = mode,
+              .count = count,
+              .first = model->meshsets->type_matId & MATERIAL_ID,
+              .constant = (uint32_t)state->attrs->constant,
+              .flags = state->attrs->flags,
+              .and_bits = state->attrs->and_bits,
+              .or_bits = state->attrs->or_bits,
+              .forms = (uint32_t)state->attrs->forms,
+              .material = state->material};
+    uint64_t hash;
+
+    if (mode == SA_SHADE_RAMP) {
+        memcpy(with.tint, sa1_light_tint(), sizeof with.tint);
+    }
+    hash = mix(0x6d6174657269616cULL, &with, sizeof with);
+    hash = mix(hash, model->mats, count * sizeof *model->mats);
+    for (uint32_t i = 0; i < count; i++) {
+        const NJS_MATERIAL *material = &model->mats[i];
+
+        if (material->attrflags & NJD_FLAG_USE_TEXTURE) {
+            uint64_t key = texture_key(state->texlist, material->attr_texId &
+                                                           MATERIAL_TEXTURE);
+
+            hash = (hash ^ key) * 0x9e3779b97f4a7c15ULL;
+            hash ^= hash >> 29;
+        }
+    }
+    return hash;
+}
+
 /* give draw what a draw of model under state names: its mesh, materials, tint
  * and shade. reads takes the keys of its mesh and list. it returns 1, or 0
  * where the capture can't name it */
@@ -1791,8 +1842,12 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
 {
     static uint32_t ids[LIST_MOST];
     static uint64_t keys[LIST_MOST];
+    static NJS_ARGB tinted; /* the last draw's, and its color */
+    static uint32_t tint;
     uint32_t mesh;
     uint32_t count;
+    uint32_t slot;
+    uint64_t from;
     double light[3] = {0, 0, 0};
     sa_shade shade = {.mode = mode};
     const NJS_ARGB *c = &state->material;
@@ -1808,17 +1863,35 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
         return 0;
     }
     reads->mesh = meshes.named;
-    const NJS_MATERIAL *first =
-        &model->mats[model->meshsets->type_matId & MATERIAL_ID];
-    uint32_t first_flags = flags_as_drawn(state->attrs, first->attrflags);
-    uint32_t specular =
-        !(first_flags & NJD_FLAG_IGNORE_SPECULAR) && first->specular.color != 0;
+    from = list_from(model, count, mode, state);
+    slot = (uint32_t)(from >> 32) % LISTS_KEPT;
+    if (lists_kept[slot].from == from &&
+        lists_kept[slot].epoch == textures_epoch &&
+        lists.keys[lists_kept[slot].slot] == lists_kept[slot].list) {
+        uint32_t at = lists_kept[slot].slot;
 
-    for (uint32_t i = 0; i < count; i++) {
-        ids[i] = material_of(
-            material_as_drawn(&model->mats[i], mode, state, specular));
-        keys[i] = materials.named;
+        lists.named = lists.keys[at];
+        lists.used[at] = picture_number;
+        draw->materials = lists.ids[at];
+    } else {
+        const NJS_MATERIAL *first =
+            &model->mats[model->meshsets->type_matId & MATERIAL_ID];
+        uint32_t first_flags = flags_as_drawn(state->attrs, first->attrflags);
+        uint32_t specular = !(first_flags & NJD_FLAG_IGNORE_SPECULAR) &&
+                            first->specular.color != 0;
+
+        for (uint32_t i = 0; i < count; i++) {
+            ids[i] = material_of(
+                material_as_drawn(&model->mats[i], mode, state, specular));
+            keys[i] = materials.named;
+        }
+        draw->materials = materials_of(ids, keys, count);
+        lists_kept[slot].from = from;
+        lists_kept[slot].list = lists.named;
+        lists_kept[slot].slot = table_find(&lists, lists.named);
+        lists_kept[slot].epoch = textures_epoch;
     }
+    reads->list = lists.named;
     if (mode == SA_SHADE_RAMP) {
         sa1_easy_light(light, &shade.ambient, &shade.diffuse);
     } else if (mode == SA_SHADE_LINEAR) {
@@ -1840,9 +1913,12 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
     shade.flags =
         state->isp & ISP_Z_WRITE_DISABLE ? SA_SHADE_NO_DEPTH_WRITE : 0;
     draw->mesh = mesh;
-    draw->materials = materials_of(ids, keys, count);
-    reads->list = lists.named;
-    draw->tint = argb(c->a, c->r, c->g, c->b);
+    /* the constant material seldom changes between two draws */
+    if (memcmp(&tinted, c, sizeof tinted) != 0) {
+        tinted = *c;
+        tint = argb(c->a, c->r, c->g, c->b);
+    }
+    draw->tint = tint;
     draw->shade = shade_of(shade);
     return 1;
 }
