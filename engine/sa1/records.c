@@ -1011,13 +1011,39 @@ static int words_differ(const uint32_t *a, const Uint32 *b, size_t count)
     return (apart[0] | apart[1] | apart[2] | apart[3] | rest) != 0;
 }
 
+/* counts the moves from one task's step or draw to another's. palettes_seen is
+ * the count at which palettes_read's palettes, a bit each, and the unlit
+ * offsets of offsets_read points were last compared whole */
+static uint32_t task_turn;
+static uint32_t palettes_seen, palettes_read;
+static size_t offsets_read;
+
+/* whether one in 32 of palette's words, and the first unlit offsets, are as
+ * palettes_words has them */
+static int palettes_look_same(size_t from, size_t words, size_t unlit,
+                              size_t offsets)
+{
+    uint32_t apart = 0;
+
+    for (size_t i = 0; i < words; i += 33) {
+        apart |= palettes_words[from + i] ^ sa1_live_colors[from + i];
+    }
+    for (size_t i = 0; i < offsets && i < 4; i++) {
+        apart |= palettes_words[unlit + i] ^ sa1_live_colors[unlit + i];
+    }
+    return apart == 0;
+}
+
 /* the palettes ahead of a palette draw of points points under palette. the
  * draw reads palette, and the offset colors of the palette after it where it
  * is specular. it reads the unlit offsets of its points. the Dreamcast's walk
  * reads them at the call. the game may change them between two draws of one
  * picture. Sky Deck's sky sets the unlit offsets for its own draw alone. so
  * where either palette or those offsets changed since the last version given,
- * the palettes get a new version */
+ * the palettes get a new version. the game changes them as a task's step
+ * begins to draw, or in a task of its own. so a draw compares them whole where
+ * it is the first of its task's turn to read them, and looks at a few of the
+ * words after that. a draw no task owns always compares them whole */
 static void palettes_drawn(uint32_t palette, int32_t points)
 {
     enum { PALETTE_WORDS = SA_CAP_PALETTE_ENTRIES * 2 };
@@ -1027,6 +1053,17 @@ static void palettes_drawn(uint32_t palette, int32_t points)
                      : points > SA_CAP_UNLIT_OFFSETS ? SA_CAP_UNLIT_OFFSETS
                                                      : (size_t)points;
 
+    if (palettes_seen != task_turn || !sa1_step_task) {
+        palettes_seen = task_turn;
+        palettes_read = 0;
+        offsets_read = 0;
+    }
+    if ((palettes_read & 1U << palette) && offsets <= offsets_read &&
+        palettes_look_same(from, 2 * PALETTE_WORDS, unlit, offsets)) {
+        return;
+    }
+    palettes_read |= 1U << palette;
+    offsets_read = offsets > offsets_read ? offsets : offsets_read;
     if (words_differ(&palettes_words[from], &sa1_live_colors[from],
                      2 * PALETTE_WORDS) ||
         words_differ(&palettes_words[unlit], &sa1_live_colors[unlit],
@@ -1315,8 +1352,10 @@ void native_task_step(struct task *task, void (*step)(struct task *task))
     struct task *outer = sa1_step_task;
 
     sa1_step_task = task;
+    task_turn++;
     present_run(task, step);
     sa1_step_task = outer;
+    task_turn++;
 }
 
 /* a draw callback's draws are its task's, as a step's are. so a split frame's
@@ -1329,8 +1368,10 @@ void native_task_draw(struct task *task, void (*draw)(struct task *task))
         (void)serial_of(task);
     }
     sa1_step_task = task;
+    task_turn++;
     present_draw(task, draw);
     sa1_step_task = outer;
+    task_turn++;
 }
 
 /* the level task_draw_level draws, which a root task met there takes. the
