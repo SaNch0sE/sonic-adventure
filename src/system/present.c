@@ -454,9 +454,13 @@ extern Sint32 _stack_size_;
 /* the most draws step 0 keeps for the second picture: a pinball table of
  * Casinopolis's keeps over 400 sprites a frame. the most sprites the later
  * steps keep for the next first picture. the most views a list's draws are
- * made under */
-#define FIRST_MOST 512
-#define LATER_MOST 256
+ * made under. a build with memory to spare sets STORES_BY, and the stores
+ * keep that many times as much */
+#ifndef STORES_BY
+#define STORES_BY 1
+#endif
+#define FIRST_MOST (512 * STORES_BY)
+#define LATER_MOST (256 * STORES_BY)
 #define VIEWS_MOST 4
 /* a store's bytes for each draw it may keep. a model's draw takes 176 at most:
  * itself, a state, a matrix and its shading. a sprite's takes 208, with its
@@ -465,13 +469,15 @@ extern Sint32 _stack_size_;
 #define HELD_BYTES 192
 /* a store lies on HELD_LINE, and store_take keeps each entry a multiple of
  * HELD_UNIT into it */
+_Static_assert(FIRST_MOST * HELD_BYTES / HELD_UNIT <= 0xffff,
+               "a kept draw's indexes are of 16 bits");
 _Static_assert(HELD_UNIT % 8 == 0 && HELD_LINE % HELD_UNIT == 0 &&
                    HELD_BYTES % HELD_UNIT == 0,
                "a held matrix may lie off 8, where shz_xmtrx_apply_4x4 loads "
                "it by pairs");
 /* each half's 2D draws, and the words their vertices take */
-#define FLATS_MOST 96
-#define FLAT_WORDS 1536
+#define FLATS_MOST (96 * STORES_BY)
+#define FLAT_WORDS (1536 * STORES_BY)
 /* the slots of the tasks the second picture marks: one for each value
  * marks_slot hashes a task to. they take MARKS_MOST tasks, three quarters of
  * the slots, so a probe always meets an empty one */

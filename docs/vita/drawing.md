@@ -114,6 +114,8 @@ The third was the margin. A picture had to leave a tenth of a beat free, so 15.0
 
 One idea for the same cave was tried and dropped: finding the big walls first, and skipping what stands wholly behind them. It hid some 40% of the see-through triangles, but looking for the walls took about 5 ms, and what they hid would have taken 1.5 to 3.
 
+To draw its second picture, a frame keeps part of what it drew for the first in stores of a fixed size. They were sized for the Dreamcast's 16 MB, and when one runs out, the game goes back to 30 fps. Casinopolis's act 4 did that all the time, with both cores mostly idle. The Vita's stores are four times as large (`STORES_BY`, 0.6 MB more), and that act went from 46% of its frames at 60 fps to 99%.
+
 ## 16:9
 
 The game shows more of the world to the sides, and nothing is stretched. The world is drawn into the screen's full 960 pixels instead of the 725 that 4:3 takes. Menus, movies and attract demos stay 4:3. The rules come from the decompilation ([16:9](../../ENGINE.md#169)). One was added here: when a cutscene's painted backdrop grows to fill the wide screen, its 3D scene grows by the same 4/3. Without it, Sonic stood on the city lights instead of the roof.

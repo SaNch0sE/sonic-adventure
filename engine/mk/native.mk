@@ -175,8 +175,9 @@ NATIVE_ROUNDING := $(if $(NATIVE_VITA),-Xclang -fexperimental-strict-floating-po
 NATIVE_PASS_CFLAGS := $(filter-out -ffp-contract=off,$(NATIVE_CFLAGS)) $(if $(NATIVE_VITA)$(NATIVE_ROUNDS_TWICE),,-mfma) $(NATIVE_ROUNDING)
 # On the Vita a render's length is its drawing core's time, which holds steady
 # from one picture to the next, so the 60 fps mode needs half the margin that
-# present.c leaves for the Dreamcast. The game's C sees no __vita__
-$(if $(NATIVE_VITA),$(eval $(NATIVE)/obj/src/system/present.o: NATIVE_PASS_CFLAGS += -DRENDER_PART=20))
+# present.c leaves for the Dreamcast. Its stores of kept draws are four times
+# the Dreamcast's, 0.6 MB more. The game's C sees no __vita__
+$(if $(NATIVE_VITA),$(eval $(NATIVE)/obj/src/system/present.o: NATIVE_PASS_CFLAGS += -DRENDER_PART=20 -DSTORES_BY=4))
 # $(call native_pass,INCLUDES,RELEASE,SHC'S FLAGS) compiles $< to $@ through
 # both passes, under $(call native_pass_flags,RELEASE,SHC'S FLAGS). A source
 # whose double is a float calls the runtime's frexp, which takes a float, as
