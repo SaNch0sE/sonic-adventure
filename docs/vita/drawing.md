@@ -25,6 +25,15 @@ The game calls Ninja: draw this model, with this matrix, in this light. On the D
 
 The PC build uses the same records. So one picture can be drawn by two renderers and compared, and a bug in the Vita's drawing shows up as a difference.
 
+Making a record means naming everything the draw uses: the model's bytes, its materials, the light. Done afresh for each draw it was two thirds of the game's core in Mystic Ruins, and nearly all of it gave the answer of the picture before. So [`records.c`](../../engine/sa1/records.c) remembers:
+
+- **Models.** One that stayed the same for 60 draws is read whole only at every eighth. Between those, every point is still read, as a character that stood still may bend by one. Only the act's land gets by with a few points.
+- **Materials.** A list made from the same materials under the same state is taken as it is.
+- **Palettes.** 8 KB were compared at every draw. Now each task's first draw compares them whole, and its later ones look at a few words.
+- **What is out of view.** The game's own test drops these models, and the Vita draws none of them, yet each was named in full. Among Mystic Ruins' grass that was 1,300 of 1,640. Now one picture in eight names them, which is enough to keep their meshes in memory for when you turn around.
+
+A change like these is tested on a PC. `play --capture` writes a run's records to a file, and two builds must show the same in every picture.
+
 ### 2. The hand-over
 
 `gxm_picture` copies the finished records into one of two buffers, and two semaphores, `given` and `taken`, pass them to a thread on core 1. The game waits only if both buffers are full. The picture you see is therefore a little behind the game, and in return both cores work at once.

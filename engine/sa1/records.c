@@ -2017,6 +2017,14 @@ static void parts_settle(int kept)
     parts_drawn_count = 0;
 }
 
+/* the pictures between two whole records of a model out of view, in the plain
+ * mode. its reader draws none of those, and in a field they are most of the
+ * models: 1300 of 1640 among Mystic Ruins' grass. one in OUT_EVERY keeps the
+ * model's names, which go after MESH_KEEP pictures, so a model that comes into
+ * view is seldom new to the reader */
+#define OUT_EVERY 8U
+_Static_assert(OUT_EVERY < MESH_KEEP, "a model out of view loses its mesh");
+
 void sa1_record_model(const NJS_MODEL *model, uint8_t mode,
                       enum sa1_header header, const struct sa1_attrs *attrs,
                       uint16_t flags)
@@ -2033,6 +2041,13 @@ void sa1_record_model(const NJS_MODEL *model, uint8_t mode,
     }
     if (!picture_open) {
         begin_picture();
+    }
+    if (native_records_plain && (flags & SA_DRAW_OUT) &&
+        (picture_number + (uint32_t)((uintptr_t)model / 64)) % OUT_EVERY != 0) {
+        /* it counts for its view all the same, by which the picture takes its
+         * own */
+        (void)view_id(1);
+        return;
     }
     struct draw_state state = state_now(header, attrs);
 
