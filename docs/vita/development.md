@@ -14,11 +14,29 @@ This development build has the disc's data compiled into it, so **never share it
 
 Clang compiles the game to LLVM IR. [`vita.py`](../../engine/tools/vita.py) then makes two changes: it moves hardware addresses to the window past RAM, and it turns each integer-to-float conversion into the one instruction that rounds correctly. VitaSDK's GCC compiles the sound and links the program.
 
+### The profile
+
+[`play.profdata`](../../engine/vita/play.profdata) says how often each piece of the game's code ran on a real Vita, over 16 short runs: the title, both main fields, the Egg Carrier, a boss and eleven stages. Clang uses it to keep busy code together and move the rest out of the way. The game's own work on core 0 takes 5 to 8% less time with it, and plays out exactly the same.
+
+The drawing code in `engine/vita/` is built without it. With it, `gxm.c` grew by a third and core 1 got 2 to 3% slower.
+
+It doesn't break as the code changes. A function that no longer matches is built as if there were no profile, so it only helps less. To build with none, set `NATIVE_PROFILE=` to nothing. A Clang older than 23 needs that, as it can't read the file.
+
+To record a new one, you need LLVM's source at your Clang's version, and its `llvm-profdata`:
+
+```sh
+engine/tools/profile_runtime.sh ~/src/llvm-project build/profile.a
+NATIVE_HOST=vita NATIVE=build/engine/native-vita-rec NATIVE_PROFILE=record \
+    NATIVE_PROFILE_RUNTIME=build/profile.a make -j8 vita
+```
+
+Each [test run](#a-test-run-on-the-console) of that build leaves `sa1.profraw` in its folder on the Vita. Copy it away before the next one, and merge them all: `llvm-profdata merge -o engine/vita/play.profdata *.profraw`. A stage that no run visits gains less, so visit them all.
+
 ### Where things are
 
 | Folder | Holds |
 |---|---|
-| [`engine/vita/`](../../engine/vita) | The Vita: start-up, GXM, sound thread, pad, disc image |
+| [`engine/vita/`](../../engine/vita) | The Vita: start-up, GXM, sound thread, pad, disc image, and the profile |
 | [`engine/sa1/`](../../engine/sa1) | The game's side: records, movies, music, settings menu |
 | [`engine/native/`](../../engine/native) | Shared with the PC: SDK calls, threads, memory card, files |
 | [`engine/pc/`](../../engine/pc) | The PC, and the sound mixer both use |

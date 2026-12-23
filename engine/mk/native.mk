@@ -118,6 +118,19 @@ endif
 # UCRT's _errno is a function
 NATIVE_ARCH := $(if $(NATIVE_WINDOWS),--target=x86_64-w64-mingw32)$(if $(NATIVE_VITA),--target=armv7a-none-eabihf \
 	-mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb -fno-short-enums)
+# NATIVE_PROFILE, from the environment too, is a profile of the game as it ran on a Vita, by which the compiler lays the
+# Vita's code out: engine/vita/play.profdata, another file, or none where it is set to nothing. record builds what makes
+# one: the program counts what runs, and writes the counts to its folder where a run.txt's vsyncs end it. It links
+# NATIVE_PROFILE_RUNTIME, which engine/tools/profile_runtime.sh builds. The counts are of the IR vita.py leaves, so the
+# front end's step takes no notice of them. A static function's go by its file's name alone, as its path holds
+# $(NATIVE), and each build has its own
+NATIVE_PROFILE ?= engine/vita/play.profdata
+NATIVE_PROFILE_RUNTIME ?=
+NATIVE_RECORDS := $(if $(NATIVE_VITA),$(filter record,$(NATIVE_PROFILE)))
+NATIVE_PROFILED := $(if $(NATIVE_VITA),$(filter-out record,$(NATIVE_PROFILE)))
+NATIVE_ARCH += $(if $(NATIVE_RECORDS)$(NATIVE_PROFILED),-mllvm -static-func-full-module-prefix=false) \
+	$(if $(NATIVE_RECORDS),-fprofile-generate -DNATIVE_RECORDS) $(if $(NATIVE_PROFILED),-fprofile-use=$(NATIVE_PROFILED) \
+	-Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin)
 # NATIVE_OPT, NATIVE, NATIVE_DOMAIN, NATIVE_HOST and
 # NATIVE_EXPLORE come from the environment, as make refuses a setting it
 # doesn't list, and a record holds each: the request, or NATIVE_EXPLORE's own.
@@ -326,11 +339,12 @@ $(NATIVE)/obj/engine/native/%.o: engine/native/%.c engine/tools/refs.py $(NATIVE
 	$(Q)$(if $(NATIVE_VITA),$(python_cmd) engine/tools/vita.py convert $(@:.o=.ll),$(python_cmd) engine/tools/refs.py \
 		$(@:.o=.ll) --base $(NATIVE_DOMAIN) --host)
 	$(Q)$(NATIVE_CC) $(NATIVE_HOST_CFLAGS) -w -c -o $@ $(@:.o=.ll)
+# the drawing takes no profile: what it inlines makes gxm.c's code a third larger, and core 1 slower by 2 to 3%
 $(NATIVE)/obj/engine/vita/%.o: engine/vita/%.c engine/tools/vita.py $(wildcard engine/vita/*.h) $(PLAY_MATH_SINE) \
 		$(NATIVE_NEEDS) $(NATIVE_HEADERS)
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(NATIVE_CC) $(filter-out $(PLAY_MATH_INCLUDE),$(NATIVE_HOST_CFLAGS)) $(if $(filter %/math_check.o,$@),,$(NATIVE_VITA_MATH)) -O2 -Iengine/vita -I$(dir $(PLAY_MATH_SINE)) -Wall $(if $(GAMEDATA_OPAQUE),-DGAMEDATA_STAND_IN) -c -o $@ $<
+	$(Q)$(NATIVE_CC) $(filter-out $(PLAY_MATH_INCLUDE) -fprofile-use=%,$(NATIVE_HOST_CFLAGS)) $(if $(filter %/math_check.o,$@),,$(NATIVE_VITA_MATH)) -O2 -Iengine/vita -I$(dir $(PLAY_MATH_SINE)) -Wall $(if $(GAMEDATA_OPAQUE),-DGAMEDATA_STAND_IN) -c -o $@ $<
 # The movies' MPEG-1 decoder, pl_mpeg's one header, fetched at the commit
 # tools/SHA256SUMS sums, under the MIT licence the header gives. It keeps the
 # receipt of its pin, as engine.mk says, which the movie's object waits on
@@ -522,7 +536,8 @@ ifneq ($(NATIVE_VITA),)
 NATIVE_LIBRARIES = $(addprefix $(VITASDK)/arm-vita-eabi/lib/,libc.a libm.a libkubridge_stub.a libSceLibKernel_stub.a \
 	libSceKernelModulemgr_stub.a libSceProcessmgr_stub.a libSceSysmem_stub.a libSceKernelThreadMgr_stub.a \
 	libScePower_stub.a libSceIofilemgr_stub.a libSceGxm_stub.a libSceDisplay_stub.a libSceAudio_stub.a libSceCtrl_stub.a libSceCommonDialog_stub.a \
-	libSceSysmodule_stub.a libSceShaccCg_stub.a libSceShaccCgExt.a libtaihen_stub.a libvita2d.a libvitashark.a libScePgf_stub.a) $(shell arm-vita-eabi-gcc -print-libgcc-file-name)
+	libSceSysmodule_stub.a libSceShaccCg_stub.a libSceShaccCgExt.a libtaihen_stub.a libvita2d.a libvitashark.a libScePgf_stub.a) $(shell arm-vita-eabi-gcc -print-libgcc-file-name) \
+	$(if $(NATIVE_RECORDS),$(NATIVE_PROFILE_RUNTIME))
 endif
 # The calls the pads and the adapter hang on
 NATIVE_WRAPS := pad_scan frame_wait njDrawTriangle3D njDrawPolygon2D njDrawLine3D njDrawTexture njDrawPolygon kmRender
@@ -634,7 +649,8 @@ $(NATIVE)/obj/engine/native/runner.o $(NATIVE)/obj/engine/sa1/play.o: $(NATIVE)/
 # then the libraries the host gives the game's link
 NATIVE_REQUEST := $(strip host $(NATIVE_HOST) opt $(NATIVE_OPT) \
 	domain $(NATIVE_DOMAIN) check $(NATIVE_CHECK) clang $(shell $(NATIVE_CC) --version 2> /dev/null) \
-	resource $(NATIVE_RESOURCE))
+	resource $(NATIVE_RESOURCE) $(if $(NATIVE_RECORDS),records) \
+	$(if $(NATIVE_PROFILED),profile $(firstword $(shell sha256sum $(NATIVE_PROFILED)))))
 $(call record,$(NATIVE)/request.txt,$(NATIVE_REQUEST))
 $(call record,$(NATIVE)/objects.txt,$(strip $(NATIVE_PROGRAM_OBJ) rest: $(NATIVE_REST_OBJ) play: $(NATIVE_PLAY_OBJ) \
 	$(NATIVE_PC_OBJ) libraries: $(PC_LIBS)))
@@ -780,7 +796,7 @@ $(NATIVE)/sa1.elf: $(NATIVE_LINK_OBJ) $(NATIVE)/stubs.o $(NATIVE_LINKED) $(NATIV
 		-Wl,--no-enum-size-warning -Wl,-Map=$(NATIVE)/sa1.map -Wl,--wrap=_init_vita_heap $(NATIVE_WRAPS:%=-Wl$(comma)--wrap=%) \
 		$(patsubst %,-Wl$(comma)--wrap=%,sa_present_mode sa_audio_submit sa_audio_load sa_audio_stream sa_audio_stream_part sa_audio_stream_more) \
 		$$(awk '{ printf " -Wl,--defsym,%s=%s", $$1, $$2 }' $(NATIVE)/aliases.txt) -o $@ $(filter %.o,$^) \
-		-Wl,--defsym=__sce_headroom=0x1000 -lvita2d -lvitashark -lSceShaccCgExt -ltaihen_stub -lSceShaccCg_stub -lSceGxm_stub \
+		$(if $(NATIVE_RECORDS),$(NATIVE_PROFILE_RUNTIME)) -Wl,--defsym=__sce_headroom=0x1000 -lvita2d -lvitashark -lSceShaccCgExt -ltaihen_stub -lSceShaccCg_stub -lSceGxm_stub \
 		-lSceDisplay_stub -lScePgf_stub -lSceCommonDialog_stub -lSceSysmodule_stub -lSceAppMgr_stub -lkubridge_stub -lScePower_stub -lSceAudio_stub -lSceCtrl_stub -lm
 # the home screen's pictures, from a folder of one's own that is never committed (they are the publisher's art): 8-bit
 # palette PNGs, icon0.png 128x128, bg0.png 840x500 and startup.png 280x158, and template.xml. with none the app has

@@ -221,6 +221,11 @@ static void tell_times(void)
 }
 
 /* ---- the run's end ---- */
+#ifdef NATIVE_RECORDS
+/* LLVM's runtime, in a build that counts what runs (NATIVE_PROFILE=record) */
+void __llvm_profile_set_filename(const char *name);
+int __llvm_profile_write_file(void);
+#endif
 void native_report(const char *why)
 {
     fprintf(stderr, "sa1: %s after %lu vsyncs: ", why, native_vsyncs);
@@ -247,6 +252,10 @@ static void end_run(const char *why, int status)
         fprintf(stderr, "pace: %lu of %lu vsyncs came late\n", vsyncs_late, native_vsyncs);
         sa1_fast_report(stderr);
     }
+#ifdef NATIVE_RECORDS
+    __llvm_profile_set_filename(DIRECTORY "/sa1.profraw");
+    fprintf(stderr, "profile: written, %d\n", __llvm_profile_write_file());
+#endif
     fprintf(stderr, "end: %d\n", status);
     fflush(stderr);
     fclose(stderr);
