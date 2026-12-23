@@ -815,6 +815,9 @@ NATIVE_LIVEAREA_FILES = $(if $(wildcard $(NATIVE_LIVEAREA)/template.xml),-a $(NA
 $(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py $(wildcard $(NATIVE_LIVEAREA)/*)
 	@$(call status,pack,$@)
 	$(Q)$(python_cmd) engine/tools/vita.py names $< > $(NATIVE)/names.txt
+	@# an address one past the segment is in none, and is never moved: program_last (gamedata.c) keeps each bss short of it
+	$(Q)$(NATIVE_NM) $< 2>/dev/null | awk '$$3 == "_end" { e = $$1 } $$3 ~ /^__stop_sa1_bss_/ && $$1 > m { m = $$1; n = $$3 } \
+		END { if (m == "" || m >= e) { print "sa1.elf: " n " at " m " ends the segment, at " e; exit 1 } }'
 	$(Q)vita-elf-create $< $(NATIVE)/sa1.velf > $(NATIVE)/velf.txt 2>&1 || { tail -5 $(NATIVE)/velf.txt; exit 1; }
 	$(Q)vita-make-fself -c $(NATIVE)/sa1.velf $(NATIVE)/eboot.bin
 	$(Q)vita-mksfoex -s TITLE_ID=SADV00002 "Sonic Adventure" $(NATIVE)/param.sfo

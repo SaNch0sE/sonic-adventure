@@ -62,6 +62,12 @@ The Dreamcast's processor rounds toward zero, and a small difference can put Son
 
 Two differences remain. The Dreamcast has instructions that multiply and add with a single rounding, where the Vita rounds twice. To test the rest, the PC can be built to [round twice as well](development.md#comparing-with-the-pc), and the two then agree bit for bit.
 
+### An address one past the end stays behind
+
+Each of the game's programs has its zeroed memory marked by a start and an end address. The last program is Tikal's, and its end was also the end of the whole app's memory. The Vita rarely loads an app where it was linked, so the packed file lists every address to move, by the segment it lies in. An address one past the last segment lies in none, so `vita-elf-create` leaves it as it is, without a word.
+
+So Tikal's memory started in the right place and "ended" far below it. Its size came out as nearly 4 GB, and clearing it crashed the game each time it loaded Tikal's past. Chaos 7 loads the same program. [`gamedata.c`](../../engine/vita/gamedata.c) now keeps 16 spare bytes at the very end, and the build stops if a program ends there again.
+
 ### The kernel checks the stack
 
 A Vita thread that calls the system while its stack pointer is outside its own stack is killed. The game has threads of its own that switch stacks. All of those stacks are therefore cut from one big Vita thread's stack.

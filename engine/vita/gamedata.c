@@ -15,6 +15,10 @@
 /* one word in each segment, at a link address bake reads from the program's symbols */
 const volatile uint32_t gamedata_text_anchor = 0x54414753U;
 volatile uint32_t gamedata_data_anchor = 0x41444753U;
+/* the last bytes of the program. a program's bss is given by two marks (loads.c), and TIKAL_PROG's, the last, ended where
+ * the segment does. vita-elf-create leaves an address in no segment as it is linked, so where the Vita moved the segment
+ * up, that bss came out nearly 4 GB long, and zeroing it was a fault. native.mk checks that this lies last */
+__attribute__((section(".noinit"), used)) char program_last[16];
 
 #define CHUNK 0x100000
 
