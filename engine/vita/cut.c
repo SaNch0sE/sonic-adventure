@@ -3,6 +3,10 @@
 #include "texels.h"
 
 #include <math.h>
+#include <string.h>
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
 
 /* from 1, where the GPU clips, each slab is an eighth of its depth thick, and 8 at least */
 static float beyond(float z)
@@ -22,139 +26,145 @@ int cut_hides(const sa_cap_material *m, uint32_t alpha, uint32_t format)
            (!(m->flags & SA_MAT_TEXTURE) || format == TEXELS_565);
 }
 
-struct corner {
-    struct scene_vertex v;
-    float uv[2], x, y, z; /* uv is rounded once, in the pieces. x, y and z are where the GPU sees it */
-};
+_Static_assert(sizeof(struct cut_point) == 48, "a cut's point is three vectors");
 
 /* the point f of the way from a to b */
-static struct corner between(const struct corner *a, const struct corner *b, float f)
+static void between(const struct cut_point *a, const struct cut_point *b, float f, struct cut_point *out)
 {
-    struct corner out = f < 0.5F ? *a : *b;
+    const uint32_t point = f < 0.5F ? a->point : b->point;
 
+#ifdef __ARM_NEON
+    for (int i = 0; i < 3; i++) {
+        const float32x4_t from = vld1q_f32((const float *)a + i * 4), to = vld1q_f32((const float *)b + i * 4);
+
+        vst1q_f32((float *)out + i * 4, vmlaq_n_f32(from, vsubq_f32(to, from), f));
+    }
+#else
     for (int j = 0; j < 3; j++) {
-        out.v.at[j] = a->v.at[j] + (b->v.at[j] - a->v.at[j]) * f;
-        out.v.normal[j] = a->v.normal[j] + (b->v.normal[j] - a->v.normal[j]) * f;
+        out->at[j] = a->at[j] + (b->at[j] - a->at[j]) * f;
+        out->normal[j] = a->normal[j] + (b->normal[j] - a->normal[j]) * f;
     }
     for (int j = 0; j < 2; j++) {
-        out.uv[j] = a->uv[j] + (b->uv[j] - a->uv[j]) * f;
+        out->uv[j] = a->uv[j] + (b->uv[j] - a->uv[j]) * f;
     }
-    out.x = a->x + (b->x - a->x) * f;
-    out.y = a->y + (b->y - a->y) * f;
-    out.z = a->z + (b->z - a->z) * f;
-    return out;
+    out->x = a->x + (b->x - a->x) * f;
+    out->y = a->y + (b->y - a->y) * f;
+    out->z = a->z + (b->z - a->z) * f;
+#endif
+    out->point = point;
 }
 
-static struct scene_vertex whole(const struct corner *c)
+/* how far inside one of the screen's edges a point is: where sign * x (or y, across) is at most CUT_EDGE times the
+ * depth. the fifth is the GPU's near plane */
+static float inside(const struct cut_point *p, int which)
 {
-    struct scene_vertex out = c->v;
-
-    out.uv[0] = (int16_t)lrintf(c->uv[0]);
-    out.uv[1] = (int16_t)lrintf(c->uv[1]);
-    return out;
+    return which == 4 ? p->z - 1.0F : CUT_EDGE * p->z - (which % 2 ? 1.0F : -1.0F) * (which / 2 ? p->y : p->x);
 }
 
-/* the part of in, count corners round, on one side of plane z: past it, or short of it */
-static uint32_t side(const struct corner *in, uint32_t count, float z, int past, struct corner *out)
+/* the part of in, count corners round, inside one of the five planes */
+static uint32_t trim(struct cut_point *in, uint32_t count, int which)
 {
-    uint32_t made = 0;
+    struct cut_point out[16];
+    float v[16];
+    uint32_t made = 0, all = 1;
 
     for (uint32_t i = 0; i < count; i++) {
-        const struct corner *a = &in[i], *b = &in[(i + 1) % count];
-        int a_in = past ? a->z >= z : a->z <= z, b_in = past ? b->z >= z : b->z <= z;
+        v[i] = inside(&in[i], which);
+        all &= v[i] >= 0.0F;
+    }
+    if (all) {
+        return count;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t n = i + 1 < count ? i + 1 : 0;
 
-        if (a_in) {
-            out[made++] = *a;
+        if (v[i] >= 0.0F) {
+            out[made++] = in[i];
         }
-        if (a_in != b_in && a->z != z && b->z != z) {
-            out[made] = between(a, b, (z - a->z) / (b->z - a->z));
-            out[made++].z = z;
+        if ((v[i] >= 0.0F) != (v[n] >= 0.0F) && v[i] != 0.0F && v[n] != 0.0F) {
+            between(&in[i], &in[n], v[i] / (v[i] - v[n]), &out[made]);
+            if (which == 4) {
+                out[made].z = 1.0F;
+            }
+            made++;
         }
     }
+    memcpy(in, out, made * sizeof *out);
     return made;
 }
 
-/* the part of in, count corners round, inside one of the screen's edges: where sign * x (or y, across) is at most
- * CUT_EDGE times the depth */
-static uint32_t edge(const struct corner *in, uint32_t count, int across, float sign, struct corner *out)
-{
-    uint32_t made = 0;
-
-    for (uint32_t i = 0; i < count; i++) {
-        const struct corner *a = &in[i], *b = &in[(i + 1) % count];
-        float va = CUT_EDGE * a->z - sign * (across ? a->y : a->x), vb = CUT_EDGE * b->z - sign * (across ? b->y : b->x);
-
-        if (va >= 0.0F) {
-            out[made++] = *a;
-        }
-        if ((va >= 0.0F) != (vb >= 0.0F) && va != 0.0F && vb != 0.0F) {
-            out[made++] = between(a, b, va / (va - vb));
-        }
-    }
-    return made;
-}
-
-uint32_t cut_triangle(const struct scene_vertex corner[3], const float at[3][3], struct scene_vertex *out, float *zs,
-                      uint32_t most)
+uint32_t cut_triangle(const struct scene_vertex corner[3], const float at[3][3], struct cut_point points[CUT_POINTS],
+                      uint32_t *point_count, struct cut_piece pieces[CUT_PIECES])
 {
     /* a triangle cut by five planes has at most eight corners, and a slab of it ten */
-    struct corner rest[16], slab[16], next[16];
-    uint32_t count = 3, made = 0;
-    float low = fminf(at[0][2], fminf(at[1][2], at[2][2])), high, from = 1.0F;
+    uint16_t ring[2][16], slab[16], *rest = ring[0], *next = ring[1];
+    uint32_t count = 3, made = 0, used;
+    float low, high, from = 1.0F;
 
     for (int i = 0; i < 3; i++) {
-        rest[i].v = corner[i];
-        rest[i].uv[0] = corner[i].uv[0];
-        rest[i].uv[1] = corner[i].uv[1];
-        rest[i].x = at[i][0];
-        rest[i].y = at[i][1];
-        rest[i].z = at[i][2];
-    }
-    if (low < 1.0F) {
-        count = side(rest, 3, 1.0F, 1, next);
-        for (uint32_t i = 0; i < count; i++) {
-            rest[i] = next[i];
-        }
+        memcpy(points[i].at, corner[i].at, sizeof corner->at);
+        memcpy(points[i].normal, corner[i].normal, sizeof corner->normal);
+        points[i].uv[0] = corner[i].uv[0];
+        points[i].uv[1] = corner[i].uv[1];
+        points[i].point = corner[i].point;
+        points[i].x = at[i][0];
+        points[i].y = at[i][1];
+        points[i].z = at[i][2];
     }
     /* what lies off the screen is never seen, so it makes no pieces: a leaf beside the eye reaches far to the sides */
+    count = trim(points, count, 4);
     for (int k = 0; k < 4 && count >= 3; k++) {
-        count = edge(rest, count, k / 2, k % 2 ? 1.0F : -1.0F, next);
-        for (uint32_t i = 0; i < count; i++) {
-            rest[i] = next[i];
-        }
+        count = trim(points, count, k);
     }
+    *point_count = used = count;
     if (count < 3) {
         return 0;
     }
-    low = high = rest[0].z;
-    for (uint32_t i = 1; i < count; i++) {
-        low = fminf(low, rest[i].z);
-        high = fmaxf(high, rest[i].z);
+    low = high = points[0].z;
+    for (uint32_t i = 0; i < count; i++) {
+        low = fminf(low, points[i].z);
+        high = fmaxf(high, points[i].z);
+        rest[i] = (uint16_t)i;
     }
     while (beyond(from) <= low) {
         from = beyond(from);
     }
     while (count >= 3) {
-        float to = beyond(from);
-        uint32_t in = side(rest, count, to, 0, slab);
+        const float to = beyond(from);
+        uint32_t in = 0, past = 0;
+        uint16_t *swap = rest;
 
-        for (uint32_t i = 2; i < in; i++) {
-            if (made == most) {
-                return made;
+        if (used + count > CUT_POINTS || made + count > CUT_PIECES) {
+            break;
+        }
+        /* each edge goes short of the plane, past it, or through it at a point both sides share */
+        for (uint32_t i = 0; i < count; i++) {
+            const struct cut_point *a = &points[rest[i]], *b = &points[rest[i + 1 < count ? i + 1 : 0]];
+
+            if (a->z <= to) {
+                slab[in++] = rest[i];
             }
-            out[made * 3] = whole(&slab[0]);
-            out[made * 3 + 1] = whole(&slab[i - 1]);
-            out[made * 3 + 2] = whole(&slab[i]);
-            zs[made++] = (slab[0].z + slab[i - 1].z + slab[i].z) / 3.0F;
+            if (a->z >= to) {
+                next[past++] = rest[i];
+            }
+            if ((a->z < to && b->z > to) || (a->z > to && b->z < to)) {
+                between(a, b, (to - a->z) / (b->z - a->z), &points[used]);
+                points[used].z = to;
+                slab[in++] = next[past++] = (uint16_t)used++;
+            }
+        }
+        for (uint32_t i = 2; i < in; i++) {
+            pieces[made++] = (struct cut_piece){(points[slab[0]].z + points[slab[i - 1]].z + points[slab[i]].z) / 3.0F,
+                                                {slab[0], slab[i - 1], slab[i]}};
         }
         if (high <= to) {
             break;
         }
-        count = side(rest, count, to, 1, next);
-        for (uint32_t i = 0; i < count; i++) {
-            rest[i] = next[i];
-        }
+        rest = next;
+        next = swap;
+        count = past;
         from = to;
     }
+    *point_count = used;
     return made;
 }

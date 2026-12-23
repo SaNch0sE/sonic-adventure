@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "cut.h"
 #include "texels.h"
@@ -76,9 +77,9 @@ static uint32_t hides_wrong(void)
 
 int main(void)
 {
-    static struct scene_vertex out[900];
-    static float zs[300];
-    uint32_t turn = 0, thick = 0, place = 0, uv = 0, area = 0, edge = 0, pieces = 0, most = 0, cut = 0;
+    static struct cut_point points[CUT_POINTS];
+    static struct cut_piece out[CUT_PIECES];
+    uint32_t turn = 0, thick = 0, place = 0, uv = 0, area = 0, edge = 0, twice = 0, corners = 0, pieces = 0, most = 0, cut = 0;
 
     srand(1);
     for (int n = 0; n < 200000; n++) {
@@ -93,20 +94,31 @@ int main(void)
             t[i].at[2] = at[i][2] = some(-reach / 2, reach);
             t[i].uv[0] = (int16_t)(t[i].at[0] * 10);
         }
-        uint32_t count = cut_triangle(t, at, out, zs, 300);
+        uint32_t used, count = cut_triangle(t, at, points, &used, out);
+        corners += used;
+        for (uint32_t i = 0; i < used; i++) {
+            for (uint32_t k = i + 1; k < used; k++) twice += memcmp(&points[i], &points[k], sizeof points[i]) == 0;
+        }
         pieces += count;
         most = count > most ? count : most;
         cut += count > 1;
         whole = turned(t);
         for (uint32_t k = 0; k < count; k++) {
-            const struct scene_vertex *p = &out[k * 3];
+            struct scene_vertex p[3] = {0};
+            for (int j = 0; j < 3; j++) {
+                const struct cut_point *from = &points[out[k].at[j]];
+                memcpy(p[j].at, from->at, sizeof from->at);
+                p[j].uv[0] = (int16_t)lrintf(from->uv[0]);
+                place += out[k].at[j] >= used || fabsf(from->x - from->at[0]) > 0.01F || fabsf(from->y - from->at[1]) > 0.01F ||
+                         fabsf(from->z - from->at[2]) > 0.01F;
+            }
             float low = fminf(p[0].at[2], fminf(p[1].at[2], p[2].at[2])), high = fmaxf(p[0].at[2], fmaxf(p[1].at[2], p[2].at[2]));
             double own = turned(p);
 
             sum += own;
             turn += own * whole < -fabs(whole) * 2; /* floats leave a sliver a unit or so */
             thick += low < 0.99F || high - low > fmaxf(8, high / 8) * 1.01F;
-            place += zs[k] < low - 0.01F || zs[k] > high + 0.01F;
+            place += out[k].z < low - 0.01F || out[k].z > high + 0.01F;
             uv += fabsf((float)p[0].uv[0] - p[0].at[0] * 10) > 2;
             for (int j = 0; j < 3; j++) {
                 float reach_at = CUT_EDGE * p[j].at[2] * 1.0001F + 0.01F;
@@ -117,9 +129,9 @@ int main(void)
         area += fabs(sum - inside(t)) > 1e-3 * fabs(whole) + 8;
     }
     printf("200000 triangles, %u cut, %u pieces, at most %u; bad: %u turned, %u thick, %u misplaced, %u uvs, %u areas, "
-           "%u past the edges\n",
-           cut, pieces, most, turn, thick, place, uv, area, edge);
+           "%u past the edges, %u points twice of %u\n",
+           cut, pieces, most, turn, thick, place, uv, area, edge, twice, corners);
     uint32_t hides = hides_wrong();
     printf("cut_hides: %u wrong of 9\n", hides);
-    return hides || turn || thick || place || uv || area || edge;
+    return hides || turn || thick || place || uv || area || edge || twice;
 }

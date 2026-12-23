@@ -591,8 +591,6 @@ static struct batch {
     int16_t box[4];
     int32_t first, last;
 } batches[BATCHES];
-/* the pieces of a triangle too deep to sort whole */
-#define PIECES 1024
 
 /* at is three corners in the clip space: x, y and w */
 static void item_put(float z, uint32_t look, uint32_t screen, uint32_t first, const float at[3][3])
@@ -1209,28 +1207,77 @@ static uint32_t vertices_put(const struct scene_vertex *v, uint32_t count, uint3
     return (uint32_t)((const uint8_t *)to - frame_memory[frame % FRAMES]) / (uint32_t)sizeof *to;
 }
 
-/* a triangle too deep to sort whole: its pieces */
+/* a triangle too deep to sort whole: its pieces. their corners lie at the GPU's near plane or past it */
 static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corner[3], uint32_t look, uint32_t own)
 {
-    static struct scene_vertex pieces[PIECES * 3];
-    static float zs[PIECES];
+    static struct cut_point points[CUT_POINTS];
+    static struct cut_piece pieces[CUT_PIECES];
+    static struct placed_box at_box[CUT_POINTS];
+    const float32x4_t to_even = vdupq_n_f32(12582912.0F); /* 1.5 * 2^23: a small float added to it ends in its nearest integer */
     float at[3][3];
-    uint32_t count, first;
+    uint32_t count, used, first;
+    struct scene_vertex *to;
 
     for (int i = 0; i < 3; i++) {
         place(u, &corner[i], at[i]);
     }
-    count = cut_triangle(corner, (const float(*)[3])at, pieces, zs, PIECES);
+    count = cut_triangle(corner, (const float(*)[3])at, points, &used, pieces);
     told.cut++;
-    if (!count || (first = vertices_put(pieces, count * 3, own)) == UINT32_MAX) {
+    if (!count) {
         return;
     }
+    to = frame_room(used * sizeof *to);
+    if (!to) {
+        return;
+    }
+    first = (uint32_t)((const uint8_t *)to - frame_memory[frame % FRAMES]) / (uint32_t)sizeof *to;
+    for (uint32_t i = 0; i < used; i++) {
+        const struct cut_point *p = &points[i];
+        const float32x4_t row0 = vld1q_f32(p->at), row1 = vld1q_f32(p->normal), row2 = vld1q_f32(p->uv);
+        const int16x4_t uv = vreinterpret_s16_s32(vget_low_s32(vreinterpretq_s32_f32(vaddq_f32(row2, to_even))));
+        const uint16x4_t names = vset_lane_u16((uint16_t)own, vdup_n_u16((uint16_t)p->point), 1);
+        const float32x2_t z = vget_high_f32(row2), xy = vext_f32(vget_high_f32(row0), vget_high_f32(row0), 1);
+        const float32x2_t both = vset_lane_f32(vgetq_lane_f32(row1, 3), xy, 1);
+        const float32x2_t deep = vdup_lane_f32(z, 0);
+        float32x2_t over = vrecpe_f32(deep), seen;
+        int32x2_t low, high;
+
+        /* at, then the normal from its x on, as scene_vertex has them */
+        vst1q_f32((float *)to + i * 8, vsetq_lane_f32(vgetq_lane_f32(row1, 0), row0, 3));
+        vst1q_f32((float *)to + i * 8 + 4,
+                  vcombine_f32(vext_f32(vget_low_f32(row1), vget_high_f32(row1), 1),
+                               vset_lane_f32(vget_lane_f32(vreinterpret_f32_u16(names), 0),
+                                             vreinterpret_f32_s16(vuzp_s16(uv, uv).val[0]), 1)));
+        over = vmul_f32(over, vrecps_f32(deep, over));
+        over = vmul_f32(over, vrecps_f32(deep, over));
+        seen = vmul_f32(vmul_f32(both, over), (float32x2_t){363.0F, 272.0F});
+        seen = vmax_f32(vmin_f32(seen, vdup_n_f32(1000.0F)), vdup_n_f32(-1000.0F));
+        low = vcvt_s32_f32(vsub_f32(seen, vdup_n_f32(2.0F)));
+        high = vcvt_s32_f32(vadd_f32(seen, vdup_n_f32(2.0F)));
+        vst1_s16(at_box[i].low, vuzp_s16(vreinterpret_s16_s32(low), vreinterpret_s16_s32(high)).val[0]);
+    }
     for (uint32_t i = 0; i < count; i++) {
-        for (uint32_t j = 0; j < 3; j++) {
-            place(u, &pieces[i * 3 + j], at[j]);
-            at[j][2] = at[j][2] > 0.99F && at[j][2] < 1.0F ? 1.0F : at[j][2]; /* cut at the near plane */
+        const uint16_t *k = pieces[i].at;
+        const struct placed_box *a = &at_box[k[0]], *b = &at_box[k[1]], *c = &at_box[k[2]];
+        struct item *item = &items[item_count];
+
+        if (item_count == ITEMS) {
+            told.errors++;
+            return;
         }
-        item_put(zs[i], look, 0, first + i * 3, at);
+        for (int j = 0; j < 2; j++) {
+            item->box[j] = (int16_t)least(a->low[j], least(b->low[j], c->low[j]));
+            item->box[j + 2] = (int16_t)most(a->high[j], most(b->high[j], c->high[j]));
+        }
+        if (item->box[0] > 362 || item->box[2] < -362 || item->box[1] > 271 || item->box[3] < -271) {
+            continue; /* off the screen */
+        }
+        for (int j = 0; j < 3; j++) {
+            item->index[j] = (uint16_t)(first + k[j]);
+        }
+        item->look = (uint16_t)look;
+        places[item_count] = (struct order_place){.z = pieces[i].z, .item = item_count};
+        item_count++;
     }
 }
 
