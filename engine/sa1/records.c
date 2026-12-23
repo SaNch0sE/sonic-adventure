@@ -526,15 +526,111 @@ static struct table lists = {.kind = SA_KIND_MATERIAL};
 static struct table materials = {.kind = SA_CAP_MATERIAL};
 static struct table shades = {.kind = SA_REC_SHADE};
 
+/* how many materials a model's meshsets name. it is nbMat, or one past the
+ * highest id a meshset names where that is more. the game's drawers take a
+ * meshset's material from the list whatever the count says. Sky Deck's cannon
+ * counts none and draws with its list's first */
+static uint32_t materials_named(const NJS_MODEL *model)
+{
+    uint32_t count = model->nbMat;
+
+    for (uint32_t i = 0; i < model->nbMeshset; i++) {
+        uint32_t id = model->meshsets[i].type_matId & MATERIAL_ID;
+
+        count = id >= count ? id + 1 : count;
+    }
+    return count;
+}
+
+/* what a model's bytes gave when they were last read whole. most models never
+ * change, and reading them all took a seventh of the game's core in Mystic
+ * Ruins. so a model whose bytes stayed the same over STILL_AFTER draws is
+ * still: a draw of it reads its head, its points and each meshset's head and
+ * first uv, and all its bytes at each STILL_EVERY draws. a character that
+ * stood still may bend by one point, so every point is read, but for the act's
+ * land: a few of a land model's points do. a change those reads miss shows up
+ * to STILL_EVERY - 1 draws late. one they catch, or a whole read finds, shows
+ * at once, and the model is read whole again until it has been still as long */
+#define STILL_SLOTS 4096U
+#define STILL_AFTER 60
+#define STILL_EVERY 8
+struct still {
+    const NJS_MODEL *model;
+    uint64_t hash;   /* model_hash's */
+    uint64_t sample; /* model_sample's */
+    uint32_t materials; /* materials_named's */
+    uint32_t draws; /* since the bytes last changed */
+};
+static struct still stills[STILL_SLOTS];
+
+/* the land's task, whose step draws the act's land */
+static const struct task *land_task;
+
+/* a hash of a model's head, its points, and its meshsets' heads and first
+ * uvs */
+static uint64_t model_sample(const NJS_MODEL *model)
+{
+    const uint32_t *head = (const uint32_t *)model;
+    uint32_t points = (uint32_t)model->nbPoint;
+    uint32_t hash = 0x9e3779b1U;
+
+#define SAMPLE(word) (hash = (hash ^ (word)) * 0x85ebca77U, hash ^= hash >> 15)
+    for (uint32_t i = 0; i < sizeof *model / 4; i++) {
+        SAMPLE(head[i]);
+    }
+    if (points > 0 && land_task && sa1_step_task == land_task) {
+        for (uint32_t i = 0; i < 4; i++) {
+            const uint32_t *at =
+                (const uint32_t *)&model->points[(points - 1) * i / 3];
+
+            SAMPLE(at[0]);
+            SAMPLE(at[1]);
+            SAMPLE(at[2]);
+        }
+    }
+    /* Egg Walker's hits change a meshset's material alone */
+    for (uint32_t i = 0; i < model->nbMeshset; i++) {
+        const NJS_MESHSET *set = &model->meshsets[i];
+
+        SAMPLE(set->type_matId);
+        SAMPLE((uint32_t)(uintptr_t)set->vertuv);
+        if (set->vertuv) {
+            SAMPLE(*(const uint32_t *)set->vertuv);
+        }
+    }
+#undef SAMPLE
+    if (!land_task || sa1_step_task != land_task) {
+        return mix(hash, model->points, 12 * points);
+    }
+    return hash;
+}
+
 /* model's mesh, or SA_CAP_NONE for a model too large for one record. such a
  * model is counted, and takes no name. a name with no record would leave its
- * later draws naming a mesh no reader has */
-static uint32_t mesh_of(const NJS_MODEL *model)
+ * later draws naming a mesh no reader has. count takes materials_named's */
+static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count)
 {
     static struct set_size sizes[MESH_SETS];
+    struct still *still =
+        &stills[(uint32_t)((uintptr_t)model / 4) * 2654435761U >> 20];
+    uint64_t sample = model_sample(model);
     uint64_t hash;
     uint32_t id;
 
+    if (still->model == model && still->sample == sample) {
+        still->draws++;
+        if (still->draws > STILL_AFTER && still->draws % STILL_EVERY != 0) {
+            uint32_t slot = table_find(&meshes, still->hash);
+
+            if (meshes.keys[slot] == still->hash) {
+                meshes.named = still->hash;
+                meshes.used[slot] = picture_number;
+                *count = still->materials;
+                return meshes.ids[slot];
+            }
+        }
+    }
+    *count = materials_named(model);
     if (model->nbMeshset > MESH_SETS) {
         records_refused++;
         return SA_CAP_NONE;
@@ -550,6 +646,16 @@ static uint32_t mesh_of(const NJS_MODEL *model)
         emit(SA_CAP_MESH, &mesh, sizeof mesh, mesh_bytes,
              (uint32_t)model_bytes(model, sizes, mesh_bytes));
     }
+    if (still->model != model || still->sample != sample ||
+        still->hash != meshes.named) {
+        /* models that share a slot start at different counts, so the whole
+         * reads of a scene's models spread over its pictures */
+        still->draws = (uint32_t)((uintptr_t)model / 64) % STILL_EVERY;
+    }
+    still->model = model;
+    still->sample = sample;
+    still->hash = meshes.named;
+    still->materials = *count;
     return id;
 }
 
@@ -1648,22 +1754,6 @@ static sa_cap_material material_as_drawn(const NJS_MATERIAL *own_material,
     return out;
 }
 
-/* how many materials a model's meshsets name. it is nbMat, or one past the
- * highest id a meshset names where that is more. the game's drawers take a
- * meshset's material from the list whatever the count says. Sky Deck's cannon
- * counts none and draws with its list's first */
-static uint32_t materials_named(const NJS_MODEL *model)
-{
-    uint32_t count = model->nbMat;
-
-    for (uint32_t i = 0; i < model->nbMeshset; i++) {
-        uint32_t id = model->meshsets[i].type_matId & MATERIAL_ID;
-
-        count = id >= count ? id + 1 : count;
-    }
-    return count;
-}
-
 /* the state a draw finds as it is called. header says where its header words
  * come from, and attrs are its constant attributes */
 static struct draw_state state_now(enum sa1_header header,
@@ -1702,20 +1792,19 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
     static uint32_t ids[LIST_MOST];
     static uint64_t keys[LIST_MOST];
     uint32_t mesh;
-    uint32_t count = materials_named(model);
+    uint32_t count;
     double light[3] = {0, 0, 0};
     sa_shade shade = {.mode = mode};
     const NJS_ARGB *c = &state->material;
     const float *v = _nj_view_matrix_;
 
-    /* a list one record can't hold is counted, and leaves the draw out
-     * ahead of its mesh's name */
-    if (count > LIST_MOST) {
-        records_refused++;
+    mesh = mesh_of(model, &count);
+    if (mesh == SA_CAP_NONE) {
         return 0;
     }
-    mesh = mesh_of(model);
-    if (mesh == SA_CAP_NONE) {
+    /* a list one record can't hold is counted, and leaves the draw out */
+    if (count > LIST_MOST) {
+        records_refused++;
         return 0;
     }
     reads->mesh = meshes.named;
@@ -2189,6 +2278,7 @@ void native_land_loaded(const struct land_table *land, unsigned int name,
     sa_cap_scene_end end = {.scene = name};
     uint32_t number = (uint32_t)land->count;
 
+    land_task = sa1_step_task;
     if (scene_stays || native_records_plain || !recorded()) {
         return;
     }
@@ -2248,6 +2338,7 @@ void native_land_released(void)
 {
     sa_scene ended = {.scene = scene_name};
 
+    land_task = NULL;
     if (!scene_stays) {
         return;
     }
