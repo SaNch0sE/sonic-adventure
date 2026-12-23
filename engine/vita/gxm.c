@@ -507,12 +507,21 @@ static int texture_make(const sa_cap_material *m, SceGxmTexture *out, uint32_t *
 /* ---- a picture ---- */
 static uint32_t palette_words[PALETTE_WORDS];
 static int palettes_new, drawing;
+static unsigned long long began; /* when its draws did. a clock read for each took 3 ms of a picture of 800 */
 /* this picture goes to the screen filter's offscreen picture (filter.h), as wide as picture_width */
 static int filtered;
 static float picture_width;
 static float fog_color[4], fog_density;
 static SceGxmTexture fog_texture;
-static const float *palette_table; /* this picture's, four floats a word */
+static const float *palette_table; /* the last palettes', four floats a word */
+/* the tables of the palettes. one lasts until no picture the GPU may still read has it, and the game rarely changes them,
+ * so most pictures make none */
+#define TABLES (FRAMES + 2)
+static struct {
+    float *at;
+    uint32_t used; /* the last picture that had it, + 1 */
+} tables[TABLES];
+static int table_now = -1;
 
 /* what the GPU is set to for a draw */
 struct look {
@@ -639,12 +648,26 @@ static void on_palettes(const uint32_t *words)
     palettes_new = 1;
 }
 
+/* a table no picture still reads, or this picture's memory where the game changes them many times in one */
+static float *table_room(void)
+{
+    for (int i = 0; i < TABLES; i++) {
+        if (tables[i].at && (!tables[i].used || frame + 1 - tables[i].used >= FRAMES)) {
+            tables[i].used = frame + 1;
+            table_now = i;
+            return tables[i].at;
+        }
+    }
+    table_now = -1;
+    return frame_room(PALETTE_WORDS * 4 * sizeof(float));
+}
+
 static void palettes_ready(void)
 {
     const uint8x16_t order = {2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15};
     float *at;
 
-    if (!palettes_new || !(at = frame_room(PALETTE_WORDS * 4 * sizeof *at))) {
+    if (!palettes_new || !(at = table_room())) {
         return;
     }
     palette_table = at;
@@ -679,7 +702,11 @@ static void on_picture(const sa_cap_picture *p)
     for (int i = 0; i < KEYS; i++) {
         fragments[i].uniforms = NULL;
     }
-    palettes_new = 1;
+    if (table_now >= 0) {
+        tables[table_now].used = frame + 1;
+    } else {
+        palettes_new = 1; /* the last picture's memory held them */
+    }
     vita2d_set_clear_color(0xff000000U); /* the bars; background() fills the picture */
     if ((filtered = filter_active())) {
         filter_begin();
@@ -710,6 +737,7 @@ static void on_picture(const sa_cap_picture *p)
     sceGxmSetFragmentTexture(c, 1, &fog_texture);
     sceGxmSetVertexUniformBuffer(c, 2, frame_memory[frame % FRAMES]);
     background(p->clear);
+    began = sceKernelGetSystemTimeWide();
 }
 
 /* cut: the solid pixels alone of a see-through material, drawn as the opaque are: see solid_first */
@@ -1275,19 +1303,8 @@ static int off_screen(const float u[UNIFORMS][4], const struct scene_set *set)
 
 static float point_zs[POINTS / 3]; /* the depths of the triangles about to be added */
 
-static void on_draw_timed(const sa_draw *d, struct scene_mesh *mesh, const struct scene_list *list,
-                          const struct scene_shade *shade, const sa_view *v);
-static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scene_list *list, const struct scene_shade *shade,
-                    const sa_view *v)
-{
-    unsigned long long before = sceKernelGetSystemTimeWide();
-
-    on_draw_timed(d, mesh, list, shade, v);
-    told.drawing_ms += sceKernelGetSystemTimeWide() - before;
-}
-
-static void on_draw_timed(const sa_draw *d, struct scene_mesh *mesh, const struct scene_list *list,
-                          const struct scene_shade *shade, const sa_view *v)
+static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scene_list *list,
+                    const struct scene_shade *shade, const sa_view *v)
 {
     const float *w = d->object_to_world, *look = v->world_to_view;
     const sa_shade *sh = &shade->shade;
@@ -1461,6 +1478,7 @@ static void on_end(const sa_cap_end *e)
         return;
     }
     before = sceKernelGetSystemTimeWide();
+    told.drawing_ms += before - began;
     the_rest();
     told.resting += sceKernelGetSystemTimeWide() - before;
     before = sceKernelGetSystemTimeWide();
@@ -2152,6 +2170,10 @@ int gxm_open(void)
         if (!(frame_memory[i] = gpu_memory("frame", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, FRAME_BYTES))) {
             return 0;
         }
+    }
+    for (int i = 0; i < TABLES; i++) {
+        /* a picture's own memory does where there is no room */
+        tables[i].at = sceClibMspaceMemalign(mesh_pool, 64, PALETTE_WORDS * 4 * sizeof(float));
     }
     shark_install_log_cb(shark_says);
     shark_set_warnings_level(SHARK_WARN_SILENT);
