@@ -1,5 +1,6 @@
 /* the Vita's reading of a capture (engine/vita/scene.c) against the PC's own (engine/sa1/basic.cpp): every mesh corner
  * for corner, and every draw of every picture found. vita_scene CAPTURE */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -46,6 +47,12 @@ static void draw(const sa_draw *d, struct scene_mesh *mesh, const struct scene_l
             if (same && !want.uv.empty()) {
                 same = static_cast<float>(v.uv[0]) * INV_255 == want.uv[c * 2] &&
                        static_cast<float>(v.uv[1]) * INV_255 == want.uv[c * 2 + 1];
+            }
+            /* a set's vertices lie together, and in its box, by which the drawing skips it */
+            same = same && mesh->indices[i] >= got.vertex && mesh->indices[i] < got.vertex + got.vertices;
+            for (int j = 0; same && j < 3; j++) {
+                /* to the rounding of the middle, half of two sums */
+                same = fabsf(v.at[j] - got.middle[j]) <= got.reach[j] + 2e-7F * (fabsf(got.middle[j]) + got.reach[j]);
             }
         }
     }

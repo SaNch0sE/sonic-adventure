@@ -17,11 +17,14 @@ struct scene_vertex {
     float normal[3];
     int16_t uv[2]; /* in 255ths */
     uint16_t point; /* its place among the model's points, which its unlit offset goes by */
-    uint16_t pad;
+    uint16_t own; /* the renderer's, 0 as read */
 };
-/* a meshset's triangles: count indices from first, each into the mesh's vertices */
+/* a meshset's triangles: count indices from first, each into the mesh's vertices. its vertices are its own, and lie
+ * together */
 struct scene_set {
     uint32_t first, count;
+    uint32_t vertex, vertices; /* the first of them, and how many */
+    float middle[3], reach[3]; /* the box they fill: its middle, and half its sides */
     uint16_t material; /* its place in a draw's list */
     uint16_t has_uv;
 };

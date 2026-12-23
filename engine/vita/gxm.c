@@ -43,28 +43,40 @@ int gxm_gpu_time;
 static struct {
     uint32_t pictures, draws, sets, shaders, errors, palettes;
     uint32_t lights, sprites, strips, pink; /* the CPU's, and sets whose texture is lacking */
-    uint32_t runs, sorted, pieces, cut, hiding;
+    uint32_t runs, sorted, pieces, cut, hiding, off;
     uint32_t made; /* textures made on core 1 */
     unsigned long long reading, swapping, making, drawing_ms, resting;
     unsigned long long finishing; /* gxm_gpu_time's waits */
 } told;
 
 /* ---- shaders ---- */
-/* the palettes come as a table in memory */
+/* the palettes come as a table in memory. under MANY a draw holds triangles of many meshsets, and each vertex names its
+ * own's uniforms: they lie in the picture's memory, in the order of the enum below, at own * 64 bytes */
 static const char vertex_source[] =
     "uniform float4 pal[6144] : BUFFER[1];\n"
+    "#if MANY\n"
+    "uniform float4 sets[131072] : BUFFER[2];\n"
+    "void main(float3 at, float3 normal, float2 uv, float2 point,\n"
+    "#else\n"
     "void main(float3 at, float3 normal, float2 uv, float point,\n"
     "  uniform float4 rx, uniform float4 ry, uniform float4 rz, uniform float4 nx, uniform float4 ny,\n"
     "  uniform float4 light, uniform float4 amb, uniform float4 rows, uniform float4 pal_mul, uniform float4 pal_add,\n"
     "  uniform float4 lit, uniform float4 ofs_mul,\n"
+    "#endif\n"
     "  out float4 pos : POSITION, out float3 vt : TEXCOORD0, out float4 vc : TEXCOORD1, out float4 vo : TEXCOORD2) {\n"
+    "#if MANY\n"
+    "  int o = int(point.y) * 4;\n"
+    "  float4 rx = sets[o], ry = sets[o + 1], rz = sets[o + 2], nx = sets[o + 3], ny = sets[o + 4];\n"
+    "  float4 light = sets[o + 5], amb = sets[o + 6], rows = sets[o + 7], pal_mul = sets[o + 8];\n"
+    "  float4 pal_add = sets[o + 9], lit = sets[o + 10], ofs_mul = sets[o + 11];\n"
+    "#endif\n"
     "  float4 p = float4(at, 1.0f);\n"
     "  float w = dot(rz, p);\n"
     "  pos = float4(dot(rx, p), dot(ry, p), 1.0f, w);\n"
     "  float d = dot(normal, light.xyz);\n"
     "  int e = int(clamp(d * 127.5f + 127.5f, 0.0f, 255.0f)) * 2;\n"
     "  float4 base = pal[int(rows.x) + e];\n"
-    "  int own = rows.z != 0.0f ? 4096 + int(point) : int(rows.y) + e + 1;\n"
+    "  int own = rows.z != 0.0f ? 4096 + int(point.x) : int(rows.y) + e + 1;\n"
     "  vo = pal[own] * ofs_mul;\n"
     "  float i = clamp(amb.x + max(amb.y * d, amb.z), 0.0f, 1.0f);\n"
     "  vc = base * pal_mul + lit * i + pal_add;\n"
@@ -109,7 +121,7 @@ struct fragment {
     const SceGxmProgram *program;
     SceGxmShaderPatcherId id;
     const SceGxmProgramParameter *color, *density;
-    SceGxmFragmentProgram *blend[2][65]; /* under each vertex program, by the two factors; 64: none */
+    SceGxmFragmentProgram *blend[3][65]; /* under each vertex program, by the two factors; 64: none */
     int state; /* 0 not made, 1 ready, 2 failed */
     void *uniforms; /* this picture's, once a draw needs them */
 };
@@ -119,9 +131,9 @@ static const char *const uniform_names[UNIFORMS] = {"rx", "ry", "rz", "nx", "ny"
                                                     "pal_add", "lit", "ofs_mul"};
 static uint32_t uniform_at[UNIFORMS]; /* the place in the shader's uniforms, in floats */
 #define UNIFORM_FLOATS 96
-enum { MODELS, LOOSE }; /* the vertex programs */
-static const SceGxmProgram *vertex_gxp[2];
-static SceGxmVertexProgram *vertex_program[2];
+enum { MODELS, LOOSE, MANY, VERTEX_PROGRAMS }; /* the vertex programs */
+static const SceGxmProgram *vertex_gxp[VERTEX_PROGRAMS];
+static SceGxmVertexProgram *vertex_program[VERTEX_PROGRAMS];
 
 static void shark_says(const char *text, shark_log_level level, int line)
 {
@@ -131,10 +143,10 @@ static void shark_says(const char *text, shark_log_level level, int line)
 }
 
 /* a program made once is kept on the card, since making one takes 0.1 s: a mark of the sources, the screen filters' too,
- * then each one's key, size and bytes. keys KEYS and KEYS + 1 are the vertex programs, and the GXM_OTHER_PROGRAMS after
+ * then each one's key, size and bytes. keys from KEYS are the vertex programs, and the GXM_OTHER_PROGRAMS after
  * them gxm_program's */
 #define KEPT "ux0:data/sonicadventure/shaders.bin"
-#define KEPT_KEYS (KEYS + 2 + GXM_OTHER_PROGRAMS)
+#define KEPT_KEYS (KEYS + VERTEX_PROGRAMS + GXM_OTHER_PROGRAMS)
 static const SceGxmProgram *kept[KEPT_KEYS];
 
 static uint32_t source_mark(void)
@@ -207,7 +219,7 @@ static const SceGxmProgram *program_of(uint32_t key, const char *source, shark_t
 
 const SceGxmProgram *gxm_program(uint32_t slot, const char *source, int fragment)
 {
-    return slot < GXM_OTHER_PROGRAMS ? program_of(KEYS + 2 + slot, source, fragment ? SHARK_FRAGMENT_SHADER : SHARK_VERTEX_SHADER)
+    return slot < GXM_OTHER_PROGRAMS ? program_of(KEYS + VERTEX_PROGRAMS + slot, source, fragment ? SHARK_FRAGMENT_SHADER : SHARK_VERTEX_SHADER)
                                      : NULL;
 }
 
@@ -452,7 +464,7 @@ static struct gxm_texture *texture_of(uint32_t id)
 }
 
 /* 0 where m's texture is lacking */
-static int texture_make(const sa_cap_material *m, SceGxmTexture *out)
+static int texture_make(const sa_cap_material *m, SceGxmTexture *out, uint32_t *format_out)
 {
     static const SceGxmTextureFormat formats[] = {SCE_GXM_TEXTURE_FORMAT_U1U5U5U5_ARGB, SCE_GXM_TEXTURE_FORMAT_U5U6U5_RGB,
                                                   SCE_GXM_TEXTURE_FORMAT_U4U4U4U4_ARGB, SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ARGB};
@@ -469,6 +481,7 @@ static int texture_make(const sa_cap_material *m, SceGxmTexture *out)
         return 0;
     }
     at = textures_texels(texture, &width, &height, &format, &levels, &linear);
+    *format_out = format;
     if (linear) {
         sceGxmTextureInitLinear(&t, at, formats[format], linear, height, 0);
     } else {
@@ -506,39 +519,42 @@ struct look {
     SceGxmFragmentProgram *program; /* null where it can't be drawn */
     void *uniforms;
     SceGxmTexture texture;
-    uint8_t textured, cull, write;
+    uint8_t textured, cull, write, under, format; /* under: its vertex program. format: its texture's, TEXELS_* */
     uint32_t depth;
+    const float *palettes; /* MANY's */
 };
 static void *uniforms_last; /* this picture's last */
 /* what it is set to now, so that a draw sets what differs */
 static struct {
-    struct look look;
+    const struct look *look; /* null at the picture's start */
+    const SceGxmTexture *texture;
     const void *stream, *palettes, *uniforms;
-    int under;
 } now;
-/* a meshset of the blend list, drawn once all else is */
-struct set_draw {
-    struct look look;
-    const struct scene_mesh *mesh;
-    const uint16_t *indices; /* the CPU's copy */
-    const void *uniforms;
-    const float *palettes;
-};
-#define LATER 1024
-static struct set_draw later[LATER];
-static uint32_t later_count;
-/* what loose.c placed: its corners, the looks they are drawn in, and the runs of the opaque */
+/* what loose.c placed: its corners, and the runs of the opaque */
 #define POINTS 36000
 #define RUNS 2048
-#define LOOKS 512
 static struct loose_vertex points_placed[POINTS];
 static uint32_t points_count;
-static struct loose_look {
-    sa_cap_material material;
-    uint8_t fog, depth, no_write;
+/* this picture's looks, each made when a draw first has it. a scene of 850 models has some 150 */
+#define LOOKS 2048
+#define LOOK_PLACES 4096 /* a power of two */
+static struct kept_look {
+    uint32_t key[4];
     struct look look;
+    int32_t solid_first, solid_last; /* of solids, -1 for none */
+    uint32_t solid_count; /* their indices */
 } looks[LOOKS];
+static uint16_t look_places[LOOK_PLACES]; /* + 1, by the key */
 static uint32_t look_count;
+/* the triangles whose solid pixels are drawn first (solid_first): a stretch of solid_index for each meshset */
+#define SOLIDS 4096
+#define SOLID_INDICES 65536
+static struct solid {
+    uint32_t first, count;
+    int32_t next; /* in its look */
+} solids[SOLIDS];
+static uint16_t solid_index[SOLID_INDICES];
+static uint32_t solid_count, solid_used;
 static struct run {
     uint32_t first, count, look;
 } runs[RUNS];
@@ -546,34 +562,30 @@ static uint32_t run_count;
 /* the blend list's triangles, sorted as they are drawn: from the farthest, and as given where two are as far. the screen's
  * own sort by their depth too, as the PowerVR sorts each pixel and the PC's resolve does: a far 2D backdrop drawn last
  * would cover the see-through triangles in front of it, as Tails' windshield and the propeller's blur before the sky.
- * what is a meshset of later, whose triangle starts at index first, or under CUT at vertex first of cuts. under RUN it is
- * one of looks, and the triangle starts at point first. SCREEN marks the screen's own */
-#define RUN 0x10000U
-#define CUT 0x20000U
+ * a model's triangle lies in the picture's memory, whose every 32 bytes an index of 16 bits reaches, and one of loose.c's
+ * among its points. SCREEN marks the screen's own */
 #define SCREEN 0x80000000U
 #define ITEMS 24000
 static struct item {
-    uint32_t what, first;
+    uint16_t look, index[3];
     int16_t box[4]; /* where it lies on the screen: left, top, right, bottom */
     int32_t next; /* in its batch */
 } items[ITEMS];
 static struct order_place places[ITEMS]; /* each item's depth and its number; none takes SCREEN */
 static uint32_t item_count;
-/* triangles drawn by one call. a triangle joins an earlier batch of its kind where nothing between them touches it */
+/* triangles drawn by one call. a triangle joins an earlier batch of its look where nothing between them touches it */
 #define BATCHES 8192
 #define BACK 32 /* how many batches it looks back over */
 static struct batch {
-    uint32_t what, count;
+    uint32_t look, count;
     int16_t box[4];
     int32_t first, last;
 } batches[BATCHES];
-/* the pieces of triangles too deep to sort whole */
-#define CUTS 9000
-static struct scene_vertex cuts[CUTS];
-static uint32_t cut_count;
+/* the pieces of a triangle too deep to sort whole */
+#define PIECES 1024
 
 /* at is three corners in the clip space: x, y and w */
-static void item_put(float z, uint32_t what, uint32_t first, const float at[3][3])
+static void item_put(float z, uint32_t look, uint32_t screen, uint32_t first, const float at[3][3])
 {
     float low[2] = {1e9F, 1e9F}, high[2] = {-1e9F, -1e9F};
     struct item *item = &items[item_count];
@@ -603,9 +615,11 @@ static void item_put(float z, uint32_t what, uint32_t first, const float at[3][3
         item->box[j] = (int16_t)((low[j] > -1000.0F ? low[j] : -1000.0F) - 2.0F);
         item->box[j + 2] = (int16_t)((high[j] < 1000.0F ? high[j] : 1000.0F) + 2.0F);
     }
-    item->what = what & ~SCREEN;
-    item->first = first;
-    places[item_count] = (struct order_place){z, item_count};
+    item->look = (uint16_t)look;
+    for (uint32_t i = 0; i < 3; i++) {
+        item->index[i] = (uint16_t)(first + i);
+    }
+    places[item_count] = (struct order_place){z, item_count | screen};
     item_count++;
 }
 
@@ -658,9 +672,9 @@ static void on_picture(const sa_cap_picture *p)
     uint8_t *table;
 
     frame_used = 0;
-    later_count = run_count = look_count = item_count = cut_count = points_count = 0;
+    run_count = look_count = item_count = points_count = solid_count = solid_used = 0;
+    memset(look_places, 0, sizeof look_places);
     memset(&now, 0, sizeof now);
-    now.under = -1;
     uniforms_last = NULL;
     for (int i = 0; i < KEYS; i++) {
         fragments[i].uniforms = NULL;
@@ -694,6 +708,7 @@ static void on_picture(const sa_cap_picture *p)
     sceGxmSetFrontStencilFunc(c, SCE_GXM_STENCIL_FUNC_ALWAYS, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP,
                               SCE_GXM_STENCIL_OP_KEEP, 0, 0);
     sceGxmSetFragmentTexture(c, 1, &fog_texture);
+    sceGxmSetVertexUniformBuffer(c, 2, frame_memory[frame % FRAMES]);
     background(p->clear);
 }
 
@@ -708,7 +723,13 @@ static struct look look_cut(const sa_cap_material *m, int under, uint32_t fog, u
     struct look look;
 
     memset(&look, 0, sizeof look);
-    look.textured = m->flags & SA_MAT_TEXTURE && texture_make(m, &look.texture);
+    look.under = (uint8_t)under;
+    if (m->flags & SA_MAT_TEXTURE) {
+        uint32_t format = TEXELS_565;
+
+        look.textured = (uint8_t)texture_make(m, &look.texture, &format);
+        look.format = (uint8_t)format;
+    }
     f = fragment_of((look.textured ? KEY_TEXTURE : 0) | (blend || cut ? 0 : KEY_SOLID) | (m->flags & SA_MAT_DECAL ? KEY_DECAL : 0) |
                     (m->flags & SA_MAT_OFFSET ? KEY_OFFSET : 0) | (fog & 3U) << KEY_FOG | (cut ? KEY_CUT : 0));
     look.program = f ? blended(f, under, blend, m->src, m->dst) : NULL;
@@ -726,9 +747,37 @@ static struct look look_cut(const sa_cap_material *m, int under, uint32_t fog, u
     return look;
 }
 
-static struct look look_of(const sa_cap_material *m, int under, uint32_t fog, uint32_t depth, int no_write)
+/* the place among looks of what m draws as under a vertex program. cut as look_cut's */
+static uint32_t look_at(const sa_cap_material *m, int under, uint32_t fog, uint32_t depth, int no_write, int cut)
 {
-    return look_cut(m, under, fog, depth, no_write, 0);
+    /* what look_cut reads of m, and no more: others of its flags are the vertex shader's */
+    const uint32_t flags = m->flags & (SA_MAT_TEXTURE | SA_MAT_BLEND | SA_MAT_DECAL | SA_MAT_OFFSET | SA_MAT_CULL | SA_MAT_CLAMP_U |
+                                       SA_MAT_CLAMP_V | SA_MAT_FLIP_U | SA_MAT_FLIP_V);
+    const uint32_t key[4] = {m->texture, flags | (uint32_t)m->filter << 16 | (uint32_t)m->mip_bias << 24,
+                             m->src | (uint32_t)m->dst << 8 | (fog & 0xff) << 16 | (depth & 0xff) << 24,
+                             (uint32_t)under | (no_write ? 4U : 0) | (cut ? 8U : 0) | (under == MANY ? told.palettes << 4 : 0)};
+    uint32_t at = key[0] * 0x9e3779b1U ^ key[1] * 0x85ebca6bU ^ key[2] * 0xc2b2ae35U ^ key[3] * 0x27d4eb2fU;
+
+    for (at = (at ^ at >> 15) % LOOK_PLACES; look_places[at]; at = (at + 1) % LOOK_PLACES) {
+        const uint32_t *k = looks[look_places[at] - 1].key;
+
+        if (k[0] == key[0] && k[1] == key[1] && k[2] == key[2] && k[3] == key[3]) {
+            return look_places[at] - 1U;
+        }
+    }
+    if (look_count == LOOKS) {
+        told.errors++;
+        return 0;
+    }
+    struct kept_look *made = &looks[look_count];
+
+    memcpy(made->key, key, sizeof key);
+    made->look = look_cut(m, under, fog, depth, no_write, cut);
+    made->look.palettes = palette_table;
+    made->solid_first = made->solid_last = -1;
+    made->solid_count = 0;
+    look_places[at] = (uint16_t)++look_count;
+    return look_count - 1;
 }
 
 /* the PowerVR sorts a see-through model's triangles by each pixel's depth, and the blend list by each triangle's: where
@@ -743,57 +792,47 @@ static int solid_first(const sa_cap_material *m, uint32_t fog)
 }
 
 /* a set's alpha where it hides what lies behind it (cut_hides), and so needs no place in the blend list */
-static int hides(const sa_cap_material *m, uint32_t alpha)
+static int hides(const sa_cap_material *m, const struct look *look, uint32_t alpha)
 {
-    uint32_t width, height, format = TEXELS_565, levels, linear;
-    const struct gxm_texture *t = m->flags & SA_MAT_TEXTURE ? texture_of(m->texture) : NULL;
-
-    if (t) {
-        textures_texels(t, &width, &height, &format, &levels, &linear);
-    }
-    return (t || !(m->flags & SA_MAT_TEXTURE)) && cut_hides(m, alpha, format);
+    return (look->textured || !(m->flags & SA_MAT_TEXTURE)) && cut_hides(m, alpha, look->format);
 }
 
 /* set what differs, and draw count of indices. uniforms and palettes are the models' */
-static void put(const struct look *look, int under, const void *stream, const void *uniforms_at, const void *palettes,
+static void put(const struct look *look, const void *stream, const void *uniforms_at, const void *palettes,
                 const uint16_t *indices, uint32_t count)
 {
     SceGxmContext *c = vita2d_get_context();
-    int first = now.under < 0;
+    const struct look *last = now.look;
 
     if (!look->program || !count) {
         return;
     }
-    if (now.under != under) {
-        sceGxmSetVertexProgram(c, vertex_program[under]);
-        now.under = under;
-        now.uniforms = now.palettes = NULL;
+    if (last != look) {
+        if (!last || last->under != look->under) {
+            sceGxmSetVertexProgram(c, vertex_program[look->under]);
+            now.uniforms = now.palettes = NULL;
+        }
+        if (!last || last->program != look->program) {
+            sceGxmSetFragmentProgram(c, look->program);
+        }
+        if (look->uniforms && (!last || last->program != look->program || last->uniforms != look->uniforms)) {
+            sceGxmSetFragmentDefaultUniformBuffer(c, look->uniforms);
+        }
+        if (look->textured && (!now.texture || memcmp(now.texture, &look->texture, sizeof look->texture) != 0)) {
+            sceGxmSetFragmentTexture(c, 0, &look->texture);
+            now.texture = &look->texture;
+        }
+        if (!last || last->cull != look->cull) {
+            sceGxmSetCullMode(c, look->cull ? SCE_GXM_CULL_CW : SCE_GXM_CULL_NONE);
+        }
+        if (!last || last->depth != look->depth) {
+            sceGxmSetFrontDepthFunc(c, (SceGxmDepthFunc)look->depth);
+        }
+        if (!last || last->write != look->write) {
+            sceGxmSetFrontDepthWriteEnable(c, look->write ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED);
+        }
+        now.look = look;
     }
-    if (first || now.look.program != look->program) {
-        sceGxmSetFragmentProgram(c, look->program);
-        now.look.uniforms = NULL;
-    }
-    if (look->uniforms && now.look.uniforms != look->uniforms) {
-        sceGxmSetFragmentDefaultUniformBuffer(c, look->uniforms);
-    }
-    if (look->textured && (!now.look.textured || memcmp(&now.look.texture, &look->texture, sizeof look->texture) != 0)) {
-        sceGxmSetFragmentTexture(c, 0, &look->texture);
-    }
-    if (first || now.look.cull != look->cull) {
-        sceGxmSetCullMode(c, look->cull ? SCE_GXM_CULL_CW : SCE_GXM_CULL_NONE);
-    }
-    if (first || now.look.depth != look->depth) {
-        sceGxmSetFrontDepthFunc(c, (SceGxmDepthFunc)look->depth);
-    }
-    if (first || now.look.write != look->write) {
-        sceGxmSetFrontDepthWriteEnable(c, look->write ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED);
-    }
-    SceGxmTexture texture = look->textured ? look->texture : now.look.texture;
-    int textured = look->textured || now.look.textured;
-
-    now.look = *look;
-    now.look.texture = texture;
-    now.look.textured = (uint8_t)textured;
     if (uniforms_at && now.uniforms != uniforms_at) {
         sceGxmSetVertexDefaultUniformBuffer(c, uniforms_at);
         now.uniforms = uniforms_at;
@@ -843,27 +882,6 @@ static struct loose_vertex *points_room(uint32_t count)
     return &points_placed[points_count];
 }
 
-/* the place among looks of what m draws as */
-static uint32_t look_at(const sa_cap_material *m, uint32_t fog, uint32_t depth, int no_write)
-{
-    for (uint32_t i = look_count; i-- > 0;) {
-        const struct loose_look *l = &looks[i];
-
-        if (l->material.texture == m->texture && l->material.flags == m->flags && l->material.filter == m->filter &&
-            l->material.src == m->src && l->material.dst == m->dst && l->material.mip_bias == m->mip_bias && l->fog == fog &&
-            l->depth == depth && l->no_write == no_write) {
-            return i;
-        }
-    }
-    if (look_count == LOOKS) {
-        told.errors++;
-        return 0;
-    }
-    looks[look_count] = (struct loose_look){*m, (uint8_t)fog, (uint8_t)depth, (uint8_t)no_write,
-                                            look_of(m, LOOSE, fog, depth, no_write)};
-    return look_count++;
-}
-
 /* the next count points are drawn as m: at once, or as the blend list's triangles, whose depths are zs */
 static void run_add(uint32_t count, const sa_cap_material *m, uint32_t fog, uint32_t depth, int no_write, const float *zs,
                     int screen)
@@ -873,7 +891,7 @@ static void run_add(uint32_t count, const sa_cap_material *m, uint32_t fog, uint
     if (!count) {
         return;
     }
-    look = look_at(m, fog, depth, no_write);
+    look = look_at(m, LOOSE, fog, depth, no_write, 0);
     if (!(m->flags & SA_MAT_BLEND)) {
         if (run_count && runs[run_count - 1].look == look && runs[run_count - 1].first + runs[run_count - 1].count == points_count) {
             runs[run_count - 1].count += count;
@@ -888,7 +906,7 @@ static void run_add(uint32_t count, const sa_cap_material *m, uint32_t fog, uint
             const float at[3][3] = {{p[0].at[0], p[0].at[1], p[0].at[2]}, {p[1].at[0], p[1].at[1], p[1].at[2]},
                                     {p[2].at[0], p[2].at[1], p[2].at[2]}};
 
-            item_put(zs[i / 3], (screen ? SCREEN : 0) | RUN | look, points_count + i, at);
+            item_put(zs[i / 3], look, screen ? SCREEN : 0, points_count + i, at);
         }
     }
     points_count += count;
@@ -921,7 +939,7 @@ static uint32_t batches_make(const struct order_place *sorted)
         for (uint32_t back = 1; back <= count && back <= BACK; back++) {
             struct batch *one = &batches[count - back];
 
-            if (one->what == item->what) {
+            if (one->look == item->look) {
                 b = one;
                 break;
             }
@@ -935,7 +953,7 @@ static uint32_t batches_make(const struct order_place *sorted)
                 break;
             }
             b = &batches[count++];
-            *b = (struct batch){.what = item->what, .count = 1, .first = at, .last = at};
+            *b = (struct batch){.look = item->look, .count = 1, .first = at, .last = at};
             memcpy(b->box, item->box, sizeof b->box);
             continue;
         }
@@ -950,52 +968,59 @@ static uint32_t batches_make(const struct order_place *sorted)
     return count;
 }
 
+/* the solid pixels of see-through models, a draw for each look. it returns the indices' end */
+static uint16_t *solids_put(const void *base, uint16_t *index)
+{
+    for (uint32_t i = 0; i < look_count && solid_count; i++) {
+        const struct kept_look *l = &looks[i];
+        uint16_t *to = index;
+
+        for (int32_t at = l->solid_first; at >= 0; at = solids[at].next) {
+            memcpy(to, &solid_index[solids[at].first], solids[at].count * sizeof *to);
+            to += solids[at].count;
+        }
+        put(&l->look, base, NULL, l->look.palettes, index, l->solid_count);
+        index = to;
+    }
+    return index;
+}
+
 static void the_rest(void)
 {
+    const void *base = frame_memory[frame % FRAMES];
     uint32_t opaque = 0, count;
     struct loose_vertex *points;
-    struct scene_vertex *cut;
     uint16_t *index;
 
     for (uint32_t i = 0; i < run_count; i++) {
         opaque += runs[i].count;
     }
     points = points_count ? frame_room(points_count * sizeof *points) : NULL;
-    cut = cut_count ? frame_room(cut_count * sizeof *cut) : NULL;
-    index = opaque + item_count ? frame_room((opaque + item_count * 3) * 2) : NULL;
-    if (!index || (points_count && !points) || (cut_count && !cut)) {
+    index = opaque + item_count + solid_used ? frame_room((opaque + item_count * 3 + solid_used) * 2) : NULL;
+    if (!index || (points_count && !points)) {
         return;
     }
     if (points) {
         memcpy(points, points_placed, points_count * sizeof *points);
     }
-    if (cut) {
-        memcpy(cut, cuts, cut_count * sizeof *cut);
-    }
     for (uint32_t i = 0; i < run_count; i++) {
         for (uint32_t k = 0; k < runs[i].count; k++) {
             index[k] = (uint16_t)(runs[i].first + k);
         }
-        put(&looks[runs[i].look].look, LOOSE, points, NULL, NULL, index, runs[i].count);
+        put(&looks[runs[i].look].look, points, NULL, NULL, index, runs[i].count);
         index += runs[i].count;
     }
+    index = solids_put(base, index);
     count = batches_make(places_sort());
     for (uint32_t i = 0; i < count; i++) {
         const struct batch *b = &batches[i];
-        const struct set_draw *s = b->what & RUN ? NULL : &later[b->what & ~CUT];
+        const struct look *look = &looks[b->look].look;
         uint16_t *to = index;
 
         for (int32_t at = b->first; at >= 0; at = items[at].next, to += 3) {
-            uint32_t first = items[at].first;
-            const uint16_t own[3] = {(uint16_t)first, (uint16_t)(first + 1), (uint16_t)(first + 2)};
-
-            memcpy(to, b->what & (RUN | CUT) ? own : &s->indices[first], 6);
+            memcpy(to, items[at].index, 6);
         }
-        if (s) {
-            put(&s->look, MODELS, b->what & CUT ? (const void *)cut : s->mesh->vertices, s->uniforms, s->palettes, index, b->count * 3);
-        } else {
-            put(&looks[b->what & ~RUN].look, LOOSE, points, NULL, NULL, index, b->count * 3);
-        }
+        put(look, look->under == LOOSE ? points : base, NULL, look->under == LOOSE ? NULL : look->palettes, index, b->count * 3);
         index = to;
     }
     told.runs += run_count;
@@ -1012,7 +1037,6 @@ static void background(uint32_t color)
     uint16_t *indices = frame_room(sizeof order);
     static const sa_cap_material plain;
     float u[UNIFORMS][4];
-    struct look look;
 
     if (!corner || !indices) {
         return;
@@ -1027,11 +1051,11 @@ static void background(uint32_t color)
     memset(u, 0, sizeof u);
     u[RX][0] = u[RY][1] = u[RZ][3] = away;
     color_of(u[PAL_ADD], color | 0xff000000U);
-    look = look_of(&plain, MODELS, 2, 7, 0);
+    const struct look *look = &looks[look_at(&plain, MODELS, 2, 7, 0, 0)].look;
     const void *made = uniforms_put(u);
 
     if (made) {
-        put(&look, MODELS, corner, made, palette_table, indices, 6);
+        put(look, corner, made, palette_table, indices, 6);
     }
 }
 
@@ -1044,37 +1068,209 @@ static void place(const float u[UNIFORMS][4], const struct scene_vertex *v, floa
     }
 }
 
-/* a see-through triangle of the next meshset of later, at its index first */
-static void blend_put(const float u[UNIFORMS][4], const struct scene_vertex *a, const struct scene_vertex *b,
-                      const struct scene_vertex *c, uint32_t first)
+/* ---- a see-through meshset. each of its vertices is placed once, and each of its triangles goes into the list ---- */
+struct placed {
+    int16_t low[2], high[2]; /* where it lies on the screen, two pixels to each side */
+    int32_t z, deep; /* the bits of its depth, and of the depth at which a triangle from it is cut (cut_wanted). those above
+                      * 0 compare as their floats do, and a core moves integers to its branches sooner */
+};
+static struct placed *placed;
+static uint32_t placed_room;
+static const int32_t one_bits = 0x3f800000; /* 1.0 */
+
+static int place_all(const float u[UNIFORMS][4], const struct scene_vertex *v, uint32_t count)
 {
-    static float zs[CUTS / 3];
-    float at[3][3], low, high;
+    const float32x4x4_t rows = {{vld1q_f32(u[RX]), vld1q_f32(u[RY]), vld1q_f32(u[RZ]), vdupq_n_f32(0)}};
+    const float32x4x2_t a = vtrnq_f32(rows.val[0], rows.val[1]), b = vtrnq_f32(rows.val[2], rows.val[3]);
+    const float32x4_t c0 = vcombine_f32(vget_low_f32(a.val[0]), vget_low_f32(b.val[0])),
+                      c1 = vcombine_f32(vget_low_f32(a.val[1]), vget_low_f32(b.val[1])),
+                      c2 = vcombine_f32(vget_high_f32(a.val[0]), vget_high_f32(b.val[0])),
+                      c3 = vcombine_f32(vget_high_f32(a.val[1]), vget_high_f32(b.val[1]));
+    const float32x2_t half = {363.0F, 272.0F}, far = vdup_n_f32(1000.0F), one = vdup_n_f32(1.0F), two = vdup_n_f32(2.0F);
+    struct placed *to;
 
-    place(u, a, at[0]);
-    place(u, b, at[1]);
-    place(u, c, at[2]);
-    low = fminf(at[0][2], fminf(at[1][2], at[2][2]));
-    high = fmaxf(at[0][2], fmaxf(at[1][2], at[2][2]));
-    if (high <= 1.0F) {
-        return; /* behind the eye */
-    }
-    if (cut_wanted(low, high)) {
-        const struct scene_vertex corner[3] = {*a, *b, *c};
-        uint32_t pieces = cut_triangle(corner, (const float(*)[3])at, &cuts[cut_count], zs, (CUTS - cut_count) / 3);
-
-        for (uint32_t i = 0; i < pieces; i++) {
-            for (int j = 0; j < 3; j++) {
-                place(u, &cuts[cut_count + (uint32_t)j], at[j]);
-                at[j][2] = at[j][2] > 0.99F && at[j][2] < 1.0F ? 1.0F : at[j][2]; /* cut at the near plane */
-            }
-            item_put(zs[i], CUT | later_count, cut_count, at);
-            cut_count += 3;
+    if (count > placed_room) {
+        free(placed);
+        placed_room = count + 1024;
+        placed = malloc(placed_room * sizeof *placed);
+        if (!placed) {
+            abort();
         }
-        told.cut++;
+    }
+    to = placed;
+    for (uint32_t i = 0; i < count; i++, v++, to++) {
+        const float32x2_t xy = vld1_f32(v->at), zz = vld1_dup_f32(&v->at[2]);
+        const float32x4_t p = vaddq_f32(vmlaq_lane_f32(vmlaq_lane_f32(vmulq_lane_f32(c0, xy, 0), c1, xy, 1), c2, zz, 0), c3);
+        const float32x2_t w = vdup_lane_f32(vget_high_f32(p), 0), near = vmax_f32(w, one);
+        float32x2_t over = vrecpe_f32(near);
+
+        __builtin_prefetch(v + 4);
+        over = vmul_f32(over, vrecps_f32(near, over));
+        over = vmul_f32(over, vrecps_f32(near, over));
+        /* one through the GPU's near plane may reach anywhere */
+        const uint32x2_t before = vclt_f32(w, one);
+        const float32x2_t at = vmul_f32(vmul_f32(vget_low_f32(p), over), half);
+        const float32x2_t low = vbsl_f32(before, vneg_f32(far), vmax_f32(at, vneg_f32(far))),
+                          high = vbsl_f32(before, far, vmin_f32(at, far));
+        const float32x2_t deep = vmax_f32(vadd_f32(near, vdup_n_f32(12.0F)), vmul_f32(near, vdup_n_f32(1.1875F)));
+
+        vst1_s16(to->low, vqmovn_s32(vcvtq_s32_f32(vcombine_f32(vsub_f32(low, two), vadd_f32(high, two)))));
+        vst1_f32((float *)&to->z, vtrn_f32(w, deep).val[0]);
+    }
+    return 1;
+}
+
+static int32_t least(int32_t a, int32_t b)
+{
+    return a < b ? a : b;
+}
+
+static int32_t most(int32_t a, int32_t b)
+{
+    return a > b ? a : b;
+}
+
+static float float_of(int32_t bits)
+{
+    float f;
+
+    memcpy(&f, &bits, sizeof f);
+    return f;
+}
+
+/* count vertices into the picture's memory, each naming its uniforms. it returns the first's place there, for an index */
+static uint32_t vertices_put(const struct scene_vertex *v, uint32_t count, uint32_t own)
+{
+    struct scene_vertex *to = frame_room(count * sizeof *to);
+
+    if (!to) {
+        return UINT32_MAX;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        const uint16x8_t end = vsetq_lane_u16((uint16_t)own, vld1q_u16((const uint16_t *)&v[i] + 8), 7);
+
+        vst1q_f32((float *)&to[i], vld1q_f32((const float *)&v[i]));
+        vst1q_u16((uint16_t *)&to[i] + 8, end);
+    }
+    return (uint32_t)((const uint8_t *)to - frame_memory[frame % FRAMES]) / (uint32_t)sizeof *to;
+}
+
+/* a triangle too deep to sort whole: its pieces */
+static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corner[3], uint32_t look, uint32_t own)
+{
+    static struct scene_vertex pieces[PIECES * 3];
+    static float zs[PIECES];
+    float at[3][3];
+    uint32_t count, first;
+
+    for (int i = 0; i < 3; i++) {
+        place(u, &corner[i], at[i]);
+    }
+    count = cut_triangle(corner, (const float(*)[3])at, pieces, zs, PIECES);
+    told.cut++;
+    if (!count || (first = vertices_put(pieces, count * 3, own)) == UINT32_MAX) {
         return;
     }
-    item_put((at[0][2] + at[1][2] + at[2][2]) / 3.0F, later_count, first, at);
+    for (uint32_t i = 0; i < count; i++) {
+        for (uint32_t j = 0; j < 3; j++) {
+            place(u, &pieces[i * 3 + j], at[j]);
+            at[j][2] = at[j][2] > 0.99F && at[j][2] < 1.0F ? 1.0F : at[j][2]; /* cut at the near plane */
+        }
+        item_put(zs[i], look, 0, first + i * 3, at);
+    }
+}
+
+/* solid: the look its solid pixels are drawn in first, or -1 */
+static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const struct scene_set *set, uint32_t look,
+                      int32_t solid)
+{
+    const struct mesh_copy *copy = copy_of(mesh);
+    const uint16_t *k = copy->indices + set->first, *over = k + set->count;
+    const uint32_t solid_from = solid_used;
+    uint32_t first = UINT32_MAX, own;
+    float *rows = frame_room(UNIFORMS * 4 * sizeof *rows);
+
+    if (!rows || solid_used + set->count > SOLID_INDICES || solid_count == SOLIDS) {
+        told.errors++;
+        return;
+    }
+    memcpy(rows, u, UNIFORMS * 4 * sizeof *rows);
+    own = (uint32_t)((const uint8_t *)rows - frame_memory[frame % FRAMES]) / 64;
+    place_all(u, copy->vertices + set->vertex, set->vertices);
+    for (; k < over; k += 3) {
+        const uint32_t at[3] = {k[0] - set->vertex, k[1] - set->vertex, k[2] - set->vertex};
+        const struct placed *a = &placed[at[0]], *b = &placed[at[1]], *c = &placed[at[2]];
+        const int32_t high = most(a->z, most(b->z, c->z));
+        const int32_t left = least(a->low[0], least(b->low[0], c->low[0])), top = least(a->low[1], least(b->low[1], c->low[1])),
+                      right = most(a->high[0], most(b->high[0], c->high[0])),
+                      bottom = most(a->high[1], most(b->high[1], c->high[1]));
+
+        if (high <= one_bits || left > 362 || right < -362 || top > 271 || bottom < -271) {
+            continue; /* behind the eye, or off the screen */
+        }
+        if (first == UINT32_MAX && (first = vertices_put(copy->vertices + set->vertex, set->vertices, own)) == UINT32_MAX) {
+            return;
+        }
+        if (solid >= 0) {
+            for (int j = 0; j < 3; j++) {
+                solid_index[solid_used++] = (uint16_t)(first + at[j]);
+            }
+        }
+        if (high > least(a->deep, least(b->deep, c->deep))) {
+            const struct scene_vertex corner[3] = {copy->vertices[k[0]], copy->vertices[k[1]], copy->vertices[k[2]]};
+
+            deep_put(u, corner, look, own);
+            continue;
+        }
+        if (item_count == ITEMS) {
+            told.errors++;
+            return;
+        }
+        struct item *item = &items[item_count];
+
+        item->look = (uint16_t)look;
+        item->index[0] = (uint16_t)(first + at[0]);
+        item->index[1] = (uint16_t)(first + at[1]);
+        item->index[2] = (uint16_t)(first + at[2]);
+        item->box[0] = (int16_t)left;
+        item->box[1] = (int16_t)top;
+        item->box[2] = (int16_t)right;
+        item->box[3] = (int16_t)bottom;
+        places[item_count] = (struct order_place){(float_of(a->z) + float_of(b->z) + float_of(c->z)) / 3.0F, item_count};
+        item_count++;
+    }
+    if (solid_used > solid_from) {
+        struct kept_look *l = &looks[solid];
+
+        solids[solid_count] = (struct solid){solid_from, solid_used - solid_from, -1};
+        if (l->solid_last < 0) {
+            l->solid_first = (int32_t)solid_count;
+        } else {
+            solids[l->solid_last].next = (int32_t)solid_count;
+        }
+        l->solid_last = (int32_t)solid_count++;
+        l->solid_count += solid_used - solid_from;
+    }
+}
+
+/* a meshset's box lies off the screen, past one of its edges or nearer than the GPU cuts */
+static int off_screen(const float u[UNIFORMS][4], const struct scene_set *set)
+{
+    float p[3], reach[3];
+
+    for (int i = 0; i < 3; i++) {
+        const float *row = u[RX + i];
+
+        p[i] = row[0] * set->middle[0] + row[1] * set->middle[1] + row[2] * set->middle[2] + row[3];
+    }
+    for (int i = 0; i < 3; i++) {
+        /* rows x and y each against z, for both edges: |x +- z| reaches at most |x|'s and |z|'s together */
+        const float *row = u[RX + i];
+
+        reach[i] = fabsf(row[0]) * set->reach[0] + fabsf(row[1]) * set->reach[1] + fabsf(row[2]) * set->reach[2];
+    }
+    return p[2] + reach[2] < 1.0F || fabsf(p[0]) - reach[0] > (p[2] + reach[2]) * 1.01F ||
+           fabsf(p[1]) - reach[1] > (p[2] + reach[2]) * 1.01F;
 }
 
 static float point_zs[POINTS / 3]; /* the depths of the triangles about to be added */
@@ -1137,6 +1333,10 @@ static void on_draw_timed(const sa_draw *d, struct scene_mesh *mesh, const struc
         if (mesh->sets[i].count == 0) {
             continue;
         }
+        if (off_screen(u, &mesh->sets[i])) {
+            told.off++;
+            continue;
+        }
         if (sh->mode == SA_SHADE_LIGHTS) {
             const struct mesh_copy *copy = copy_of(mesh);
             uint32_t count = mesh->sets[i].count;
@@ -1182,40 +1382,27 @@ static void on_draw_timed(const sa_draw *d, struct scene_mesh *mesh, const struc
             }
         }
         sa_cap_material solid_one;
-        uint32_t depth = sh->depth;
+        uint32_t depth = sh->depth, what = look_at(m, blend ? MANY : MODELS, sh->fog, depth, no_write, 0);
 
-        if (blend && !no_write && (sh->fog & 3U) != 3 && hides(m, (uint32_t)(add[3] * 255.0F + 0.5F))) {
+        if (blend && !no_write && (sh->fog & 3U) != 3 && hides(m, &looks[what].look, (uint32_t)(add[3] * 255.0F + 0.5F))) {
             solid_one = *m;
             solid_one.flags &= (uint16_t)~SA_MAT_BLEND;
             m = &solid_one;
             depth = SA_DEPTH_GEQUAL; /* nearer or level, as the blend list tests */
             blend = 0;
+            what = look_at(m, MODELS, sh->fog, depth, no_write, 0);
             told.hiding++;
         }
-        struct look what = look_of(m, MODELS, sh->fog, depth, no_write);
-        const void *made = uniforms_put(u);
+        if (blend) {
+            int solid = solid_first(m, sh->fog) && !no_write;
 
-        if (!made) {
+            blend_put(u, mesh, &mesh->sets[i], what, solid ? (int32_t)look_at(m, MANY, sh->fog, sh->depth, 0, 1) : -1);
             continue;
         }
-        if (!blend) {
-            put(&what, MODELS, mesh->vertices, made, palette_table, mesh->indices + mesh->sets[i].first, mesh->sets[i].count);
-        } else if (later_count < LATER) {
-            if (solid_first(m, sh->fog) && !no_write) {
-                struct look solid = look_cut(m, MODELS, sh->fog, sh->depth, 0, 1);
+        const void *made = uniforms_put(u);
 
-                put(&solid, MODELS, mesh->vertices, made, palette_table, mesh->indices + mesh->sets[i].first,
-                    mesh->sets[i].count);
-            }
-            const struct mesh_copy *copy = copy_of(mesh);
-
-            for (uint32_t k = mesh->sets[i].first, over = k + mesh->sets[i].count; k < over; k += 3) {
-                blend_put(u, &copy->vertices[copy->indices[k]], &copy->vertices[copy->indices[k + 1]],
-                          &copy->vertices[copy->indices[k + 2]], k);
-            }
-            later[later_count++] = (struct set_draw){what, mesh, copy->indices, made, palette_table};
-        } else {
-            told.errors++;
+        if (made) {
+            put(&looks[what].look, mesh->vertices, made, palette_table, mesh->indices + mesh->sets[i].first, mesh->sets[i].count);
         }
     }
 }
@@ -1898,10 +2085,23 @@ static const struct part model_parts[4] = {{"at", offsetof(struct scene_vertex, 
                                            {"normal", offsetof(struct scene_vertex, normal), SCE_GXM_ATTRIBUTE_FORMAT_F32, 3},
                                            {"uv", offsetof(struct scene_vertex, uv), SCE_GXM_ATTRIBUTE_FORMAT_S16, 2},
                                            {"point", offsetof(struct scene_vertex, point), SCE_GXM_ATTRIBUTE_FORMAT_U16, 1}};
+/* the point's place with own, which follows it */
+static const struct part many_parts[4] = {{"at", offsetof(struct scene_vertex, at), SCE_GXM_ATTRIBUTE_FORMAT_F32, 3},
+                                          {"normal", offsetof(struct scene_vertex, normal), SCE_GXM_ATTRIBUTE_FORMAT_F32, 3},
+                                          {"uv", offsetof(struct scene_vertex, uv), SCE_GXM_ATTRIBUTE_FORMAT_S16, 2},
+                                          {"point", offsetof(struct scene_vertex, point), SCE_GXM_ATTRIBUTE_FORMAT_U16, 2}};
 static const struct part loose_parts[4] = {{"at", offsetof(struct loose_vertex, at), SCE_GXM_ATTRIBUTE_FORMAT_F32, 3},
                                            {"uv", offsetof(struct loose_vertex, uv), SCE_GXM_ATTRIBUTE_FORMAT_F32, 2},
                                            {"base", offsetof(struct loose_vertex, base), SCE_GXM_ATTRIBUTE_FORMAT_U8N, 4},
                                            {"offset", offsetof(struct loose_vertex, offset), SCE_GXM_ATTRIBUTE_FORMAT_U8N, 4}};
+
+static const char *many_source(void)
+{
+    static char source[sizeof vertex_source + 32];
+
+    snprintf(source, sizeof source, "#define MANY 1\n%s", vertex_source);
+    return source;
+}
 
 static int vertex_make(int which, const char *source, const struct part *parts, uint32_t count, uint16_t stride)
 {
@@ -1961,6 +2161,7 @@ int gxm_open(void)
     }
     kept_read();
     if (!vertex_make(MODELS, vertex_source, model_parts, 4, sizeof(struct scene_vertex)) ||
+        !vertex_make(MANY, many_source(), many_parts, 4, sizeof(struct scene_vertex)) ||
         !vertex_make(LOOSE, loose_source, loose_parts, 4, sizeof(struct loose_vertex))) {
         return 0;
     }
@@ -2015,6 +2216,7 @@ void gxm_report(void)
             told.shaders, told.palettes, told.errors);
     fprintf(stderr, "picture: a picture sorted %u triangles, %u cut, in %u batches\n", told.sorted / told.pictures, told.cut / told.pictures,
             told.pieces / told.pictures);
-    fprintf(stderr, "picture: %u see-through sets hid what lay behind and drew as the opaque\n", told.hiding);
+    fprintf(stderr, "picture: %u see-through sets hid what lay behind and drew as the opaque; %u sets a picture lay off the screen\n",
+            told.hiding, told.off / told.pictures);
     fprintf(stderr, "picture: the game's core waited %.2f ms a picture\n", (double)gxm_waited / 1000 / told.pictures);
 }

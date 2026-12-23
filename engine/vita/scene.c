@@ -1,5 +1,6 @@
 #include "scene.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -170,8 +171,10 @@ static struct scene_mesh *mesh_read(const struct scene_sink *sink, uint32_t id, 
         uint32_t at = place(u32(set + 4), 0, size);
         uint32_t uv = u32(set + 20) ? place(u32(set + 20), 0, size) : 0;
         struct scene_set *out = &mesh->sets[s];
+        float low[3] = {INFINITY, INFINITY, INFINITY}, high[3] = {-INFINITY, -INFINITY, -INFINITY};
 
         out->first = mesh->index_count;
+        out->vertex = mesh->vertex_count;
         out->material = u16(set) & MATERIAL_ID;
         out->has_uv = uv != 0;
         if (out->material >= mesh->materials) {
@@ -199,6 +202,10 @@ static struct scene_mesh *mesh_read(const struct scene_sink *sink, uint32_t id, 
                     return NULL;
                 }
                 memcpy(v.at, b + points + v.point * 12U, 12);
+                for (int j = 0; j < 3; j++) {
+                    low[j] = fminf(low[j], v.at[j]);
+                    high[j] = fmaxf(high[j], v.at[j]);
+                }
                 if (normals) {
                     memcpy(v.normal, b + normals + v.point * 12U, 12);
                 }
@@ -220,6 +227,11 @@ static struct scene_mesh *mesh_read(const struct scene_sink *sink, uint32_t id, 
             }
         }
         out->count = mesh->index_count - out->first;
+        out->vertices = mesh->vertex_count - out->vertex;
+        for (int j = 0; j < 3 && out->vertices; j++) {
+            out->middle[j] = (low[j] + high[j]) / 2;
+            out->reach[j] = (high[j] - low[j]) / 2;
+        }
     }
     return mesh;
 }
