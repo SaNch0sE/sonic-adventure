@@ -1,6 +1,7 @@
 #ifndef VITA_DISC_H
 #define VITA_DISC_H
 #include <stddef.h>
+#include <stdio.h>
 /* the disc a played game reads, looked for and checked before the game starts */
 enum disc_found {
     DISC_READY,
@@ -17,4 +18,7 @@ enum disc_found {
 enum disc_found disc_find(const char *folder, char *track, size_t track_size, char *name, size_t name_size);
 /* a message for the player on what was found, for any but DISC_READY */
 void disc_tell(enum disc_found found, const char *name, char *words, size_t size);
+/* for the log: each file in folder with its size, and each track of its .gdi files, with what is wrong with it. it goes
+ * by names and sizes alone, and reads no track */
+void disc_list(const char *folder, FILE *to);
 #endif

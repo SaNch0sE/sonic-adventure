@@ -76,6 +76,25 @@ static void want(enum disc_found wanted, const char *names, const char *file)
     }
 }
 
+/* the log's list of the folder says each of these, up to a NULL */
+static void lists(const char *const *says)
+{
+    static char text[8192];
+    FILE *to = tmpfile();
+
+    disc_list(at, to);
+    rewind(to);
+    text[fread(text, 1, sizeof text - 1, to)] = 0;
+    fclose(to);
+    for (; *says; says++) {
+        if (!strstr(text, *says)) {
+            printf("%s: the list lacks \"%s\":\n%s", at, *says, text);
+            bad++;
+        }
+    }
+}
+#define LISTS(...) lists((const char *const[]){__VA_ARGS__, NULL})
+
 #define GOOD "MK-5100050V1.003"
 #define ROWS "3\n1 0 4 2352 track01.bin 0\n2 11511 0 2352 track02.raw 0\n"
 
@@ -85,6 +104,7 @@ int main(int argc, char **argv)
 
     snprintf(at, sizeof at, "%s/none", root);
     want(DISC_NO_FOLDER, "", NULL);
+    LISTS("disc: no folder ");
     folder(root, "empty");
     want(DISC_NO_GDI, "", NULL);
     /* the tracks without their .gdi */
@@ -132,6 +152,20 @@ int main(int argc, char **argv)
     gdi("b.gdi", ROWS "3 45000 4 2352 track03.bin 0\n");
     data("track03.bin", GOOD, SECTORS, SECTORS);
     want(DISC_READY, "", "track03.bin");
+    /* the list: a track that is there, one that isn't, one cut short, one of no whole sectors, and one that ends a pause
+     * before the next */
+    folder(root, "list");
+    gdi("disc.gdi", ROWS "3 45000 4 2352 track03.bin 0\n4 45040 0 2352 track04.raw 0\n5 46000 0 2352 \"track 05.raw\" 0\n"
+                    "6 46100 0 2352 track06.raw 0\n");
+    data("track03.bin", GOOD, SECTORS, SECTORS);
+    data("track04.raw", GOOD, SECTORS, SECTORS);
+    data("track 05.raw", GOOD, SECTORS, SECTORS);
+    gdi("track06.raw", "torn");
+    LISTS("disc: file track03.bin, 94080 bytes\n", "disc: 5 files in ", "disc: disc.gdi lists 6 tracks\n",
+          "disc: track 1 at 0, track01.bin: MISSING\n", "disc: track 3 at 45000, track03.bin: ok, 40 sectors\n",
+          "disc: track 4 at 45040, track04.raw: CUT SHORT, 40 sectors of 960\n",
+          "disc: track 5 at 46000, track 05.raw: ok, 40 sectors\n",
+          "disc: track 6 at 46100, track06.raw: DAMAGED, 4 bytes aren't whole sectors of 2352\n");
     /* the real dump, where one is given */
     if (argc > 2) {
         snprintf(at, sizeof at, "%s", argv[2]);

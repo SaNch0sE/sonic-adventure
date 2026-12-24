@@ -16,14 +16,17 @@
 #define PRODUCT "MK-5100050"
 #define VERSION "V1.003"
 
-/* the file of a row for the data track, or 0 for another row */
-static int track_named(char *line, char *name, size_t size)
-{
+struct row {
     unsigned number, first, kind, sector;
+};
+
+/* a .gdi's row for a track and the track's file, or 0 for another line */
+static int row_read(char *line, struct row *row, char *name, size_t size)
+{
     int used = 0;
     char *at;
 
-    if (sscanf(line, "%u %u %u %u %n", &number, &first, &kind, &sector, &used) != 4 || first != FIRST || kind != 4) {
+    if (sscanf(line, "%u %u %u %u %n", &row->number, &row->first, &row->kind, &row->sector, &used) != 4) {
         return 0;
     }
     at = line + used;
@@ -80,6 +83,7 @@ static enum disc_found gdi_holds(const char *folder, const char *gdi, char *trac
 {
     char path[600], line[400], file[256];
     enum disc_found found;
+    struct row row;
     FILE *in;
     int has = 0;
 
@@ -89,7 +93,7 @@ static enum disc_found gdi_holds(const char *folder, const char *gdi, char *trac
         return DISC_BAD_GDI;
     }
     while (!has && fgets(line, sizeof line, in)) {
-        has = track_named(line, file, sizeof file);
+        has = row_read(line, &row, file, sizeof file) && row.first == FIRST && row.kind == 4;
     }
     fclose(in);
     if (!has) {
@@ -179,4 +183,87 @@ void disc_tell(enum disc_found found, const char *name, char *words, size_t size
                  name);
         break;
     }
+}
+
+#define ROWS 99
+/* the pause before a track may lie in no file, so a track may end this many sectors before the next one starts */
+#define PAUSE 300
+
+static long long size_of(const char *folder, const char *name)
+{
+    char path[600];
+    long long size;
+    FILE *file;
+
+    snprintf(path, sizeof path, "%s/%s", folder, name);
+    if (!(file = fopen(path, "rb"))) {
+        return -1;
+    }
+    size = fseek(file, 0, SEEK_END) ? -1 : ftell(file);
+    fclose(file);
+    return size;
+}
+
+static void gdi_list(const char *folder, const char *gdi, FILE *to)
+{
+    static struct row rows[ROWS];
+    static char files[ROWS][128];
+    char path[600], line[400];
+    int count = 0;
+    FILE *in;
+
+    snprintf(path, sizeof path, "%s/%s", folder, gdi);
+    if (!(in = fopen(path, "r"))) {
+        fprintf(to, "disc: %s can't be opened\n", gdi);
+        return;
+    }
+    while (count < ROWS && fgets(line, sizeof line, in)) {
+        count += row_read(line, &rows[count], files[count], sizeof files[count]);
+    }
+    fclose(in);
+    fprintf(to, "disc: %s lists %d tracks\n", gdi, count);
+    for (int i = 0; i < count; i++) {
+        long long size = size_of(folder, files[i]);
+        long long sectors = rows[i].sector ? size / rows[i].sector : 0;
+        /* the disc's two areas lie apart, so the track before the data track's area ends anywhere */
+        long long room = i + 1 < count && rows[i + 1].first != FIRST ? (long long)rows[i + 1].first - rows[i].first : 0;
+
+        fprintf(to, "disc: track %u at %u, %s: ", rows[i].number, rows[i].first, files[i]);
+        if (size < 0) {
+            fprintf(to, "MISSING\n");
+        } else if (!sectors || size % rows[i].sector) {
+            fprintf(to, "DAMAGED, %lld bytes aren't whole sectors of %u\n", size, rows[i].sector);
+        } else if (sectors < room - PAUSE) {
+            fprintf(to, "CUT SHORT, %lld sectors of %lld\n", sectors, room);
+        } else {
+            fprintf(to, "ok, %lld sectors\n", sectors);
+        }
+    }
+}
+
+void disc_list(const char *folder, FILE *to)
+{
+    DIR *dir = opendir(folder);
+    struct dirent *entry;
+    int files = 0;
+
+    if (!dir) {
+        fprintf(to, "disc: no folder %s\n", folder);
+        return;
+    }
+    while ((entry = readdir(dir))) {
+        if (entry->d_name[0] != '.' && ++files <= ROWS) {
+            fprintf(to, "disc: file %s, %lld bytes\n", entry->d_name, size_of(folder, entry->d_name));
+        }
+    }
+    fprintf(to, "disc: %d files in %s\n", files, folder);
+    rewinddir(dir);
+    while ((entry = readdir(dir))) {
+        size_t length = strlen(entry->d_name);
+
+        if (length >= 5 && !strcasecmp(entry->d_name + length - 4, ".gdi")) {
+            gdi_list(folder, entry->d_name, to);
+        }
+    }
+    closedir(dir);
 }

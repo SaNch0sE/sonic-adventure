@@ -60,6 +60,7 @@
 #include "image.h"
 #include "notice.h"
 #include "stopped.h"
+#include "about.h"
 #include "pad.h"
 #include "pace.h"
 #include "sa_engine.h"
@@ -600,6 +601,7 @@ static void check_needs(void)
     char name[256], words[512];
     enum disc_found found;
 
+    fprintf(stderr, "start: kubridge %s\n", kubridge ? "is running" : "isn't running");
     if (!kubridge) {
         refuse("The kubridge plugin isn't running.\n\nCopy kubridge.skprx to ur0:tai/ and add this line under "
                "*KERNEL in ur0:tai/config.txt:\nur0:tai/kubridge.skprx\n\nThen restart the Vita.");
@@ -847,6 +849,7 @@ static int run(SceSize size, void *unused)
         sceKernelExitProcess(0);
     }
     log_open();
+    about_tell();
     fprintf(stderr, "thread: stack %p, %u KB\n", self.stack, (unsigned)self.stackSize / 1024);
     settings();
     scePowerSetArmClockFrequency(cpu);
@@ -854,6 +857,9 @@ static int run(SceSize size, void *unused)
     scePowerSetGpuClockFrequency(222);
     fprintf(stderr, "clocks: cpu %d bus %d gpu %d MHz (asked %d)\n", scePowerGetArmClockFrequency(),
             scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(), cpu);
+    if (playing) {
+        disc_list(DIRECTORY "/disk", stderr);
+    }
     check_needs();
     memset((void *)RAM, 0, RAM_SIZE + WINDOW_SIZE);
     fprintf(stderr, "start: memory is there\n");

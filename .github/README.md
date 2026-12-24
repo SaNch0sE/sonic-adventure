@@ -62,6 +62,12 @@ If something is missing, the game says so on the screen instead of starting:
 kubridge isn't running or is too old, the shader compiler isn't there, or the
 disc folder is missing, incomplete or holds another disc.
 
+If the game stops by itself later, it starts again only to say so. To report
+it, send `ux0:data/sonicadventure/log.txt` as it is then, because each start of
+the game writes a new one. It holds the port's version, your Vita's model and
+firmware, the plugins in taiHEN's `config.txt`, and the names and sizes of the
+files in the disc folder.
+
 If you installed an earlier build, delete it first: the Vita only takes an
 app's LiveArea pictures on its first install.
 

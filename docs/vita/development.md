@@ -73,6 +73,10 @@ A keys file has one line for each change: the vsync, the held buttons in hex, an
 | `pace: N of M vsyncs came late` | Few, at loading | Beats of the screen that were lost |
 | `sound: ... N late` | 0 | Blocks of sound that weren't ready in 11.61 ms |
 | `time: frames ... mean` | Under 33 ms | The game's own work on core 0, for each 6 seconds |
+| `port:`, `vita:` | | The port's version, the Vita's model and firmware, and the card's free space |
+| `plugins: ...` | No `NO SUCH FILE` | taiHEN's config and each plugin file's size |
+| `start: kubridge allocates 1, handles faults 1` | Both 1 | What this kubridge has. `handles faults 0` is one older than v0.3 |
+| `disc: ...` | `ok` for each track | The disc folder's files, and `MISSING`, `DAMAGED` or `CUT SHORT` tracks |
 | `sa1: can't start: ...` | None | kubridge, the shader compiler or the disc is missing. A player gets the same words on the screen |
 | `fault: ...` | None | A crash, with its address and callers |
 | `end: 0` | Always | The run ended as asked |
