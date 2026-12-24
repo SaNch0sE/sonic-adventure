@@ -544,7 +544,7 @@ ifneq ($(NATIVE_VITA),)
 NATIVE_LIBRARIES = $(addprefix $(VITASDK)/arm-vita-eabi/lib/,libc.a libm.a libkubridge_stub.a libSceLibKernel_stub.a \
 	libSceKernelModulemgr_stub.a libSceProcessmgr_stub.a libSceSysmem_stub.a libSceKernelThreadMgr_stub.a \
 	libScePower_stub.a libSceIofilemgr_stub.a libSceGxm_stub.a libSceDisplay_stub.a libSceAudio_stub.a libSceCtrl_stub.a libSceCommonDialog_stub.a \
-	libSceSysmodule_stub.a libSceShaccCg_stub.a libSceShaccCgExt.a libtaihen_stub.a libSceVshBridge_stub.a libSceAppUtil_stub.a libvita2d.a libvitashark.a libScePgf_stub.a) $(shell arm-vita-eabi-gcc -print-libgcc-file-name) \
+	libSceSysmodule_stub.a libSceShaccCg_stub.a libSceShaccCgExt.a libtaihen_stub.a libSceVshBridge_stub.a libSceAppUtil_stub.a libSceAppMgr_stub.a libvita2d.a libvitashark.a libScePgf_stub.a) $(shell arm-vita-eabi-gcc -print-libgcc-file-name) \
 	$(if $(NATIVE_RECORDS),$(NATIVE_PROFILE_RUNTIME))
 endif
 # The calls the pads and the adapter hang on

@@ -34,6 +34,7 @@
  *
  * nothing waits for a vsync and nothing is drawn, so the time between two frames' ends is the game's own work on its
  * core, less the disc's reads, which are told apart */
+#include <psp2/appmgr.h>
 #include <psp2/ctrl.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/dirent.h>
@@ -58,6 +59,7 @@
 #include "gxm.h"
 #include "image.h"
 #include "notice.h"
+#include "stopped.h"
 #include "pad.h"
 #include "pace.h"
 #include "sa_engine.h"
@@ -243,9 +245,37 @@ void native_report(const char *why)
     fflush(stderr);
 }
 
+#define STOPPED DIRECTORY "/stopped.txt"
+/* what a player is told where the game stops by itself; a cause that is known has its own words */
+static const char *stop_words = "The game stopped because of an error.\n\nTo report it, send this file:\n" DIRECTORY
+                                "/log.txt\n\nCopy it before you start the game again.";
+
+#define DISC_AGAIN "Copy your whole disc dump again to\n" DIRECTORY "/disk/\nIf it happens again, check the memory card."
+
+/* the app's next start tells a player the words. it comes at once, in place of this process, where the Vita lets it */
+static void restart_to_tell(void)
+{
+    int result = sceAppMgrLoadExec("app0:eboot.bin", NULL, NULL);
+
+    if (result < 0) {
+        fprintf(stderr, "stopped: no restart: %#x\n", (unsigned)result);
+        return;
+    }
+    sceKernelDelayThread(5000000);
+}
+
 static void end_run(const char *why, int status) __attribute__((noreturn));
 static void end_run(const char *why, int status)
 {
+    static int ending;
+
+    if (playing && status != 0) {
+        if (ending++) { /* what stopped it stops its end too */
+            restart_to_tell();
+            sceKernelExitProcess(status);
+        }
+        stopped_keep(STOPPED, stop_words);
+    }
     sa1_movie_stop();
     native_fpu_host();
     if (status == 0 && draw > 1) {
@@ -265,6 +295,9 @@ static void end_run(const char *why, int status)
 #endif
     fprintf(stderr, "end: %d\n", status);
     fflush(stderr);
+    if (playing && status != 0) {
+        restart_to_tell();
+    }
     fclose(stderr);
     sceKernelExitProcess(status);
     for (;;) {
@@ -275,12 +308,20 @@ extern int loader_error_flag;
 void syBtExit(void) __attribute__((noreturn));
 void syBtExit(void)
 {
+    if (loader_error_flag) {
+        stop_words = "The game couldn't read its disc.\n\n" DISC_AGAIN;
+    }
     end_run(loader_error_flag ? "the game left at a disc error" : "the game left", loader_error_flag ? 2 : 0);
 }
 
 void port_stop(const char *what, const char *name, uint32_t number)
 {
+    static char words[256];
+
     fprintf(stderr, "sa1: the game stopped: %s %s 0x%x\n", what, name ? name : "", (unsigned)number);
+    /* loader.c's stops alone, each at a file the game can't go on without */
+    snprintf(words, sizeof words, "The game couldn't read a file from its disc:\n%.40s\n\n" DISC_AGAIN, name ? name : what);
+    stop_words = words;
     end_run("the game stopped", 2);
 }
 
@@ -541,6 +582,9 @@ static void refuse(const char *words)
     }
 }
 
+/* the app's own files are cut short, missing or of two builds */
+#define BAD_PACKAGE "The game's own files are damaged or don't belong together.\n\nInstall the vpk again. If it stays, " \
+                    "make a new vpk with the maker, from one version's files."
 #define COMPILER "ur0:data/libshacccg.suprx"
 /* what the player has to bring, each looked for before anything needs it */
 static void check_needs(void)
@@ -778,11 +822,17 @@ static int run(SceSize size, void *unused)
 {
     SceKernelThreadInfo self = {.size = sizeof self};
     const char *lacking;
+    char words[512];
+    int names;
 
     (void)size, (void)unused;
     sceKernelGetThreadInfo(sceKernelGetThreadId(), &self);
     vita_stacks = (char *)(((uintptr_t)self.stack + 0xfff) & ~(uintptr_t)0xfff);
 
+    if (stopped_take(STOPPED, words, sizeof words)) {
+        notice_show(words);
+        sceKernelExitProcess(0);
+    }
     log_open();
     fprintf(stderr, "thread: stack %p, %u KB\n", self.stack, (unsigned)self.stackSize / 1024);
     settings();
@@ -801,7 +851,11 @@ static int run(SceSize size, void *unused)
             fprintf(stderr, "start: no handler for fault %u: %#x\n", (unsigned)i, held);
         }
     }
-    fprintf(stderr, "start: names %d\n", native_read_symbols());
+    names = native_read_symbols();
+    fprintf(stderr, "start: names %d\n", names);
+    if (names < 0) {
+        refuse(BAD_PACKAGE);
+    }
     told_memory("at the start");
     image_clock = now;
     fprintf(stderr, "start: code at %08x\n", (unsigned)code_at);
@@ -818,12 +872,13 @@ static int run(SceSize size, void *unused)
         loaded = gamedata_load(gamedata, loading_progress);
         loading_close();
         if (!loaded) {
-            end_run("no game data", 2);
+            refuse(BAD_PACKAGE);
         }
     }
     if (!image_open(disc, 45000)) {
         fprintf(stderr, "sa1: no disc at %s\n", disc);
-        end_run("no disc", 2);
+        disc_tell(DISC_UNREADABLE, disc, words, sizeof words);
+        refuse(words);
     }
     if (keys[0]) {
         native_keys_open(keys);
@@ -842,6 +897,11 @@ static int run(SceSize size, void *unused)
     if (draw) {
         native_records_plain = 1;
         native_picture_sink = draw > 1 && gxm_open() ? gxm_picture : drop_picture;
+        if (playing && native_picture_sink == drop_picture) {
+            stop_words = "The game couldn't start its graphics.\n\nRestart the Vita and turn off plugins you don't "
+                         "need.\nIf it stays, get libshacccg.suprx again with the ShaRKBR33D app.";
+            end_run("no picture", 2);
+        }
         if (native_picture_sink == gxm_picture) {
             native_panel_draw = gxm_hold_show;
             native_panel_graphics = 1;
@@ -919,8 +979,11 @@ int main(void)
     if (thread < 0 || sceKernelStartThread(thread, 0, NULL) < 0) {
         FILE *log = fopen(DIRECTORY "/log.txt", "w");
 
-        fprintf(log, "sa1: no thread for the game: %#x\nend: 2\n", thread);
-        fclose(log);
+        if (log) {
+            fprintf(log, "sa1: no thread for the game: %#x\nend: 2\n", thread);
+            fclose(log);
+        }
+        notice_show("The game couldn't get its memory.\n\nRestart the Vita and turn off plugins you don't need.");
         return 2;
     }
     sceKernelWaitThreadEnd(thread, NULL, NULL);
