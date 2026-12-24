@@ -20,7 +20,7 @@ That C still expects a Dreamcast around it: 16 MB of memory at a fixed address, 
 
 | The game expects | The Vita gives it | Source |
 |---|---|---|
-| 16 MB of RAM at `0x8C000000` | A real memory block at that very address, through kubridge | [`runner.c`](../../engine/vita/runner.c) |
+| 16 MB of RAM at `0x8C000000` | A real memory block at that very address, through kubridge, which has to be v0.3 or later | [`runner.c`](../../engine/vita/runner.c) |
 | Hardware registers | A window of plain memory just past that RAM | [`vita.py`](../../engine/tools/vita.py) |
 | Ninja and Kamui, drawing on the PowerVR | Records of each draw, then GXM | [Drawing](drawing.md) |
 | The AICA sound chip and its driver | A software mixer | [Sound](sound-and-movies.md) |

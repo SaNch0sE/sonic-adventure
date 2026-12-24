@@ -31,9 +31,11 @@ This project isn't affiliated with or endorsed by SEGA.
 ## What you need
 
 - A PlayStation Vita with HENkaku/Ensō and VitaShell
-- [kubridge](https://github.com/bythos14/kubridge/releases) v0.3 or later,
-  the newest is best: `kubridge.skprx` under `*KERNEL` in taiHEN's
-  `config.txt`
+- [kubridge](https://github.com/bythos14/kubridge/releases) by bythos14,
+  **at least v0.3** (v0.3.1_hotfix is recommended): `kubridge.skprx` under
+  `*KERNEL` in taiHEN's `config.txt`. The game can't start with v0.1 or v0.2,
+  so if another game installed kubridge for you, check that it isn't one of
+  those
 - Sony's shader compiler at `ur0:data/libshacccg.suprx`, extracted on your
   own Vita (for example with
   [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D))
