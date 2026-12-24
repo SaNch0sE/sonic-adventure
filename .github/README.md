@@ -75,7 +75,8 @@ is the save before the last one. If `card.bin` is missing or damaged, the game
 puts `card.bin.old` in its place at the next start and tells you. The damaged
 file is kept as `card.bin.damaged`. To go back by hand, close the game, delete
 `card.bin` and rename `card.bin.old` to `card.bin`. To start a new save, move
-both away.
+both away. If you copy in a `card.bin` from elsewhere, move `card.bin.old` away
+too: it still belongs to the save you replaced.
 
 If you installed an earlier build, delete it first: the Vita only takes an
 app's LiveArea pictures on its first install.
