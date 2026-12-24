@@ -44,17 +44,20 @@
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
+#include <psp2/vshbridge.h>
 #include <kubridge.h>
 #include <stdarg.h>
 #include <string.h>
 #include <strings.h>
 
 #include "audio.h"
+#include "disc.h"
 #include "filter.h"
 #include "gamedata.h"
 #include "loading.h"
 #include "gxm.h"
 #include "image.h"
+#include "notice.h"
 #include "pad.h"
 #include "pace.h"
 #include "sa_engine.h"
@@ -109,7 +112,6 @@ static int tune_given[TUNES] = {-1, -1, -1, -1, -1};
 const char *vita_settings_path;
 /* no run.txt: the game is played */
 static int playing;
-#define PLAYED_DISC "ux0:data/flycast/games/Sonic Adventure (Europe)/track03.bin"
 static unsigned long long waited, vsync_due;
 static unsigned long vsyncs_late;
 static unsigned long long drawn_bytes;
@@ -122,13 +124,18 @@ static void drop_picture(const uint8_t *records, size_t bytes)
 
 /* main RAM at its own address, taken before the C library's heap, which would lie there */
 static int ram = -1;
+/* kubridge's kernel module is loaded. without it a call into kubridge ends the app, so the first one asks before */
+static int kubridge;
 void __real__init_vita_heap(void);
 void __wrap__init_vita_heap(void);
 void __wrap__init_vita_heap(void)
 {
     SceKernelAllocMemBlockKernelOpt at = {.size = sizeof at, .attr = 1, .field_C = RAM};
 
-    ram = kuKernelAllocMemBlock("game ram", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, RAM_SIZE + WINDOW_SIZE, &at);
+    kubridge = _vshKernelSearchModuleByName("kubridge", (int[2]){0}) >= 0;
+    if (kubridge) {
+        ram = kuKernelAllocMemBlock("game ram", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, RAM_SIZE + WINDOW_SIZE, &at);
+    }
     __real__init_vita_heap();
 }
 
@@ -517,60 +524,52 @@ char *native_symbol(const char *name)
 }
 
 /* ---- the start ---- */
-/* the disc a played game reads: the data track of the dump in DIRECTORY/disk, which its .gdi names, its sectors from
- * 45000 on, or else PLAYED_DISC. A .gdi's rows give a track's number, first sector, kind (4 data), sector size and
- * file, the name in quotes where it has spaces */
-static void find_disc(void)
+/* the game can't start: a player is told on the screen, a test run in the log. nothing of the game has run, so there is
+ * no more to end than the log */
+static void refuse(const char *words) __attribute__((noreturn));
+static void refuse(const char *words)
 {
-    SceUID dir = sceIoDopen(DIRECTORY "/disk");
-    SceIoDirent entry;
-
-    snprintf(disc, sizeof disc, "%s", PLAYED_DISC);
-    while (dir >= 0 && sceIoDread(dir, &entry) > 0) {
-        size_t length = strlen(entry.d_name);
-        char path[300], line[300];
-        FILE *gdi;
-
-        if (length < 5 || strcasecmp(entry.d_name + length - 4, ".gdi")) {
-            continue;
-        }
-        snprintf(path, sizeof path, DIRECTORY "/disk/%s", entry.d_name);
-        if (!(gdi = fopen(path, "r"))) {
-            continue;
-        }
-        while (fgets(line, sizeof line, gdi)) {
-            unsigned number, first, kind, size;
-            int used = 0;
-            char name[256], *at;
-
-            if (sscanf(line, "%u %u %u %u %n", &number, &first, &kind, &size, &used) != 4 || first != 45000 ||
-                kind != 4) {
-                continue;
-            }
-            at = line + used;
-            if (*at == '"') {
-                char *end = strchr(++at, '"');
-
-                if (!end) {
-                    continue;
-                }
-                *end = 0;
-                snprintf(name, sizeof name, "%s", at);
-            } else if (sscanf(at, "%255s", name) != 1) {
-                continue;
-            }
-            snprintf(disc, sizeof disc, DIRECTORY "/disk/%s", name);
-            break;
-        }
-        fclose(gdi);
-        if (strcmp(disc, PLAYED_DISC)) {
-            break;
-        }
+    fprintf(stderr, "sa1: can't start: %s\n", words);
+    if (playing) {
+        notice_show(words);
     }
-    if (dir >= 0) {
-        sceIoDclose(dir);
+    fprintf(stderr, "end: 2\n");
+    fflush(stderr);
+    fclose(stderr);
+    sceKernelExitProcess(2);
+    for (;;) {
     }
-    fprintf(stderr, "disc: %s\n", disc);
+}
+
+#define COMPILER "ur0:data/libshacccg.suprx"
+/* what the player has to bring, each looked for before anything needs it */
+static void check_needs(void)
+{
+    SceIoStat stat;
+    char name[256], words[512];
+    enum disc_found found;
+
+    if (!kubridge) {
+        refuse("The kubridge plugin isn't running.\n\nCopy kubridge.skprx to ur0:tai/ and add this line under "
+               "*KERNEL in ur0:tai/config.txt:\nur0:tai/kubridge.skprx\n\nThen restart the Vita.");
+    }
+    if (ram < 0) {
+        fprintf(stderr, "sa1: main RAM isn't at its address: %#x\n", (unsigned)ram);
+        refuse("The game couldn't get its memory.\n\nRestart the Vita and try again. If it stays, update "
+               "kubridge.skprx to its latest version and turn off plugins you don't need.");
+    }
+    if (draw > 1 && sceIoGetstat(COMPILER, &stat) < 0) {
+        refuse("Sony's shader compiler is missing.\n\nThe game needs " COMPILER ". The ShaRKBR33D app gets it "
+               "from your own Vita.");
+    }
+    if (playing) {
+        found = disc_find(DIRECTORY "/disk", disc, sizeof disc, name, sizeof name);
+        if (found != DISC_READY) {
+            disc_tell(found, name, words, sizeof words);
+            refuse(words);
+        }
+        fprintf(stderr, "disc: %s\n", disc);
+    }
 }
 
 /* a filter by its settings.ini name; an unknown name is Off */
@@ -639,7 +638,6 @@ static void settings(void)
         return;
     }
     playing = 1;
-    find_disc();
     snprintf(card, sizeof card, "%s", DIRECTORY "/card.bin");
     draw = 2;
     audible = 1;
@@ -793,10 +791,7 @@ static int run(SceSize size, void *unused)
     scePowerSetGpuClockFrequency(222);
     fprintf(stderr, "clocks: cpu %d bus %d gpu %d MHz (asked %d)\n", scePowerGetArmClockFrequency(),
             scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(), cpu);
-    if (ram < 0) {
-        fprintf(stderr, "sa1: main RAM isn't at its address, %#x: is kubridge.skprx there?\n", ram);
-        end_run("no memory", 2);
-    }
+    check_needs();
     memset((void *)RAM, 0, RAM_SIZE + WINDOW_SIZE);
     fprintf(stderr, "start: memory is there\n");
     for (SceUInt32 i = 0; i < 3; i++) {

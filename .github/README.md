@@ -57,6 +57,10 @@ and [Pillow](https://pypi.org/project/pillow/).
 5. Start the game. Each start reads the game's data from the app behind a
    short loading screen.
 
+If something is missing, the game says so on the screen instead of starting:
+kubridge isn't running, the shader compiler isn't there, or the disc folder is
+missing, incomplete or holds another disc.
+
 If you installed an earlier build, delete it first: the Vita only takes an
 app's LiveArea pictures on its first install.
 

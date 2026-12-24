@@ -73,6 +73,7 @@ A keys file has one line for each change: the vsync, the held buttons in hex, an
 | `pace: N of M vsyncs came late` | Few, at loading | Beats of the screen that were lost |
 | `sound: ... N late` | 0 | Blocks of sound that weren't ready in 11.61 ms |
 | `time: frames ... mean` | Under 33 ms | The game's own work on core 0, for each 6 seconds |
+| `sa1: can't start: ...` | None | kubridge, the shader compiler or the disc is missing. A player gets the same words on the screen |
 | `fault: ...` | None | A crash, with its address and callers |
 | `end: 0` | Always | The run ended as asked |
 
