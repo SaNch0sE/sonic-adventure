@@ -4,10 +4,11 @@
  * socket. a call ends as it returns, so buStat is never busy. the image is read
  * as the game first starts the library, after play has made its engine. each
  * change writes it back by the engine's storage where linked, else by the C
- * library. either writes a new file under the card's name and .new. that file
- * takes the card's name once it holds the card whole. the storage waits for the
- * disk before the rename. so a failed write or a run cut short leaves the old
- * card whole. filed says where Windows without an engine differs. the file
+ * library. either writes a new file under the card's name and .new, waits for
+ * the disk, and gives that file the card's name once it holds the card whole.
+ * so a failed write or a run cut short leaves a whole card. the C library's
+ * way keeps the card before the last change too, under the card's name and
+ * .old, and load turns to it where the card is missing or damaged. the file
  * system is the VMU's own: a root block, a FAT and a directory. the FAT chains
  * the directory's blocks as it does a file's. an image mounts only once damage
  * finds it whole. a call changes the card only once its change is stored. so
@@ -17,6 +18,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef _WIN32
+#include <io.h>
+#define fsync _commit
+#define fileno _fileno
+#else
+#include <unistd.h>
+#endif
 
 #include "native.h"
 #include "sa_engine.h"
@@ -81,6 +90,7 @@ static uint8_t card[BLOCKS * BLOCK];
 static uint8_t staged[BLOCKS * BLOCK];
 static const char *card_path;
 static int loaded;
+static enum native_card_state found;
 static int found_at;
 /* the game's callback, as BU_COMPLETECALLBACK declares it */
 static int (*complete)(int32_t drive, int32_t op, int32_t status,
@@ -172,11 +182,21 @@ static sa_result storage(int write, uint8_t *image)
     return result;
 }
 
-/* the name a new card is written under, beside the card's file. it gives 0
- * where the name doesn't fit */
-static int fresh_at(char *name, size_t size)
+/* the files beside the card's: the card as it is written, the one before the
+ * last change, and one found damaged, which a player may want to keep */
+#define FRESH ".new"
+#define KEPT ".old"
+#define HURT ".damaged"
+struct beside {
+    char name[FILENAME_MAX + sizeof HURT];
+};
+
+static struct beside beside(const char *suffix)
 {
-    return (size_t)snprintf(name, size, "%s.new", card_path) < size;
+    struct beside file;
+
+    snprintf(file.name, sizeof file.name, "%s%s", card_path, suffix);
+    return file;
 }
 
 /* the file at path, into image. it gives SA_OK only for exactly a card's
@@ -196,41 +216,57 @@ static sa_result unfiled(const char *path, uint8_t *image)
     return result;
 }
 
-/* write image as the card's file. a new file beside it takes its name once it
- * holds the card whole. it gives 1 where it did. else it gives 0, with the
- * card's file as it was and the new one removed. Windows' rename takes no
- * file's place, so there the old card goes first. a failed rename or a run
- * stopped between the two leaves the new card under its own name. adopted
- * finds it there */
+/* put the file from in to's place. the C library's rename takes no file's
+ * place on Windows, and on the Vita it removes that file first */
+static int moved(const char *from, const char *to)
+{
+    remove(to);
+    return !rename(from, to);
+}
+
+/* write image as the card's file. a new file beside it is written, waited for
+ * and read back. then the card's file becomes the kept one, and the new file
+ * the card's. a run can stop between any two of these, and one of the three is
+ * a whole card then, which load finds. it gives 1 where all went well. else it
+ * gives 0, with the card's file as it was and the new one removed */
 static int filed(const uint8_t *image)
 {
-    char fresh[FILENAME_MAX + sizeof ".new"];
-    FILE *out;
-    int kept;
+    static uint8_t back[BLOCKS * BLOCK];
+    struct beside fresh = beside(FRESH), kept = beside(KEPT);
+    FILE *out = fopen(fresh.name, "wb");
+    int whole, had = 0;
 
-    if (!fresh_at(fresh, sizeof fresh) || !(out = fopen(fresh, "wb"))) {
+    if (!out) {
         return 0;
     }
-    kept = fwrite(image, 1, sizeof card, out) == sizeof card;
-    kept = !fclose(out) && kept;
-#ifdef _WIN32
-    if (kept) {
-        remove(card_path);
-        return !rename(fresh, card_path);
+    whole = fwrite(image, 1, sizeof card, out) == sizeof card;
+    whole = !fflush(out) && !fsync(fileno(out)) && whole;
+    whole = !fclose(out) && whole;
+    whole = whole && unfiled(fresh.name, back) == SA_OK &&
+            !memcmp(back, image, sizeof back);
+    if (whole && (out = fopen(card_path, "rb"))) {
+        fclose(out);
+        had = 1;
+        whole = moved(card_path, kept.name);
     }
-#else
-    kept = kept && !rename(fresh, card_path);
-#endif
-    if (!kept) {
-        remove(fresh);
+    if (whole && rename(fresh.name, card_path)) {
+        whole = 0;
+        if (had) {
+            rename(kept.name, card_path);
+        }
     }
-    return kept;
+    if (!whole) {
+        remove(fresh.name);
+    }
+    return whole;
 }
 
 /* image where the card is kept: 1 once it is there */
 static int store(uint8_t *image)
 {
-    int kept = stored() ? storage(1, image) == SA_OK : filed(image);
+    int kept;
+
+    kept = stored() ? storage(1, image) == SA_OK : filed(image);
 
     if (!kept) {
         fprintf(stderr, "sa1: can't write the card at %s\n", card_path);
@@ -356,19 +392,112 @@ static int formatted(const uint8_t *image)
     return 1;
 }
 
-#ifdef _WIN32
-/* whether a whole new card that filed left beside no card took the card's
- * name. a partial or damaged new card stays */
-static int adopted(void)
+/* the offsets of a save's header, which its file starts with: its icons, the
+ * kind of its eyecatch, its checksum and its bytes past them */
+#define HEADER 128
+#define HEADER_ICONS 0x40
+#define HEADER_EYECATCH 0x44
+#define HEADER_SUM 0x46
+#define HEADER_SIZE 0x48
+
+/* the first file of saves in image whose bytes don't add up to its header's
+ * checksum, as buCalcCRC counts them, or null. a file too short for what its
+ * header says has none to go by, as the light editor's haven't */
+static const uint8_t *unsummed(uint8_t *image)
 {
-    char fresh[FILENAME_MAX + sizeof ".new"];
+    static const uint32_t eyecatch[] = {0, 8064, 4544, 2048};
+    static uint8_t file[BLOCKS * BLOCK];
+    uint8_t *entry;
+
+    for (int n = 0; (entry = slot_at(image, n)); n++) {
+        uint32_t blocks = half(entry + ENTRY_BLOCKS);
+        uint32_t block = half(entry + ENTRY_FIRST);
+        uint32_t size, kind;
+        uint16_t told, sum = 0;
+
+        if (entry[0] != FILE_DATA || !blocks) {
+            continue;
+        }
+        for (uint32_t i = 0; i < blocks; i++) {
+            memcpy(file + i * BLOCK, image + block * BLOCK, BLOCK);
+            block = half(fat_at(image, block));
+        }
+        size = half(file + HEADER_SIZE) |
+               (uint32_t)half(file + HEADER_SIZE + 2) << 16;
+        /* zeros add up to their own checksum, and no save is empty */
+        if (!size) {
+            return entry;
+        }
+        kind = half(file + HEADER_EYECATCH);
+        if (kind > 3 || size > sizeof file) {
+            continue;
+        }
+        size += HEADER + half(file + HEADER_ICONS) * BLOCK + eyecatch[kind];
+        if (size > blocks * BLOCK) {
+            continue;
+        }
+        told = half(file + HEADER_SUM);
+        set_half(file + HEADER_SUM, 0);
+        for (uint32_t i = 0; i < size; i++) {
+            sum ^= (uint16_t)(file[i] << 8);
+            for (int bit = 0; bit < 8; bit++) {
+                sum = (uint16_t)(sum & 0x8000 ? sum << 1 ^ 0x1021 : sum << 1);
+            }
+        }
+        if (sum != told) {
+            return entry;
+        }
+    }
+    return NULL;
+}
+
+/* how good a card image is: none to mount, one with a save that doesn't add
+ * up, or a whole one */
+enum quality { UNFIT, UNSOUND, WHOLE };
+static enum quality quality_of(uint8_t *image)
+{
     const uint8_t *file;
 
-    return fresh_at(fresh, sizeof fresh) && unfiled(fresh, staged) == SA_OK &&
-           formatted(staged) && !damage(staged, &file) &&
-           !rename(fresh, card_path);
+    if (!formatted(image) || damage(image, &file)) {
+        return UNFIT;
+    }
+    return unsummed(image) ? UNSOUND : WHOLE;
 }
-#endif
+
+/* where the card's file is missing, or worse than a file beside it, that file
+ * takes its place, and 1 is given. the new file is the first to look at: a run
+ * that stopped as it took the card's name left the newest card there. the
+ * card's own file stays, as the damaged one */
+static int restored(int missing, enum quality had)
+{
+    struct beside fresh = beside(FRESH), kept = beside(KEPT);
+    struct beside hurt = beside(HURT);
+    int newest = 1;
+
+    if (unfiled(fresh.name, staged) != SA_OK || quality_of(staged) != WHOLE) {
+        newest = 0;
+        if (unfiled(kept.name, staged) != SA_OK ||
+            quality_of(staged) <= had) {
+            return 0;
+        }
+    }
+    if (!missing && !moved(card_path, hurt.name)) {
+        return 0;
+    }
+    /* filed writes the new file's name, so the new file is renamed instead */
+    if (newest ? !!rename(fresh.name, card_path) : !filed(staged)) {
+        fprintf(stderr, "sa1: can't write the card at %s\n", card_path);
+    }
+    memcpy(card, staged, sizeof card);
+    fprintf(stderr, "sa1: the card at %s was %s, and is now its %s copy\n",
+            card_path, missing ? "missing" : "damaged",
+            newest ? "newest" : "kept");
+    /* nothing is lost where the newest card only lacked its name */
+    if (!missing || !newest) {
+        found = NATIVE_CARD_RESTORED;
+    }
+    return 1;
+}
 
 /* the card's file into card, by the engine's storage or the C library */
 static sa_result fetched(void)
@@ -378,8 +507,8 @@ static sa_result fetched(void)
 
 /* the image, or a new card where no file is there. a new card that can't be
  * written is no card, so the game takes none, as no save would last. any other
- * file must hold a whole formatted card that damage accepts. else the run
- * ends, and the file stays as it was */
+ * file must hold a formatted card that damage accepts, or a file beside it
+ * takes its place. else found says so, and the file stays as it was */
 static void load(void)
 {
     const uint8_t *file;
@@ -387,13 +516,15 @@ static void load(void)
     sa_result result;
 
     loaded = 1;
+    found = NATIVE_CARD_FINE;
     result = fetched();
-#ifdef _WIN32
-    /* with an engine too: a run without one may have left a new card */
-    if (result == SA_ERR_MISSING && adopted()) {
-        result = fetched();
+    if (result == SA_OK && quality_of(card) == WHOLE) {
+        return;
     }
-#endif
+    if (restored(result == SA_ERR_MISSING,
+                 result == SA_OK ? quality_of(card) : UNFIT)) {
+        return;
+    }
     if (result == SA_ERR_MISSING) {
         format(card);
         fprintf(stderr, "sa1: a new card at %s\n", card_path);
@@ -407,21 +538,35 @@ static void load(void)
     }
     if (result != SA_OK) {
         fprintf(stderr, "sa1: no card at %s\n", card_path);
-        exit(2);
+        found = NATIVE_CARD_DAMAGED;
+        return;
     }
     if ((why = damage(card, &file))) {
         fprintf(stderr, "sa1: a damaged card at %s: %s%s%.*s\n", card_path, why,
                 file ? ": " : "", file ? NAME : 0,
                 file ? (const char *)file + ENTRY_NAME : "");
-        exit(2);
+        found = NATIVE_CARD_DAMAGED;
+        return;
     }
+    if ((file = unsummed(card))) {
+        fprintf(stderr, "sa1: a save on the card doesn't add up: %.*s\n", NAME,
+                (const char *)file + ENTRY_NAME);
+    }
+}
+
+enum native_card_state native_card_check(void)
+{
+    if (card_path && !loaded) {
+        load();
+    }
+    return found;
 }
 
 /* whether a card is in the socket. the first call reads its image */
 static int inserted(void)
 {
-    if (card_path && !loaded) {
-        load();
+    if (card_path && native_card_check() == NATIVE_CARD_DAMAGED) {
+        exit(2);
     }
     return card_path != NULL;
 }

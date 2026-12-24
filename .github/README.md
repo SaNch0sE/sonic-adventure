@@ -70,6 +70,13 @@ the game writes a new one. It holds the port's version, your Vita's model and
 firmware, the plugins in taiHEN's `config.txt`, and the names and sizes of the
 files in the disc folder.
 
+Your save is `ux0:data/sonicadventure/card.bin`, and `card.bin.old` beside it
+is the save before the last one. If `card.bin` is missing or damaged, the game
+puts `card.bin.old` in its place at the next start and tells you. The damaged
+file is kept as `card.bin.damaged`. To go back by hand, close the game, delete
+`card.bin` and rename `card.bin.old` to `card.bin`. To start a new save, move
+both away.
+
 If you installed an earlier build, delete it first: the Vita only takes an
 app's LiveArea pictures on its first install.
 

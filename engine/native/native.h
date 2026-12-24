@@ -345,6 +345,16 @@ void native_address32(void *object, unsigned long size, int mark,
 /* the memory card's image at path, made where no file is there, which a run
  * reads and writes */
 void native_card_open(const char *path);
+/* read the card now, ahead of the game, and tell how it was found. one that
+ * is missing or damaged comes back from the copy of the card before the last
+ * change, card.c's name.old. where there is no whole copy either, a damaged
+ * card stays as it is, and a run that goes on ends at its first use */
+enum native_card_state {
+    NATIVE_CARD_FINE, /* whole, or new */
+    NATIVE_CARD_RESTORED,
+    NATIVE_CARD_DAMAGED
+};
+enum native_card_state native_card_check(void);
 /* the engine whose storage holds the card: play.c's, or null in a run
  * without one. card.c then reads and writes the file itself */
 extern struct sa_engine *native_card_engine;

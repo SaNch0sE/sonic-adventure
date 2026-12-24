@@ -912,6 +912,19 @@ static int run(SceSize size, void *unused)
 #endif
     if (card[0]) {
         native_card_open(card);
+        /* before the graphics start, so that a player can still be told */
+        if (playing) {
+            switch (native_card_check()) {
+            case NATIVE_CARD_FINE:
+                break;
+            case NATIVE_CARD_RESTORED:
+                refuse("Your save was damaged or missing, so the game put back its backup copy.\n\nOnly what was "
+                       "saved last may be lost.\n\nStart the game again to play.");
+            case NATIVE_CARD_DAMAGED:
+                refuse("Your save is damaged, and there is no good backup copy of it.\n\nThe game left it as it is:\n"
+                       DIRECTORY "/card.bin\n\nTo start a new save, move that file away.");
+            }
+        }
     }
     if (draw) {
         native_records_plain = 1;
