@@ -7971,6 +7971,10 @@ Sint32 njSetTextureNum(Uint32 n)
     (void)n;
     return 0;
 }
+#if REGION > REGION_JAPAN
+/* fade.c picks its GAME OVER by it */
+int text_language;
+#endif
 Sint32 njReleaseTexture(NJS_TEXLIST *texlist)
 {
     (void)texlist;
@@ -8008,9 +8012,15 @@ static void fade_after_pass(void)
 }
 /* the alpha fade_draw gives level */
 #define FADE_ALPHA(level) ((level) > 255 ? 255 : (level))
+/* the level the fade to black stops at */
+#if REGION > REGION_JAPAN
+#define FADE_LAST 255
+#else
+#define FADE_LAST 252
+#endif
 
 /* the fade to black, from clear. each step draws the level it found, then
- * moves it on by FADE_RATE until it passes 255 - FADE_RATE, so the first
+ * moves it on by FADE_RATE until it reaches FADE_LAST, so the first
  * picture shows the level the step found and the next first picture the
  * next. the second picture shows the quad halfway between the two, and
  * where the fade has stopped, at the level it stopped at. at 30 fps each
@@ -8039,7 +8049,7 @@ static int fade_out_run(void)
     CHECK(quads_seen[0] == 1 && quad_alpha[0] == 0 && quads_seen[1] == 0);
     for (f = 0; f < 60 && fade_result == 0; f++) {
         level = fade_level;
-        next = level < 255 - FADE_RATE ? level + FADE_RATE : level;
+        next = level < 255 - FADE_RATE ? level + FADE_RATE : FADE_LAST;
         CHECK(frame(2) == SHOWN_BOTH && fault == 0);
         CHECK(fade_level == next);
         CHECK(quads_seen[0] == 1 && quad_alpha[0] == level);
@@ -8047,7 +8057,8 @@ static int fade_out_run(void)
         CHECK(level == next || (quad_alpha[1] > level && quad_alpha[1] < next));
     }
     /* the fade ended black: the cover is the step's, and it returned -1 */
-    CHECK(fade_result == -1 && fade_cover.argb.a == 255 && fade_level == 252);
+    CHECK(fade_result == -1 && fade_cover.argb.a == 255 &&
+          fade_level == FADE_LAST);
     /* at 30 fps, from clear again */
     fade_cover.argb.a = 0;
     fade_out_start();
