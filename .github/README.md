@@ -31,8 +31,9 @@ This project isn't affiliated with or endorsed by SEGA.
 ## What you need
 
 - A PlayStation Vita with HENkaku/Ensō and VitaShell
-- [kubridge](https://github.com/bythos14/kubridge): `kubridge.skprx` under
-  `*KERNEL` in taiHEN's `config.txt`
+- [kubridge](https://github.com/bythos14/kubridge/releases) v0.3 or later,
+  the newest is best: `kubridge.skprx` under `*KERNEL` in taiHEN's
+  `config.txt`
 - Sony's shader compiler at `ur0:data/libshacccg.suprx`, extracted on your
   own Vita (for example with
   [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D))
@@ -58,8 +59,8 @@ and [Pillow](https://pypi.org/project/pillow/).
    short loading screen.
 
 If something is missing, the game says so on the screen instead of starting:
-kubridge isn't running, the shader compiler isn't there, or the disc folder is
-missing, incomplete or holds another disc.
+kubridge isn't running or is too old, the shader compiler isn't there, or the
+disc folder is missing, incomplete or holds another disc.
 
 If you installed an earlier build, delete it first: the Vita only takes an
 app's LiveArea pictures on its first install.

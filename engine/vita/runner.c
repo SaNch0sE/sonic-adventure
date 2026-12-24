@@ -586,6 +586,13 @@ static void refuse(const char *words)
 #define BAD_PACKAGE "The game's own files are damaged or don't belong together.\n\nInstall the vpk again. If it stays, " \
                     "make a new vpk with the maker, from one version's files."
 #define COMPILER "ur0:data/libshacccg.suprx"
+/* whether the Vita gave the program this import: it writes a call into the kernel, whose second word is svc 0, over the
+ * import's stub. an older kubridge has no such function, and a call of it ends the app */
+static int imported(const void *function)
+{
+    return ((const uint32_t *)((uintptr_t)function & ~(uintptr_t)3))[1] == 0xef000000U;
+}
+
 /* what the player has to bring, each looked for before anything needs it */
 static void check_needs(void)
 {
@@ -596,6 +603,12 @@ static void check_needs(void)
     if (!kubridge) {
         refuse("The kubridge plugin isn't running.\n\nCopy kubridge.skprx to ur0:tai/ and add this line under "
                "*KERNEL in ur0:tai/config.txt:\nur0:tai/kubridge.skprx\n\nThen restart the Vita.");
+    }
+    fprintf(stderr, "start: kubridge allocates %d, handles faults %d\n", imported(kuKernelAllocMemBlock),
+            imported(kuKernelRegisterExceptionHandler));
+    if (imported(kuKernelAllocMemBlock) && !imported(kuKernelRegisterExceptionHandler)) {
+        refuse("The kubridge plugin is too old.\n\nThe game needs v0.3 or later. Get it from\n"
+               "github.com/bythos14/kubridge/releases\nand put kubridge.skprx in place of the old file.\n\nThen restart the Vita.");
     }
     if (ram < 0) {
         fprintf(stderr, "sa1: main RAM isn't at its address: %#x\n", (unsigned)ram);
