@@ -2517,7 +2517,8 @@ void sa1_record_sprite(const NJS_SPRITE *sprite, int entry, uint32_t attr,
 /* a texture by its global index, as Ninja's texture memory finds it. the
  * current list's entry comes first. else it is the texture keyed by the
  * record Ninja's draw takes, where the table holds it. E-101 mkII's jets draw a
- * texture their list doesn't hold. it returns SA_CAP_NONE for none */
+ * texture their list doesn't hold. a message window's list stays the current
+ * one once bitmap_release empties it. it returns SA_CAP_NONE for none */
 static uint32_t texture_global(uint32_t global_index)
 {
     const NJS_TEXLIST *list = _nj_current_texlist;
@@ -2526,7 +2527,7 @@ static uint32_t texture_global(uint32_t global_index)
     uint64_t key;
     uint32_t slot;
 
-    for (uint32_t i = 0; list && i < list->nbTexture; i++) {
+    for (uint32_t i = 0; list && list->textures && i < list->nbTexture; i++) {
         const NJS_TEXMEMLIST *memory = native_widen(list->textures[i].texaddr);
 
         if (memory && memory->globalIndex == global_index) {
