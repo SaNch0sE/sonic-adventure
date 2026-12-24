@@ -32,6 +32,9 @@
 #include "system/language.h"
 #endif
 #include "system/pad.h"
+#ifdef NONMATCHING
+#include "system/port.h"
+#endif
 #include "system/task.h"
 #include "system/thread.h"
 #include "system/util.h"
@@ -258,6 +261,11 @@ void bitmap_free(struct bitmap *bitmap)
 {
     if (bitmap->texlist.textures != NULL) {
         njReleaseTexture(&bitmap->texlist);
+#ifdef NONMATCHING
+        /* a message cut short lets its window go while its text shows, and
+         * the split frame may have the text still to draw again */
+        present_untexture(&bitmap->texlist);
+#endif
         bitmap->texlist.textures = NULL;
     }
     if (bitmap->pixels != NULL) {
@@ -1462,6 +1470,11 @@ void bitmap_release(struct bitmap *bitmap)
 {
     if (bitmap->texlist.textures != NULL) {
         njReleaseTexture(&bitmap->texlist);
+#ifdef NONMATCHING
+        /* a message cut short lets its window go while its text shows, and
+         * the split frame may have the text still to draw again */
+        present_untexture(&bitmap->texlist);
+#endif
         bitmap->texlist.textures = NULL;
     }
     bitmap->pixels = NULL;

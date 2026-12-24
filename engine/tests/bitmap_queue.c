@@ -46,6 +46,8 @@ void *heap_alloc(int size) { return malloc((size_t)size); }
 void heap_free(void *mem) { free(mem); }
 int play_time_get(void) { return 0; }
 
+void present_untexture(const NJS_TEXLIST *texlist) { (void)texlist; }
+
 int string_vformat(char *buffer, const char *format, va_list args)
 {
     return vsprintf(buffer, format, args);

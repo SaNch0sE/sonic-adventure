@@ -177,6 +177,9 @@ static Float shadow_x[2];
  * first point, as a fade's quad carries its level */
 static int quads_seen[2];
 static int quad_alpha[2];
+/* the textured ones among them, and those with a list no texture is left in */
+static int textured_seen[2];
+static int untextured_list[2];
 /* present.c's flips, and the frame running's. later_drawn is TRUE once the
  * frame running has drawn for picture 1 */
 static int flips;
@@ -2001,6 +2004,13 @@ void njDrawPolygon2D(NJS_POINT2COL *p, Int n, Float pri, Uint32 attr)
     }
     quads_seen[picture_now()]++;
     quad_alpha[picture_now()] = p->col[0].argb.a;
+    if (attr & NJD_USE_TEXTURE) {
+        textured_seen[picture_now()]++;
+        if (_nj_current_texlist == NULL ||
+            _nj_current_texlist->textures == NULL) {
+            untextured_list[picture_now()]++;
+        }
+    }
 }
 /* the replay's draw of a kept njDrawSprite2D sprite, which carries its task
  * in its place */
@@ -2124,6 +2134,8 @@ static enum present_shown frame(int steps)
     flats_drawn = 0;
     memset(shadows_seen, 0, sizeof(shadows_seen));
     memset(quads_seen, 0, sizeof(quads_seen));
+    memset(textured_seen, 0, sizeof(textured_seen));
+    memset(untextured_list, 0, sizeof(untextured_list));
     memset(touches, 0, sizeof(touches));
     frame_flips = 0;
     later_drawn = FALSE;
@@ -8201,6 +8213,80 @@ static int case_destroyed(void)
     return 0;
 }
 
+/* two message windows' lists. window_step draws a quad with each, as
+ * bitmap_draw does, and a plain one that finds the first list current. it
+ * draws on step 0, and with kind 1 on step 1 too. with flag set it lets the
+ * first list go on step 1, as bitmap_release does, and draws no more with it */
+static NJS_TEXNAME window_name;
+static NJS_TEXLIST windows[2];
+static void window_step(struct task *task)
+{
+    static NJS_POINT2 points[4];
+    static NJS_COLOR colors[4];
+    NJS_POINT2COL quad = {points, colors, colors, 4};
+
+    stepped();
+    gated_draw(task);
+    if (frame_step == 0 || FAKE(task)->kind == 1) {
+        _nj_current_texlist = &windows[1];
+        njDrawPolygon2D(&quad, 4, -1.0F, NJD_FILL | NJD_USE_TEXTURE);
+        if (windows[0].textures != NULL) {
+            _nj_current_texlist = &windows[0];
+            njDrawPolygon2D(&quad, 4, -1.0F, NJD_FILL | NJD_USE_TEXTURE);
+            njDrawPolygon2D(&quad, 4, -1.0F, NJD_FILL);
+        }
+    }
+    if (frame_step == 1 && FAKE(task)->flag && windows[0].textures != NULL) {
+        present_untexture(&windows[0]);
+        windows[0].textures = NULL;
+    }
+}
+
+/* a window let go on step 1 of a split frame, whose steps draw on step 0
+ * alone, or on both */
+static int untextured_run(int both)
+{
+    struct fake *window;
+    int i;
+
+    start();
+    for (i = 0; i < 2; i++) {
+        windows[i].textures = &window_name;
+        windows[i].nbTexture = 1;
+    }
+    window = make(window_step, NULL, 0.0F);
+    window->kind = both;
+    WARM();
+    CHECK(frame(2) == SHOWN_BOTH && fault == 0);
+    CHECK(textured_seen[1] == (both ? 4 : 2) &&
+          quads_seen[1] == (both ? 6 : 3));
+    window->flag = TRUE;
+    CHECK(frame(2) == SHOWN_BOTH && fault == 0);
+    CHECK(windows[0].textures == NULL);
+    /* the second picture replays the other window's quad and the plain one,
+     * beside what step 1 drew before it let the window go */
+    CHECK(untextured_list[0] == 0 && untextured_list[1] == 0);
+    CHECK(textured_seen[1] == (both ? 3 : 1) &&
+          quads_seen[1] == (both ? 5 : 2));
+    /* and so does the next first picture, of what step 1 drew */
+    CHECK(frame(2) == SHOWN_BOTH && fault == 0);
+    CHECK(untextured_list[0] == 0 && untextured_list[1] == 0);
+    CHECK(textured_seen[0] == (both ? 2 : 1) &&
+          quads_seen[0] == (both ? 3 : 1));
+    _nj_current_texlist = NULL;
+    return 0;
+}
+
+/* 67. a message window let go on step 1 while its text still shows, as
+ * message_cut has the message's end do. no picture draws again what took its
+ * textures, and each still draws the 2D that didn't */
+static int case_untextured(void)
+{
+    PART(untextured_run(FALSE));
+    PART(untextured_run(TRUE));
+    return 0;
+}
+
 /* the welder, as Chaos 4: on every step its weld writes its models' first
  * points and normals at its pos.x, as motion_weld does as the model is
  * posed. on step 0 it then names them by present_welded, and draws each, as
@@ -8343,6 +8429,7 @@ int main(void)
         {"fade", case_fade},
         {"destroyed", case_destroyed},
         {"welded", case_welded},
+        {"untextured", case_untextured},
     };
     int line;
     Uint32 i;

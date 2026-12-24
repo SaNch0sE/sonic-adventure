@@ -2309,6 +2309,46 @@ void present_forget(struct task *task)
     TSTR = run;
 }
 
+/* drop flats' draws that took their texture from texlist. any other draw kept
+ * while it was the current list keeps none in its place: the record that holds
+ * texlist may be freed before the replay */
+static void flats_untexture(struct flats *flats, const NJS_TEXLIST *texlist)
+{
+    struct flat *flat;
+    int took;
+
+    for (flat = flats->flat; flat < flats->flat + flats->count; flat++) {
+        switch (flat->kind) {
+        case PRESENT_POLYGON_2D:
+            took = (flat->attr & NJD_USE_TEXTURE) != 0 &&
+                   flat->state.texlist == texlist;
+            break;
+        case PRESENT_SPRITE_2D:
+            took = flat->sprite.tlist == texlist;
+            break;
+        default:
+            took = FALSE;
+            break;
+        }
+        if (took) {
+            flat->task = &released_task;
+        }
+        if (flat->state.texlist == texlist) {
+            flat->state.texlist = NULL;
+        }
+    }
+}
+
+LINKED_LAST(present_untexture)
+void present_untexture(const NJS_TEXLIST *texlist)
+{
+    Uint8 run = timer_stop();
+
+    flats_untexture(&first_flats, texlist);
+    flats_untexture(&later_flats, texlist);
+    TSTR = run;
+}
+
 /* the sum of the five display lists' write pointers. a draw moves its list's
  * pointer by the bytes it sends. the sum's change over a run of draws so
  * counts what they sent. on a host it is port_draws_sent, the count of draws

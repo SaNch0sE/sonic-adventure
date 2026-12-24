@@ -471,6 +471,10 @@ int present_drawing(const struct task *task);
  * sprites, but those a sprite its step drew on step 1 between
  * present_untimed's begin and end stands for */
 void present_forget(struct task *task);
+/* bitmap_release's and bitmap_free's call, as they let texlist's texture go.
+ * no picture draws again a 2D draw that took it, and the rest of the 2D still
+ * replays */
+void present_untexture(const NJS_TEXLIST *texlist);
 /* the owned 3D draws' call before their work, begin TRUE, and after it,
  * begin FALSE. a game source calls it around a draw it adds to step 1 too.
  * the shipped game skips step 1's draws. on step 1 of a split frame, timer 1
