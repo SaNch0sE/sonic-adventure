@@ -355,6 +355,12 @@ enum native_card_state {
     NATIVE_CARD_DAMAGED
 };
 enum native_card_state native_card_check(void);
+/* 1 where a change is written on a spare thread, set before the game starts.
+ * the game then takes it as stored at once. where that write failed, the next
+ * change is written in its call, and gives the game its result */
+extern int native_card_spare;
+/* wait for the change being written, if any */
+void native_card_wait(void);
 /* the engine whose storage holds the card: play.c's, or null in a run
  * without one. card.c then reads and writes the file itself */
 extern struct sa_engine *native_card_engine;

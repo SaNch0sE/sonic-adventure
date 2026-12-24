@@ -277,6 +277,10 @@ static void end_run(const char *why, int status)
         }
         stopped_keep(STOPPED, stop_words);
     }
+    /* a stop cuts a save short with a whole card left; an end needn't */
+    if (status == 0) {
+        native_card_wait();
+    }
     sa1_movie_stop();
     native_fpu_host();
     if (status == 0 && draw > 1) {
@@ -912,6 +916,8 @@ static int run(SceSize size, void *unused)
 #endif
     if (card[0]) {
         native_card_open(card);
+        /* a save takes some 80 ms of file calls, five frames at 60 fps */
+        native_card_spare = 1;
         /* before the graphics start, so that a player can still be told */
         if (playing) {
             switch (native_card_check()) {

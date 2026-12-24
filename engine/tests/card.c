@@ -2,6 +2,7 @@
  * a player's saves come back from the copy beside it, and a card that is whole is left alone */
 #include "../native/card.c"
 
+#include <pthread.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -9,9 +10,29 @@ static int bad;
 static char at[512], fresh[600], kept[600], hurt[600];
 #define CHECK(test) ((test) ? (void)0 : (void)(bad++, fprintf(stderr, "card: line %d: %s\n", __LINE__, #test)))
 
+/* spare.h's threads */
+static void (*spare_run)(void *);
+static pthread_t spare_thread;
+static void *spare_main(void *arg)
+{
+    spare_run(arg);
+    return NULL;
+}
+void *native_spare_start(const char *name, void (*run)(void *), void *arg)
+{
+    (void)name;
+    spare_run = run;
+    return pthread_create(&spare_thread, NULL, spare_main, arg) ? NULL : &spare_thread;
+}
+void native_spare_join(void *thread)
+{
+    pthread_join(*(pthread_t *)thread, NULL);
+}
+
 /* a run of the program from its start */
 static void start(void)
 {
+    native_card_wait();
     loaded = mounted = 0;
     memset(card, 0, sizeof card);
     native_card_open(at);
@@ -81,9 +102,11 @@ static void two_saves(void)
     start(), play();
     save(1), save(2);
     CHECK(holds() == 2);
+    native_card_wait();
 }
 
-int main(int argc, char **argv)
+/* each case, with the card written in the call or on a spare thread */
+static void cases(int argc, char **argv)
 {
     long first = (USER_BLOCKS - 1) * BLOCK;
 
@@ -138,8 +161,29 @@ int main(int argc, char **argv)
     remove(at), remove(fresh), remove(kept);
     start(); CHECK(native_card_check() == NATIVE_CARD_FINE); play();
     CHECK(holds() == -1);
+    native_card_wait();
     CHECK(there(at));
 
+    /* a write that fails on the spare thread is told by the next save, and a disk that takes files again by the one
+     * after. a folder in the new file's place stands for the full disk */
+    two_saves();
+    if (native_card_spare) {
+        mkdir(fresh, 0777);
+        save(3), native_card_wait();
+        CHECK(buSaveFile(0, "SAVE", image, SAVE_BLOCKS, NULL, 0) == BUD_ERR_WRITE_ERROR);
+        rmdir(fresh);
+        save(4), save(5);
+        start(), play();
+        CHECK(holds() == 5);
+    }
+}
+
+int main(int argc, char **argv)
+{
+    cases(argc, argv);
+    native_card_spare = 1;
+    cases(argc, argv);
+    native_card_wait();
     printf("card: %d bad\n", bad);
     return bad != 0;
 }

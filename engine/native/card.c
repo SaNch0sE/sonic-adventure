@@ -28,6 +28,7 @@
 #endif
 
 #include "native.h"
+#include "spare.h"
 #include "sa_engine.h"
 
 #define BLOCK 512
@@ -261,12 +262,43 @@ static int filed(const uint8_t *image)
     return whole;
 }
 
-/* image where the card is kept: 1 once it is there */
+int native_card_spare;
+/* the change a spare thread writes, the thread, and whether its last failed */
+static uint8_t given[BLOCKS * BLOCK];
+static void *writer;
+static int unwritten;
+
+static void write_given(void *unused)
+{
+    (void)unused;
+    unwritten = !filed(given);
+    if (unwritten) {
+        fprintf(stderr, "sa1: can't write the card at %s\n", card_path);
+    }
+}
+
+void native_card_wait(void)
+{
+    if (writer) {
+        native_spare_join(writer);
+        writer = NULL;
+    }
+}
+
+/* image where the card is kept: 1 once it is there, or on its way there */
 static int store(uint8_t *image)
 {
     int kept;
 
+    native_card_wait();
+    if (native_card_spare && !stored() && !unwritten) {
+        memcpy(given, image, sizeof given);
+        if ((writer = native_spare_start("save", write_given, NULL))) {
+            return 1;
+        }
+    }
     kept = stored() ? storage(1, image) == SA_OK : filed(image);
+    unwritten = !kept;
 
     if (!kept) {
         fprintf(stderr, "sa1: can't write the card at %s\n", card_path);

@@ -160,7 +160,7 @@ build/engine/tests/vita_stopped: engine/tests/vita_stopped.c engine/vita/stopped
 # the memory card's file through stopped saves and damage
 build/engine/tests/card: engine/tests/card.c engine/native/card.c engine/native/native.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)/card.d
-	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/include -Iengine/native -o $@ engine/tests/card.c
+	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/include -Iengine/native -o $@ engine/tests/card.c -pthread
 
 build/engine/tests/settings_ini: engine/tests/settings_ini.c engine/sa1/settings_ini.c engine/sa1/settings_ini.h engine/sa1/filters.c engine/sa1/filters.h \
 		engine/sa1/controls.c engine/sa1/controls.h $(REPLAY_DEPS)
