@@ -93,6 +93,10 @@ The strongest test. The game is deterministic: with the same start and the same 
 
 `make test` runs the decompilation's own suite, which also checks each link in these documents.
 
+## The guide on the LiveArea page
+
+The Vita shows the pictures in `sce_sys/manual/` by itself. [`manual.py`](../../engine/tools/manual.py) draws them from the text inside it, with the Open Sans font (Apache License 2.0), into `engine/vita/manual/`. Change the text there, run it, and commit both. The Vita's own bar covers the lowest 60 lines of a page, so the tool stops if a text reaches them.
+
 ## How a release holds no game data
 
 The game's code can't be split from its data by hand: models, tables and texts are compiled in all over. So:

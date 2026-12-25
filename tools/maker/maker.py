@@ -104,6 +104,16 @@ def home_screen(disc, folder):
     return out
 
 
+def add_manual(z):
+    """the guide the LiveArea page opens: the port's own pages, in engine/vita/manual, or beside a packed maker"""
+    folder = HERE / 'manual' if hasattr(sys, '_MEIPASS') else HERE.parent.parent / 'engine' / 'vita' / 'manual'
+    pages = sorted(folder.glob('*.png'))
+    if not pages:
+        sys.exit(f'The guide\'s pages are missing from {folder}: get the whole source again')
+    for page in pages:
+        z.write(page, f'sce_sys/manual/{page.name}')
+
+
 def main(argv):
     if len(argv) not in (2, 3) or argv[1] in ('-h', '--help'):
         sys.exit(__doc__)
@@ -124,6 +134,7 @@ def main(argv):
             z.write(pictures / 'icon0.png', 'sce_sys/icon0.png')
             for name in ('bg0.png', 'startup.png', 'template.xml'):
                 z.write(pictures / name, f'sce_sys/livearea/contents/{name}')
+            add_manual(z)
             z.writestr('gamedata.bin', data)
     say(f'Made {vpk}. Install it with VitaShell, and copy the whole dump to ux0:data/sonicadventure/disk/.')
 

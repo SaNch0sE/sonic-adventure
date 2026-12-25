@@ -813,7 +813,9 @@ $(NATIVE)/sa1.elf: $(NATIVE_LINK_OBJ) $(NATIVE)/stubs.o $(NATIVE_LINKED) $(NATIV
 NATIVE_LIVEAREA ?= build/livearea
 NATIVE_LIVEAREA_FILES = $(if $(wildcard $(NATIVE_LIVEAREA)/template.xml),-a $(NATIVE_LIVEAREA)/icon0.png=sce_sys/icon0.png \
 	$(foreach f,bg0.png startup.png template.xml,-a $(NATIVE_LIVEAREA)/$(f)=sce_sys/livearea/contents/$(f)))
-$(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py $(wildcard $(NATIVE_LIVEAREA)/*)
+# the guide the LiveArea page opens, drawn by engine/tools/manual.py and kept in the tree
+NATIVE_MANUAL_FILES = $(foreach f,$(sort $(wildcard engine/vita/manual/*.png)),-a $(f)=sce_sys/manual/$(notdir $(f)))
+$(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py $(wildcard $(NATIVE_LIVEAREA)/*) $(wildcard engine/vita/manual/*.png)
 	@$(call status,pack,$@)
 	$(Q)$(python_cmd) engine/tools/vita.py names $< > $(NATIVE)/names.txt
 	@# an address one past the segment is in none, and is never moved: program_last (gamedata.c) keeps each bss short of it
@@ -822,5 +824,5 @@ $(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py $(wildcard $(N
 	$(Q)vita-elf-create $< $(NATIVE)/sa1.velf > $(NATIVE)/velf.txt 2>&1 || { tail -5 $(NATIVE)/velf.txt; exit 1; }
 	$(Q)vita-make-fself -c $(NATIVE)/sa1.velf $(NATIVE)/eboot.bin
 	$(Q)vita-mksfoex -s TITLE_ID=SADV00002 "Sonic Adventure" $(NATIVE)/param.sfo
-	$(Q)vita-pack-vpk -s $(NATIVE)/param.sfo -b $(NATIVE)/eboot.bin -a $(NATIVE)/names.txt=names.txt $(NATIVE_LIVEAREA_FILES) $@
+	$(Q)vita-pack-vpk -s $(NATIVE)/param.sfo -b $(NATIVE)/eboot.bin -a $(NATIVE)/names.txt=names.txt $(NATIVE_LIVEAREA_FILES) $(NATIVE_MANUAL_FILES) $@
 vita: $(NATIVE)/sonicnative.vpk

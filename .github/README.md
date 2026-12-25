@@ -26,7 +26,9 @@ This project isn't affiliated with or endorsed by SEGA.
 - Saves, in a memory card file in the app's folder
 - 4:3 (original) or 16:9, chosen in the settings menu (**Select**)
 - Optional CRT screen filters (Trinitron, Slot mask, Shadow mask, Sharp)
-- LiveArea pictures made from your disc's own art
+- LiveArea pictures made from your disc's own art, and a short guide (the book
+  button on the LiveArea page)
+- Backups of your save, in the settings menu
 
 ## What you need
 
@@ -107,7 +109,7 @@ menu's **Controls** tab.
 
 Press **Select** on the title, in the menus or in play (play pauses first).
 Up/Down picks a line, Left/Right changes a value, **L** / **R** switch between
-the three tabs, and Circle or Select closes. A change applies as soon as the
+the four tabs, and Circle or Select closes. A change applies as soon as the
 menu closes, with no restart. The menu isn't available during cutscenes and
 movies.
 
