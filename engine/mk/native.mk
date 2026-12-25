@@ -366,6 +366,7 @@ $(PL_MPEG): $(call unfetched,tools/pl_mpeg,$(PL_MPEG_PIN))
 $(PL_MPEG_FETCHED): $(PL_MPEG)
 	$(Q)$(call receipt,tools/pl_mpeg,$(PL_MPEG_PIN))
 $(NATIVE)/obj/engine/sa1/movie.o $(NATIVE)/obj/engine/sa1/sfd.o: $(PL_MPEG_FETCHED)
+$(NATIVE)/obj/engine/sa1/sfd.o: engine/sa1/mpeg.h
 # The adapter takes the game's rounding as the game's own C does, where it
 # decides state a later draw reads. On Windows it takes none of Microsoft's
 # old names, as mingw's string.h declares strupr, and ninja.h Ninja's own

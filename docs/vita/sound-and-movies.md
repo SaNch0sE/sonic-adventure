@@ -43,6 +43,6 @@ Songs run up to 15 MB. Loading one whole needs a single free block of that size,
 Movies are Sega's **SFD** files: MPEG-1 video and ADX sound, mixed together. They play from the player's own disc, with no conversion. [pl_mpeg](https://github.com/phoboslab/pl_mpeg) decodes the pictures.
 
 - [`sfd.c`](../../engine/sa1/sfd.c) reads a file 64 KB at a time. Read whole, the 47 MB opening didn't fit in the Vita's memory.
-- A thread on core 2, below the mixer, decodes ahead into a ring of four pictures. Decoding costs about 23 ms a picture.
+- A thread on core 2, below the mixer, decodes ahead into a ring of four pictures. Decoding the heaviest movies took about 23 ms a picture, too slow beside the mixer: the start of Amy's story dropped 88 of its 601 pictures. [`mpeg.h`](../../engine/sa1/mpeg.h) does pl_mpeg's three busiest jobs in forms that the Vita's vector unit can run, with the same pictures to the byte. Now it drops 1.
 - Another thread reads the sound, so a movie starts at once: the opening took 5.6 s to start before that, and 0.08 s after.
 - The sound's clock chooses the picture. If decoding falls behind, a picture is skipped or held, and the two stay together.

@@ -70,6 +70,7 @@ struct sfd_ahead {
     int numbers[SFD_AHEAD];
     unsigned int made, taken; /* counts, each written by one thread */
     int stop, ended;
+    uint64_t spent; /* ns decoding, the thread's waits for its core among them */
 };
 
 /* start decoding s ahead. 0 where the ring's memory or the thread fails */

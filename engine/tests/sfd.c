@@ -5,7 +5,9 @@
  * pattern, 64 by 48 at 30 a second, its sound MP2 where an SFD's is ADX: 30
  * pictures. the test reads it whole into memory too, as movie.c did, and
  * holds sfd.c to what that reading finds, and to all 30 pictures, ffprobe's
- * count */
+ * count. sfd.c decodes with its own forms of pl_mpeg's inner functions, in
+ * mpeg.h, so the pictures' bytes are also held to CLIP_HASH, which pl_mpeg
+ * as it comes gives */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +18,7 @@
 
 #define CLIP "engine/tests/data/clip.mpg"
 #define PICTURES 30
+#define CLIP_HASH 0x09e11f80U
 
 static unsigned char *whole(long *size)
 {
@@ -30,6 +33,19 @@ static unsigned char *whole(long *size)
     }
     fclose(f);
     return bytes;
+}
+
+/* a picture's bytes, all three planes, into an FNV-1a hash */
+static uint32_t hashed(uint32_t hash, const plm_frame_t *frame)
+{
+    const plm_plane_t *planes[3] = {&frame->y, &frame->cb, &frame->cr};
+
+    for (int p = 0; p < 3; p++) {
+        for (unsigned int i = 0; i < planes[p]->width * planes[p]->height; i++) {
+            hash = (hash ^ planes[p]->data[i]) * 16777619U;
+        }
+    }
+    return hash;
 }
 
 /* a picture's sum, by its luma */
@@ -214,6 +230,23 @@ int main(void)
         return 6;
     }
     sfd_close(&s);
+
+    /* the pictures are pl_mpeg's own to the byte */
+    {
+        uint32_t hash = 2166136261U;
+
+        if (!sfd_open(&s, fopen(CLIP, "rb"), fopen(CLIP, "rb"))) {
+            return 1;
+        }
+        while ((frame = sfd_picture(&s))) {
+            hash = hashed(hash, frame);
+        }
+        sfd_close(&s);
+        if (hash != CLIP_HASH) {
+            fprintf(stderr, "sfd: the pictures hash to %08x\n", (unsigned)hash);
+            return 9;
+        }
+    }
 
     /* asked for a little, the sound's thread reads a packet past it and
      * rests: a movie's sound stays a few seconds ahead of its use */

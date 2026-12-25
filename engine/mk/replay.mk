@@ -194,7 +194,7 @@ build/engine/tests/texels_rows: engine/tests/texels_rows.c engine/vita/texels.c 
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/texels_rows.c engine/vita/texels.c
 
-build/engine/tests/sfd: engine/tests/sfd.c engine/sa1/sfd.c engine/sa1/sfd.h engine/native/spare.c engine/native/spare.h \
+build/engine/tests/sfd: engine/tests/sfd.c engine/sa1/sfd.c engine/sa1/sfd.h engine/sa1/mpeg.h engine/native/spare.c engine/native/spare.h \
 		$(PL_MPEG_FETCHED) $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O1 -Wall -Wextra -Werror -pthread -Iengine/sa1 -Iengine/native -Itools/pl_mpeg -o $@ \

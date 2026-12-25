@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* the pieces each reading takes of the file, set before pl_mpeg.h sets its
  * own */
@@ -12,11 +13,28 @@
 #include "sfd.h"
 #include "spare.h"
 
+/* the Vita's core falls behind on pl_mpeg's two innermost functions, which
+ * read a bit and write a pixel at a time. so its calls of them go to
+ * mpeg_block and mpeg_predict, below, which give the same pictures. the
+ * macros tell a call, whose first argument is self, from the function's
+ * definition, whose first is a plm_video_t */
+static void mpeg_block(plm_video_t *self, int block);
+static void mpeg_predict(plm_video_t *self, uint8_t *s, uint8_t *d,
+                         int motion_h, int motion_v, int size, int both);
+#define BLOCK_self mpeg_block(self
+#define BLOCK_plm_video_t plm_video_decode_block(plm_video_t
+#define plm_video_decode_block(self_, ...) BLOCK_##self_, __VA_ARGS__)
+#define PREDICT_self mpeg_predict(self
+#define PREDICT_plm_video_t plm_video_process_macroblock(plm_video_t
+#define plm_video_process_macroblock(self_, ...) PREDICT_##self_, __VA_ARGS__)
+
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Weverything"
 #define PL_MPEG_IMPLEMENTATION
 #include "pl_mpeg.h"
 #pragma clang diagnostic pop
+
+#include "mpeg.h"
 
 /* the sound's thread's nap where it has read what was asked */
 #define SOUND_NAP_US 2000
@@ -237,20 +255,33 @@ static unsigned int ahead_load(const unsigned int *at)
 }
 
 /* frame as YUV422 texels, its U and V rows each serving two of its rows */
-static void interleave(const plm_frame_t *frame, uint16_t *out)
+static void interleave(const plm_frame_t *frame, uint16_t *texels)
 {
     unsigned int w = frame->width;
 
-    for (unsigned int y = 0; y < frame->height; y++, out += w) {
-        const uint8_t *luma = frame->y.data + y * frame->y.width;
-        const uint8_t *u = frame->cb.data + (y / 2) * frame->cb.width;
-        const uint8_t *v = frame->cr.data + (y / 2) * frame->cr.width;
+    for (unsigned int y = 0; y < frame->height; y++) {
+        const uint8_t *restrict luma = frame->y.data + y * frame->y.width;
+        const uint8_t *restrict u =
+            frame->cb.data + (y / 2) * frame->cb.width;
+        const uint8_t *restrict v =
+            frame->cr.data + (y / 2) * frame->cr.width;
+        uint8_t *restrict out = (uint8_t *)(texels + y * w);
 
-        for (unsigned int x = 0; x < w; x += 2) {
-            out[x] = (uint16_t)(u[x / 2] | luma[x] << 8);
-            out[x + 1] = (uint16_t)(v[x / 2] | luma[x + 1] << 8);
+        for (unsigned int x = 0; x < w / 2; x++) {
+            out[4 * x] = u[x];
+            out[4 * x + 1] = luma[2 * x];
+            out[4 * x + 2] = v[x];
+            out[4 * x + 3] = luma[2 * x + 1];
         }
     }
+}
+
+static uint64_t ahead_now(void)
+{
+    struct timespec time;
+
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    return (uint64_t)time.tv_sec * 1000000000ULL + (uint64_t)time.tv_nsec;
 }
 
 static void ahead_run(void *arg)
@@ -261,17 +292,20 @@ static void ahead_run(void *arg)
 
     while (!__atomic_load_n(&a->stop, __ATOMIC_ACQUIRE)) {
         unsigned int made = a->made;
+        uint64_t began;
 
         if (made - ahead_load(&a->taken) >= SFD_AHEAD) {
             native_nap_us(AHEAD_NAP_US);
             continue;
         }
+        began = ahead_now();
         if (!(frame = sfd_picture(a->sfd))) {
             break;
         }
         if (frame->width == a->width && frame->height == a->height) {
             interleave(frame, a->texels[made % SFD_AHEAD]);
         }
+        a->spent += ahead_now() - began;
         a->numbers[made % SFD_AHEAD] = number++;
         __atomic_store_n(&a->made, made + 1, __ATOMIC_RELEASE);
     }

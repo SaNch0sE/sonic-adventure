@@ -246,9 +246,12 @@ static void movie_close(struct player *p)
     playing = NULL;
     if (spent_shown > 0) {
         fprintf(stderr,
-                "sa1: movie time: %d shown, %d late; take %.2f ms, load %.2f "
-                "ms each\n",
+                "sa1: movie time: %d shown, %d late; decode %.2f ms, take "
+                "%.2f ms, load %.2f ms each\n",
                 spent_shown, spent_late,
+                p->ahead.made
+                    ? (double)p->ahead.spent / 1e6 / p->ahead.made
+                    : 0.0,
                 spent_take / 1e6 / (spent_shown + spent_late),
                 spent_load / 1e6 / spent_shown);
     }
