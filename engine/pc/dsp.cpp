@@ -141,7 +141,7 @@ void Dsp::load(const uint8_t *image, uint32_t words)
     for (uint16_t &w : ring_) {
         w = pack(0);
     }
-    dec_ = 0;
+    dec_ = quiet_ = 0;
     plan();
 #ifdef PC_DSP_PROGRAM
     known_ = memcmp(image + 0x400, KNOWN_STEPS, sizeof KNOWN_STEPS) == 0;
@@ -203,13 +203,36 @@ void Dsp::send_all(const int32_t samples[16])
 
 void Dsp::run(int32_t outputs[16])
 {
+    int32_t sent = 0;
+    uint32_t loud = 0;
+
+    if (!running_) {
+        memset(outputs, 0, 16 * sizeof outputs[0]);
+        return;
+    }
+    for (int32_t m : mixs_) {
+        sent |= m;
+    }
+    if (sent) {
+        quiet_ = 0;
+    } else if (resting()) {
+        memset(outputs, 0, 16 * sizeof outputs[0]);
+        return;
+    }
+    step(outputs);
+    for (uint32_t i = 0; i < 16; i++) {
+        loud |= static_cast<uint32_t>(outputs[i] + REST_LEVEL) >
+                2 * REST_LEVEL;
+    }
+    quiet_ = sent || loud ? 0 : quiet_ + 1;
+}
+
+void Dsp::step(int32_t outputs[16])
+{
     int32_t acc = 0, frc = 0, yreg = 0, memval = 0;
     uint32_t adrs = 0;
 
     memset(outputs, 0, 16 * sizeof outputs[0]);
-    if (!running_) {
-        return;
-    }
 #ifdef PC_DSP_PROGRAM
     if (known_) {
         run_known(outputs);

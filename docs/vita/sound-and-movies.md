@@ -23,10 +23,11 @@ The driver uses 48 channels for notes, and how it picks one can be heard. In Eme
 
 ### Making it fast enough
 
-A straightforward mixer works out every envelope and curve for each sample. In busy scenes that took more than the 11.61 ms. Three things fixed it:
+A straightforward mixer works out every envelope and curve for each sample. In busy scenes that took more than the 11.61 ms. Four things fixed it:
 
 - **Runs.** `voice_run` handles a stretch in which nothing about a voice changes, or its level moves at a steady rate. It stops just before the next event, and `voice_frame`, the slow and exact form, takes that one frame.
 - **The DSP as code.** All 122 of the disc's banks with a DSP program hold the same one. [`dsp_program.py`](../../engine/tools/dsp_program.py) turns it into plain C++ at build time. In Sky Deck, the echo went from 11.0 to 2.8 ms a block. Any other program would still run in an interpreter.
+- **The echo rests.** That program ran for every sample even in silence. Now it stops once nothing has been sent to it, and nothing heard from it, for as long as its longest echo. The next sound wakes it.
 - **The compiler** gets to use the Vita's vector unit here. The game's own code can't, as [below](quirks.md#numbers-must-round-the-same-way).
 
 When something sounds wrong, first ask whether each voice took the fast path. Ice Cap's avalanche stuttered for five seconds because its rumbles use a filter that "moves" at a rate of zero. The mixer saw a moving filter and took the slow path for all 48 voices.

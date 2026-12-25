@@ -1785,6 +1785,77 @@ int still_filter()
     return 0;
 }
 
+/* a program of one echo: input 0 and gain times what the ring held delay
+ * samples before go to the ring and to output 0 */
+static std::vector<uint8_t> echo_image(uint16_t delay, int gain)
+{
+    std::vector<uint8_t> image(pc::Dsp::IMAGE);
+    auto step = [&](int n, uint16_t w1, uint16_t w2, uint16_t w3) {
+        put16(image, 0x400 + 16 * n + 4, w1);
+        put16(image, 0x400 + 16 * n + 8, w2);
+        put16(image, 0x400 + 16 * n + 12, w3);
+    };
+
+    put16(image, 4 * 2, static_cast<uint16_t>(gain << 3));
+    put16(image, 4 * 3, 0x7ff8);
+    put16(image, 0x200, delay); /* address 0, and address 1 is 0 */
+    step(0, 0, 1 << 13, 0); /* MRD of address 0 */
+    step(1, 1 << 6, 0, 0); /* IWT to memory 0 */
+    step(2, 1 << 15 | 1 << 13, 1 << 1, 0); /* memory 0 by gain */
+    step(3, 1 << 15 | 1 << 13 | 0x20 << 7, 1, 0); /* and input 0 */
+    step(4, 0, 1 << 14 | 1 << 12, 1 << 9); /* MWT to address 1, EWT */
+    return image;
+}
+
+/* the DSP rests once nothing is sent and what is left of its echo is the
+ * steps' rounding. it gives what one that never rests gives, to that
+ * rounding: through the tail, at rest, and after it wakes. an echo still
+ * under way in the ring keeps it from resting */
+static int rests()
+{
+    static pc::Dsp one, other;
+    const struct {
+        uint16_t delay;
+        int gain;
+    } echoes[] = {{1000, 0xc00}, {1000, -0xc00}, {8100, 0x800}};
+
+    for (const auto &e : echoes) {
+        const std::vector<uint8_t> image = echo_image(e.delay, e.gain);
+        bool rested = false, early = false;
+
+        one.load(image.data(), pc::Dsp::RING_LEAST);
+        other.load(image.data(), pc::Dsp::RING_LEAST);
+        other.rests = false;
+        for (int t = 0; t < 600000; t++) {
+            int32_t a[16], b[16];
+            int32_t sent = t < 500 || (t >= 400000 && t < 400500)
+                               ? (t * 7919) % 20011 - 10005
+                               : 0;
+
+            one.send(0, sent);
+            other.send(0, sent);
+            one.run(a);
+            other.run(b);
+            /* the ring keeps 11 bits of a word's mantissa */
+            if (abs(a[0] - b[0]) > 2 + abs(b[0]) / 1024) {
+                fprintf(stderr, "sound: at %d the echo gives %d, not %d\n", t,
+                        a[0], b[0]);
+                return 91;
+            }
+            early |= one.resting() && abs(b[0]) > 2;
+            if (t == 399999) {
+                rested = one.resting();
+            }
+        }
+        if (!rested || early || other.resting()) {
+            fprintf(stderr, "sound: the echo of %d %s\n", e.delay,
+                    early ? "rests too early" : "never rests");
+            return 92;
+        }
+    }
+    return 0;
+}
+
 int main()
 {
     static pc::Sound sound;
@@ -1801,6 +1872,7 @@ int main()
     failed = failed ? failed : refusals(sound);
     failed = failed ? failed : batches();
     failed = failed ? failed : shifts();
+    failed = failed ? failed : rests();
     failed = failed ? failed : lfo_runs_on();
     failed = failed ? failed : still_filter();
 

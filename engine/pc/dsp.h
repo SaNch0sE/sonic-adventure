@@ -35,6 +35,14 @@ public:
     /* run the program over what was sent since the last run. it writes its 16
      * outputs in 16-bit units, or 0s where it isn't running */
     void run(int32_t outputs[16]);
+    /* the program is long and runs 44,100 times a second, so it rests while
+     * it has nothing to do: nothing has been sent, and no output has passed
+     * REST_LEVEL, for longer than the ring takes to come round. by then all
+     * it holds is the steps' own rounding, which circles for good. it gives
+     * 0s at rest, and the next sample sent wakes it */
+    static constexpr int32_t REST_LEVEL = 2;
+    bool resting() const { return rests && quiet_ > ring_mask_; }
+    bool rests = true;
 
 private:
     struct Step {
@@ -53,6 +61,7 @@ private:
     };
 
     void plan();
+    void step(int32_t outputs[16]);
     void run_known(int32_t outputs[16]); /* only with PC_DSP_PROGRAM */
 
     Step steps_[128] = {};
@@ -66,6 +75,7 @@ private:
     uint16_t ring_[RING] = {};
     uint32_t ring_mask_ = RING - 1;
     uint32_t dec_ = 0;
+    uint32_t quiet_ = 0; /* the samples nothing was sent nor heard */
     bool running_ = false;
     bool known_ = false; /* its steps are PC_DSP_PROGRAM's */
 };
