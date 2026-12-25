@@ -27,6 +27,7 @@
 #include <unistd.h>
 #endif
 
+#include "card.h"
 #include "native.h"
 #include "spare.h"
 #include "sa_engine.h"
@@ -97,6 +98,8 @@ static int found_at;
 static int (*complete)(int32_t drive, int32_t op, int32_t status,
                        uint32_t param);
 static int mounted;
+/* native_card_replace gave the file another card than the game's */
+static int closed;
 
 void native_card_open(const char *path)
 {
@@ -225,17 +228,11 @@ static int moved(const char *from, const char *to)
     return !rename(from, to);
 }
 
-/* write image as the card's file. a new file beside it is written, waited for
- * and read back. then the card's file becomes the kept one, and the new file
- * the card's. a run can stop between any two of these, and one of the three is
- * a whole card then, which load finds. it gives 1 where all went well. else it
- * gives 0, with the card's file as it was and the new one removed */
-static int filed(const uint8_t *image)
+int native_card_write(const char *path, const uint8_t *image)
 {
     static uint8_t back[BLOCKS * BLOCK];
-    struct beside fresh = beside(FRESH), kept = beside(KEPT);
-    FILE *out = fopen(fresh.name, "wb");
-    int whole, had = 0;
+    FILE *out = fopen(path, "wb");
+    int whole;
 
     if (!out) {
         return 0;
@@ -243,10 +240,30 @@ static int filed(const uint8_t *image)
     whole = fwrite(image, 1, sizeof card, out) == sizeof card;
     whole = !fflush(out) && !fsync(fileno(out)) && whole;
     whole = !fclose(out) && whole;
-    whole = whole && unfiled(fresh.name, back) == SA_OK &&
+    whole = whole && unfiled(path, back) == SA_OK &&
             !memcmp(back, image, sizeof back);
-    if (whole && (out = fopen(card_path, "rb"))) {
-        fclose(out);
+    if (!whole) {
+        remove(path);
+    }
+    return whole;
+}
+
+/* write image as the card's file. a new file beside it is written, waited for
+ * and read back. then the card's file becomes the kept one, and the new file
+ * the card's. a run can stop between any two of these, and one of the three is
+ * a whole card then, which load finds. it gives 1 where all went well. else it
+ * gives 0, with the card's file as it was and the new one removed */
+static int filed(const uint8_t *image)
+{
+    struct beside fresh = beside(FRESH), kept = beside(KEPT);
+    int whole = 1, had = 0;
+    FILE *old;
+
+    if (!native_card_write(fresh.name, image)) {
+        return 0;
+    }
+    if ((old = fopen(card_path, "rb"))) {
+        fclose(old);
         had = 1;
         whole = moved(card_path, kept.name);
     }
@@ -291,6 +308,9 @@ static int store(uint8_t *image)
     int kept;
 
     native_card_wait();
+    if (closed) {
+        return 0;
+    }
     if (native_card_spare && !stored() && !unwritten) {
         memcpy(given, image, sizeof given);
         if ((writer = native_spare_start("save", write_given, NULL))) {
@@ -595,6 +615,39 @@ enum native_card_state native_card_check(void)
 }
 
 /* whether a card is in the socket. the first call reads its image */
+const char *native_card_path(void)
+{
+    return card_path;
+}
+
+const uint8_t *native_card_image(void)
+{
+    return card_path && native_card_check() != NATIVE_CARD_DAMAGED ? card : NULL;
+}
+
+int native_card_read_whole(const char *path, uint8_t *image)
+{
+    return unfiled(path, image) == SA_OK && quality_of(image) == WHOLE;
+}
+
+int native_card_replace(const uint8_t *image)
+{
+    struct beside kept = beside(KEPT), hurt = beside(HURT);
+
+    native_card_wait();
+    if (native_card_check() == NATIVE_CARD_DAMAGED) {
+        moved(card_path, hurt.name);
+    }
+    if (!filed(image)) {
+        return 0;
+    }
+    closed = 1;
+    if (!filed(image)) {
+        remove(kept.name);
+    }
+    return 1;
+}
+
 static int inserted(void)
 {
     if (card_path && native_card_check() == NATIVE_CARD_DAMAGED) {

@@ -3,6 +3,7 @@
  * prelude.h gives the game */
 #ifndef NATIVE_H
 #define NATIVE_H
+#include <time.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -361,6 +362,41 @@ enum native_card_state native_card_check(void);
 extern int native_card_spare;
 /* wait for the change being written, if any */
 void native_card_wait(void);
+
+/* the player's backups of the card: whole copies of its file in the folder
+ * saves beside it, each named by its date and time and then the player's name
+ * for it. the list also has the card before the last change, which card.c
+ * keeps, first, as the automatic one */
+#define NATIVE_BACKUPS 100
+#define NATIVE_BACKUP_LETTERS 24
+#define NATIVE_BACKUP_FILE 256
+/* the name of the copies that native_backup_use makes */
+#define NATIVE_BACKUP_SWITCH "Before switching"
+struct native_backup {
+    char file[NATIVE_BACKUP_FILE]; /* in the folder, empty for the automatic */
+    char name[NATIVE_BACKUP_FILE]; /* in UTF-8 */
+    struct tm when;
+    int automatic;
+};
+/* the newest backups into list, the automatic one and then the newest first:
+ * how many, at most most */
+int native_backups(struct native_backup *list, int most);
+/* 1 where the backup's file is a whole card. it reads the file */
+int native_backup_whole(const struct native_backup *backup);
+/* copy the card as last saved, under name, or as "Backup" and the next number
+ * where name is null. this and each below gives 1 where it is done */
+int native_backup_make(const char *name, const struct tm *now);
+/* the characters a file's name can't have are left out of name, and those past
+ * NATIVE_BACKUP_LETTERS. 0 where none are left */
+int native_backup_rename(const struct native_backup *backup, const char *name);
+int native_backup_delete(const struct native_backup *backup);
+/* make the backup the card, after a copy of the card till now where no backup
+ * is the same. the run must end next, as native_card_replace says. of those
+ * copies the last three stay */
+int native_backup_use(const struct native_backup *backup, const struct tm *now);
+/* the newest whole backup, for a damaged card */
+int native_backup_newest(struct native_backup *backup);
+
 /* the engine whose storage holds the card: play.c's, or null in a run
  * without one. card.c then reads and writes the file itself */
 extern struct sa_engine *native_card_engine;
