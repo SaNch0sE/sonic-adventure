@@ -187,6 +187,14 @@ int main(int argc, char **argv)
     CHECK(!strcmp(list[1].file, "2026-12-12_20-05-00 Before Chaos 4.bin"));
     CHECK(native_backup_whole(&list[0]) && native_backup_whole(&list[1]));
 
+    /* a file of the card, from a backup */
+    {
+        uint8_t file[2 * BLOCK];
+
+        CHECK(native_backup_file(named("Backup 1"), "SAVE", file, sizeof file) == sizeof file && file[600] == 2);
+        CHECK(native_backup_file(named("Backup 1"), "NONE", file, sizeof file) == 0);
+    }
+
     /* a new name keeps the place, and two may share a name and even a second */
     CHECK(native_backup_rename(named("Backup 1"), "Zebra") && !strcmp(names(), "*|Before Chaos 4|Backup 2|Zebra|"));
     CHECK(native_backup_rename(named("Zebra"), "Backup 2") && count("Backup 2") == 2);
@@ -217,6 +225,7 @@ int main(int argc, char **argv)
     native_backups(list, NATIVE_BACKUPS);
     CHECK(count("Mine") == 1 && count("Copied") == 1 && count("notes") == 0 && count("half") == 0);
     CHECK(named("Copied")->when.tm_year >= 125 && count("2026-13-45_99-99-99 Odd") == 1);
+    CHECK(native_backup_file(named("Copied"), "SAVE", staged, 512) == -1);
     CHECK(!native_backup_whole(named("Copied")) && !native_backup_whole(named("2026-13-45_99-99-99 Odd")));
     CHECK(!use(named("Copied")) && next_run() == 1);
     /* it takes a date in its name as it is renamed, so that it stays where it was */

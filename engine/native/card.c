@@ -630,6 +630,23 @@ int native_card_read_whole(const char *path, uint8_t *image)
     return unfiled(path, image) == SA_OK && quality_of(image) == WHOLE;
 }
 
+uint32_t native_card_extract(uint8_t *image, const char *name, uint8_t *to,
+                             uint32_t size)
+{
+    const uint8_t *entry = entry_named(image, name);
+    uint32_t blocks = entry ? half(entry + ENTRY_BLOCKS) : 0;
+    uint32_t block = entry ? half(entry + ENTRY_FIRST) : 0, done = 0;
+
+    for (; blocks && done < size; blocks--) {
+        uint32_t part = size - done < BLOCK ? size - done : BLOCK;
+
+        memcpy(to + done, image + block * BLOCK, part);
+        done += part;
+        block = half(fat_at(image, block));
+    }
+    return done;
+}
+
 int native_card_replace(const uint8_t *image)
 {
     struct beside kept = beside(KEPT), hurt = beside(HURT);

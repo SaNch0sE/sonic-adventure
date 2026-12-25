@@ -178,6 +178,11 @@ build/engine/tests/controls: engine/tests/controls.c engine/sa1/controls.c engin
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/sa1 -o $@ engine/tests/controls.c engine/sa1/controls.c
 
+# the Saves tab, over backups of the test's own
+build/engine/tests/saves_tab: engine/tests/saves_tab.c engine/sa1/saves.c engine/sa1/saves.h engine/native/native.h $(REPLAY_DEPS)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/include -Iengine/native -Iengine/sa1 -o $@ engine/tests/saves_tab.c
+
 # the Vita's pad, over a psp2/ctrl.h of the test's own
 build/engine/tests/vita_pad: engine/tests/vita_pad.c engine/vita/pad.c engine/sa1/controls.c engine/sa1/controls.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)/pad/psp2
@@ -223,7 +228,7 @@ build/engine/abi/capture-sh4.ok:
 	$(Q)touch $@
 engine-test: engine-test-replay
 engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/engine/tests/device \
-		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/tests/settings_ini build/engine/tests/controls build/engine/tests/vita_pad build/engine/tests/texels_rows build/engine/tests/vita_order build/engine/tests/vita_cut build/engine/tests/vita_pace build/engine/tests/vita_disc build/engine/tests/vita_stopped build/engine/tests/card build/engine/tests/backups build/engine/abi/capture.ok \
+		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/tests/settings_ini build/engine/tests/controls build/engine/tests/vita_pad build/engine/tests/texels_rows build/engine/tests/vita_order build/engine/tests/vita_cut build/engine/tests/vita_pace build/engine/tests/vita_disc build/engine/tests/vita_stopped build/engine/tests/card build/engine/tests/backups build/engine/tests/saves_tab build/engine/abi/capture.ok \
 		$(if $(ENGINE_SH4),build/engine/abi/capture-sh4.ok) \
 		$(if $(SDL3_LIBS),build/engine/tests/input)
 	$(Q)build/engine/tests/replay
@@ -243,6 +248,7 @@ engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/
 	$(Q)build/engine/tests/vita_stopped build/engine/tests/stopped.txt
 	$(Q)build/engine/tests/card build/engine/tests/card.d
 	$(Q)build/engine/tests/backups build/engine/tests/backups.d
+	$(Q)build/engine/tests/saves_tab
 	$(Q)$(if $(SDL3_LIBS),build/engine/tests/input)
 	@$(call status,pc,the disc's readers$(comma) a picture's lifetimes$(comma) the raster as its device fails$(comma) the blend list's resolve$(comma) sound$(comma)$(if $(SDL3_LIBS), the pads$(comma)) and the capture's layout in C17$(if $(ENGINE_SH4),$(comma) C++17 and SH-4,$(comma) C++17))
 .PHONY: engine-test-replay

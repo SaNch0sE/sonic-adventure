@@ -89,7 +89,7 @@ The strongest test. The game is deterministic: with the same start and the same 
 
 ## Tests on a PC
 
-`make engine-test` runs the engine's tests, with these of the port among them: the sound mixer, movies, settings file, controls, the Vita's pad, texture rows and triangle sorting. Files in `engine/vita/` that don't touch the hardware (`scene.c`, `cut.c`, `loose.c`, `texels.c`, `order.c`, `pace.h`) are written so that a PC can test them. Their tests are `engine/tests/vita_*`. Those outside `engine-test` (cutting, pacing, the scene, sprites and textures) are built by hand, and some need a capture or the disc.
+`make engine-test` runs the engine's tests, with these of the port among them: the sound mixer, movies, settings file, controls, the memory card and its backups, the Vita's pad, texture rows and triangle sorting. Files in `engine/vita/` that don't touch the hardware (`scene.c`, `cut.c`, `loose.c`, `texels.c`, `order.c`, `pace.h`) are written so that a PC can test them. Their tests are `engine/tests/vita_*`. Those outside `engine-test` (cutting, pacing, the scene, sprites and textures) are built by hand, and some need a capture or the disc.
 
 `make test` runs the decompilation's own suite, which also checks each link in these documents.
 

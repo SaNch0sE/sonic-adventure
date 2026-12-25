@@ -27,6 +27,16 @@
 
 static uint8_t chosen[CARD_BYTES], other[CARD_BYTES];
 
+static void library_clock(const time_t *at, struct tm *local)
+{
+    struct tm *told = localtime(at);
+
+    if (told) {
+        *local = *told;
+    }
+}
+void (*native_clock)(const time_t *at, struct tm *local) = library_clock;
+
 /* the folder's path, or that of file in it. 0 where it is too long */
 static int path_in(const char *file, char *path, size_t size)
 {
@@ -76,15 +86,11 @@ static int dated(const char *file, struct tm *when)
 static int written(const char *path, struct tm *when)
 {
     struct stat told;
-    struct tm *local;
 
     if (stat(path, &told) || !S_ISREG(told.st_mode)) {
         return 0;
     }
-    local = localtime(&told.st_mtime);
-    if (local) {
-        *when = *local;
-    }
+    native_clock(&told.st_mtime, when);
     return 1;
 }
 
@@ -170,6 +176,14 @@ int native_backup_whole(const struct native_backup *backup)
 
     return path_of(backup, path, sizeof path) &&
            native_card_read_whole(path, other);
+}
+
+int native_backup_file(const struct native_backup *backup, const char *name,
+                       uint8_t *to, uint32_t size)
+{
+    return native_backup_whole(backup)
+               ? (int)native_card_extract(other, name, to, size)
+               : -1;
 }
 
 /* name as a file's can be, into clean: 0 where nothing is left of it */

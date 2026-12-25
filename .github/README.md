@@ -78,6 +78,14 @@ file is kept as `card.bin.damaged`. To go back by hand, close the game, delete
 both away. If you copy in a `card.bin` from elsewhere, move `card.bin.old` away
 too: it still belongs to the save you replaced.
 
+The settings menu's **Saves** tab makes backups of your own: press Select, go to
+**Saves** and choose "Back up now". Cross switches to a backup, Triangle renames
+it and Square deletes it. A switch keeps your current save in the list as
+"Before switching" and restarts the game. A backup holds everything on the
+memory card (all three files and the Chao), as it was last saved. Backups are
+files in `ux0:data/sonicadventure/saves/`, each a `card.bin` whose name starts
+with its date, so you can copy them to a PC and back.
+
 If you installed an earlier build, delete it first: the Vita only takes an
 app's LiveArea pictures on its first install.
 
@@ -160,6 +168,14 @@ would take it, the two buttons trade. Start, Select, the D-pad and the left
 stick stay as they are, and so do the buttons of this menu itself. The game's
 own menus follow your choice. **Reset to default** puts everything back.
 
+**Saves**
+
+"Back up now", then your backups with their name, date and time, the newest
+first. The line under the list tells the emblems and play time of the three
+files in the chosen one. "Automatic: previous save" is the copy the game keeps
+itself: you can switch to it, but not rename or delete it. Names are typed on
+the Vita's keyboard, in English, with up to 24 letters.
+
 ## Files on the Vita
 
 Everything lives in `ux0:data/sonicadventure/`:
@@ -167,7 +183,8 @@ Everything lives in `ux0:data/sonicadventure/`:
 | Path | What it is |
 |---|---|
 | `disk/` | your disc dump |
-| `card.bin` | your saves |
+| `card.bin`, `card.bin.old` | your saves, and the copy the game keeps of the ones before |
+| `saves/` | the backups you make in the **Saves** tab |
 | `settings.ini` | the settings menu's choices |
 | `shaders.bin` | compiled shaders, made on the first start |
 | `log.txt` | the last run's log, useful in bug reports |

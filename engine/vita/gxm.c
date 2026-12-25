@@ -26,6 +26,8 @@
 #include "native.h"
 #include "../sa1/controls.h"
 #include "../sa1/panel.h"
+#include "../sa1/saves.h"
+#include "keyboard.h"
 #include "scene.h"
 #include "texels.h"
 
@@ -1757,16 +1759,21 @@ static void arrow(float x, float y, int way, unsigned color)
     vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES, v, 3);
 }
 
-/* the tabs, as "Display | Graphics", the shown one white, from x along the line at y. right: x is where they end */
-static void tab_bar(const struct panel_view *view, int x, int y, int right)
+/* the tabs, as "Display | Graphics", the shown one white, from x along the line at y, smaller where they are wider than
+ * room. right: x is where they end */
+static void tab_bar(const struct panel_view *view, int x, int y, int room, int right)
 {
     static const char sep[] = " | ";
-    const float size = 1.1F;
+    float size = 1.1F;
     int wide = 0;
 
     for (int t = 0; t < view->tabs; t++) {
         wide += vita2d_pgf_text_width(panel_font, size, view->tab_name[t]);
         wide += t ? vita2d_pgf_text_width(panel_font, size, sep) : 0;
+    }
+    if (wide > room) {
+        size *= (float)room / (float)wide;
+        wide = room;
     }
     if (right) {
         x -= wide;
@@ -1802,7 +1809,7 @@ static void display_box(const struct panel_view *view)
     vita2d_draw_rectangle(left, top, BOX_W, height, 0xe6000000U); /* black, 90% */
     vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)top + 44, 0xffffffffU, 1.4F, view->title);
     if (view->tabs > 1) {
-        tab_bar(view, (int)(left + BOX_W) - 28, (int)top + 44, 1);
+        tab_bar(view, (int)(left + BOX_W) - 28, (int)top + 44, BOX_W - 200, 1);
     }
     for (int i = 0; i < view->rows && i < PANEL_ROWS; i++) {
         const int y = (int)top + 100 + i * 36;
@@ -1833,7 +1840,7 @@ static void graphics_box(const struct panel_view *view)
 
     vita2d_draw_rectangle(0, 0, SIDE_W, SCREEN_H, 0xb3000000U); /* black, 70% */
     vita2d_pgf_draw_text(panel_font, left, 44, 0xffffffffU, 1.4F, view->title);
-    tab_bar(view, left, 84, 0);
+    tab_bar(view, left, 84, SIDE_W - 2 * left, 0);
     for (int i = 0; i < view->rows && i < PANEL_ROWS; i++) {
         const int row_y = 136 + i * SIDE_ROW;
         const int at = i == view->cursor;
@@ -2007,7 +2014,7 @@ static void controls_box(const struct panel_view *view)
 
     vita2d_draw_rectangle(left, top, GRID_W, GRID_H, 0xe6000000U);
     vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)top + 44, 0xffffffffU, 1.4F, view->title);
-    tab_bar(view, (int)(left + GRID_W) - 28, (int)top + 44, 1);
+    tab_bar(view, (int)(left + GRID_W) - 28, (int)top + 44, GRID_W - 200, 1);
     for (int i = 0; i < view->rows; i++) {
         const float y = top + 92.0F + (float)(i * GRID_ROW);
         const int at = i == view->cursor;
@@ -2033,6 +2040,92 @@ static void controls_box(const struct panel_view *view)
         }
     }
     vita2d_pgf_draw_text(panel_font, (int)left + 28, (int)(top + GRID_H) - 20, 0xffa0a0a0U, 0.9F, view->hint);
+}
+
+/* the Saves tab: a line for each backup, its name, date and time, and a question over them */
+#define LIST_W 800
+#define LIST_H 472
+#define LIST_ROW 36
+#define ASK_W 600
+#define ASK_LINE 30
+static void draw_clipped(const char *words, int x, int y, unsigned color, int room)
+{
+    char line[NATIVE_BACKUP_FILE + 4];
+    size_t length;
+
+    snprintf(line, sizeof line - 4, "%s", words);
+    length = strlen(line);
+    while (length && vita2d_pgf_text_width(panel_font, 1.1F, line) > room) {
+        /* a letter less, and the bytes that go with it */
+        do {
+            length--;
+        } while (length && (line[length] & 0xc0) == 0x80);
+        strcpy(line + length, "...");
+    }
+    vita2d_pgf_draw_text(panel_font, x, y, color, 1.1F, line);
+}
+
+/* a triangle pointing up (-1) or down (1), its tip at y */
+static void list_arrow(float x, float y, int way, unsigned color)
+{
+    vita2d_color_vertex *v = vita2d_pool_memalign(3 * sizeof *v, sizeof(vita2d_color_vertex));
+
+    if (!v) {
+        return;
+    }
+    v[0] = (vita2d_color_vertex){x, y, 0.5F, color};
+    v[1] = (vita2d_color_vertex){x - 9.0F, y - way * 12.0F, 0.5F, color};
+    v[2] = (vita2d_color_vertex){x + 9.0F, y - way * 12.0F, 0.5F, color};
+    vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES, v, 3);
+}
+
+static void saves_box(const struct panel_view *view)
+{
+    const struct saves_view *saves = view->saves;
+    const int left = (SCREEN_W - LIST_W) / 2, top = (SCREEN_H - LIST_H) / 2;
+
+    vita2d_draw_rectangle(left, top, LIST_W, LIST_H, 0xe6000000U);
+    vita2d_pgf_draw_text(panel_font, left + 28, top + 44, 0xffffffffU, 1.4F, view->title);
+    tab_bar(view, left + LIST_W - 28, top + 44, LIST_W - 200, 1);
+    for (int i = 0; i < saves->rows; i++) {
+        const struct saves_row *row = &saves->row[i];
+        const int y = top + 96 + i * LIST_ROW;
+        const unsigned color = i == saves->cursor ? 0xff40d0ffU : row->damaged ? 0xff7070c0U : 0xffc0c0c0U;
+
+        draw_clipped(row->name, left + 40, y, color, 440);
+        vita2d_pgf_draw_text(panel_font, left + 500, y, color, 1.1F, row->damaged ? "damaged" : row->date);
+        vita2d_pgf_draw_text(panel_font, left + 680, y, color, 1.1F, row->damaged ? "" : row->time);
+    }
+    if (saves->above) {
+        list_arrow((float)(left + LIST_W - 22), (float)(top + 80), -1, 0xffa0a0a0U);
+    }
+    if (saves->below) {
+        list_arrow((float)(left + LIST_W - 22), (float)(top + 96 + (SAVES_ROWS - 1) * LIST_ROW), 1, 0xffa0a0a0U);
+    }
+    vita2d_draw_rectangle(left + 28, top + 374, LIST_W - 56, 1, 0xff606060U);
+    vita2d_pgf_draw_text(panel_font, left + 28, top + 404, 0xffe0e0e0U, 1.0F, saves->detail);
+    vita2d_pgf_draw_text(panel_font, left + 28, top + LIST_H - 20, 0xffa0a0a0U, 0.9F, saves->hint);
+    if (saves->ask) {
+        const char *line = saves->ask;
+        int lines = 1, x, y;
+
+        for (const char *c = line; *c; c++) {
+            lines += *c == '\n';
+        }
+        x = (SCREEN_W - ASK_W) / 2;
+        y = (SCREEN_H - (lines * ASK_LINE + 84)) / 2;
+        vita2d_draw_rectangle(x - 2, y - 2, ASK_W + 4, lines * ASK_LINE + 88, 0xff40d0ffU);
+        vita2d_draw_rectangle(x, y, ASK_W, lines * ASK_LINE + 84, 0xff181818U);
+        for (int i = 0; i < lines; i++) {
+            char words[NATIVE_BACKUP_FILE];
+            const size_t length = strcspn(line, "\n");
+
+            snprintf(words, sizeof words, "%.*s", (int)length, line);
+            draw_clipped(words, x + 28, y + 42 + i * ASK_LINE, 0xffffffffU, ASK_W - 56);
+            line += length + (line[length] == '\n');
+        }
+        vita2d_pgf_draw_text(panel_font, x + 28, y + lines * ASK_LINE + 62, 0xff40d0ffU, 1.1F, saves->ask_hint);
+    }
 }
 
 int gxm_hold_show(const struct panel_view *view)
@@ -2079,10 +2172,13 @@ int gxm_hold_show(const struct panel_view *view)
         graphics_box(view);
     } else if (view->page == PAGE_CONTROLS) {
         controls_box(view);
+    } else if (view->page == PAGE_SAVES) {
+        saves_box(view);
     } else {
         display_box(view);
     }
     vita2d_end_drawing();
+    keyboard_draw();
     vita2d_swap_buffers();
     before = sceKernelGetSystemTimeWide() - before;
     hold_drawing += before;

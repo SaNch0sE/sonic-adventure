@@ -19,8 +19,8 @@
  * and the panel then opens only if the stage is paused; else it is refused.
  * the panel closes on Circle or Select, and leaves the game's pause screen up.
  *
- * where native_panel_graphics is set (the Vita), the panel has three tabs,
- * Display, Graphics and Controls, and a development build puts Debug (debug.h) ahead
+ * where native_panel_graphics is set (the Vita), the panel has four tabs,
+ * Display, Graphics, Controls and Saves (saves.h), and a development build puts Debug (debug.h) ahead
  * of them. it opens on the first, R goes to the next and L back. the game,
  * frozen, never sees those presses. Graphics and Controls edit copies of
  * port_filter and port_controls, which the close keeps where they changed.
@@ -34,12 +34,13 @@
 /* the vsyncs the game runs between its pause and the panel's opening */
 #define PANEL_PAUSE_VSYNCS 30
 #define PANEL_ROWS 8
-#define PANEL_TABS 4
+#define PANEL_TABS 5
 
-enum panel_page { PAGE_DEBUG, PAGE_DISPLAY, PAGE_GRAPHICS, PAGE_CONTROLS };
+enum panel_page { PAGE_DEBUG, PAGE_DISPLAY, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_SAVES };
 
 struct filter_choice;
 struct controls;
+struct saves_view;
 
 /* what the panel shows: its tabs and the one shown, its rows' labels and
  * values, the cursor's row, and a line of help */
@@ -57,10 +58,11 @@ struct panel_view {
      * enum control_button, and past them the reset */
     const struct controls *controls;
     int column;
+    const struct saves_view *saves; /* the Saves tab's, in place of the rows */
     const char *hint;
 };
 
-/* 1 where the panel has its Graphics and Controls tabs: the Vita, whose runner sets it,
+/* 1 where the panel has its Graphics, Controls and Saves tabs: the Vita, whose runner sets it,
  * and a PC play run with --panel_graphics 1, for the tests. 0 elsewhere */
 extern int native_panel_graphics;
 

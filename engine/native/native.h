@@ -372,6 +372,8 @@ void native_card_wait(void);
 #define NATIVE_BACKUP_FILE 256
 /* the name of the copies that native_backup_use makes */
 #define NATIVE_BACKUP_SWITCH "Before switching"
+/* the card's file, or null where the run has none */
+const char *native_card_path(void);
 struct native_backup {
     char file[NATIVE_BACKUP_FILE]; /* in the folder, empty for the automatic */
     char name[NATIVE_BACKUP_FILE]; /* in UTF-8 */
@@ -383,6 +385,13 @@ struct native_backup {
 int native_backups(struct native_backup *list, int most);
 /* 1 where the backup's file is a whole card. it reads the file */
 int native_backup_whole(const struct native_backup *backup);
+/* the start of the card's file name in the backup, up to size bytes: how many,
+ * 0 where the card has no such file, and -1 where the backup is damaged */
+int native_backup_file(const struct native_backup *backup, const char *name,
+                       uint8_t *to, uint32_t size);
+/* a time as the player's clock has it. the C library's, unless the host sets
+ * another: the Vita's library knows no time zone */
+extern void (*native_clock)(const time_t *at, struct tm *local);
 /* copy the card as last saved, under name, or as "Backup" and the next number
  * where name is null. this and each below gives 1 where it is done */
 int native_backup_make(const char *name, const struct tm *now);

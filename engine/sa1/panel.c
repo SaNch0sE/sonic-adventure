@@ -6,6 +6,7 @@
 #include <ninja.h>
 #include <shinobi.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* main.h declares the game's main, which returns nothing */
@@ -19,6 +20,9 @@
 #include "native.h"
 #include "panel.h"
 #include "sa1.h"
+#include "save/save.h"
+#include "progress/emblem.h"
+#include "saves.h"
 #include "stage/stage.h"
 #include "system/pad.h"
 #include "system/port.h"
@@ -112,6 +116,7 @@ static void lay_out(void)
     shown.rows = shown.page == PAGE_GRAPHICS ? graphics_rows()
                  : shown.page == PAGE_DEBUG  ? DEBUG_ROWS
                  : shown.page == PAGE_CONTROLS ? CONTROLS_ROWS
+                 : shown.page == PAGE_SAVES ? 1
                                              : DISPLAY_ROWS;
     if (shown.cursor >= shown.rows) {
         shown.cursor = shown.rows - 1;
@@ -129,9 +134,11 @@ static void lay_out(void)
     }
 }
 
+static void close_panel(void);
+
 static void switch_tab(int tab)
 {
-    static const char *const names[] = {"debug", "display", "graphics", "controls"};
+    static const char *const names[] = {"debug", "display", "graphics", "controls", "saves"};
 
     if (tab < 0 || tab >= shown.tabs) {
         return;
@@ -140,6 +147,9 @@ static void switch_tab(int tab)
     shown.cursor = 0;
     shown.column = 0;
     lay_out();
+    if (shown.page == PAGE_SAVES) {
+        saves_open();
+    }
     fprintf(stderr, "panel: tab %s\n", names[shown.page]);
 }
 
@@ -163,11 +173,68 @@ static void open_panel(void)
         pages[shown.tabs++] = PAGE_GRAPHICS;
         shown.tab_name[shown.tabs] = "Controls";
         pages[shown.tabs++] = PAGE_CONTROLS;
+        if (native_card_path()) {
+            shown.tab_name[shown.tabs] = "Saves";
+            pages[shown.tabs++] = PAGE_SAVES;
+        }
     }
     shown.tab = 0;
     shown.cursor = 0;
     lay_out();
     fprintf(stderr, "panel: open (%s)\n", paused ? "pause" : "menu");
+}
+
+#if REGION <= REGION_JAPAN
+const char saves_file_name[] = "SONICADV_SYS";
+#else
+const char saves_file_name[] = "SONICADV_INT";
+#endif
+/* a file of saves is a header with a two-frame icon, then the three saves */
+#define SAVES_HEADER (128 + 2 * 512)
+#define MINUTE_STEPS 3600
+_Static_assert(SAVES_HEADER + SAVE_COUNT * sizeof(struct save) <= SAVES_FILE &&
+                   SAVE_COUNT == SAVES_SLOTS, "a file of saves doesn't fit");
+
+int saves_read(const uint8_t *file, struct saves_slot slot[SAVES_SLOTS])
+{
+    static struct save read[SAVE_COUNT];
+
+    memcpy(read, file + SAVES_HEADER, sizeof read);
+    if (!save_check_all(read)) {
+        return 0;
+    }
+    for (int i = 0; i < SAVE_COUNT; i++) {
+        slot[i].used = read[i].play_time > 0;
+        slot[i].emblems = emblem_count(&read[i]);
+        slot[i].minutes = read[i].play_time / MINUTE_STEPS;
+    }
+    return 1;
+}
+
+/* the Saves tab's vsync: 1 where it took the buttons */
+static int saves_vsync(uint32_t press)
+{
+    static const uint32_t buttons[][2] = {
+        {PDD_DGT_KU, SAVES_UP}, {PDD_DGT_KD, SAVES_DOWN}, {PDD_DGT_TA, SAVES_USE},
+        {PDD_DGT_TY, SAVES_NAME}, {PDD_DGT_TX, SAVES_DELETE}, {PDD_DGT_TB, SAVES_BACK}};
+    uint32_t pressed = 0;
+
+    for (size_t i = 0; i < sizeof buttons / sizeof *buttons; i++) {
+        pressed |= press & buttons[i][0] ? buttons[i][1] : 0;
+    }
+    switch (saves_step(pressed)) {
+    case SAVES_IDLE:
+        return 0;
+    case SAVES_BUSY:
+        return 1;
+    case SAVES_RESTART:
+        break;
+    }
+    close_panel(); /* the other tabs' choices are kept */
+    if (sa1_restart) {
+        sa1_restart();
+    }
+    exit(0);
 }
 
 /* the working mapping to the game, where it changed, and to the log */
@@ -349,6 +416,9 @@ int sa1_panel_vsync(uint32_t held)
     case PANEL_OPEN:
         break;
     }
+    if (shown.page == PAGE_SAVES && saves_vsync(press)) {
+        return 1;
+    }
     if (press & (PAD_PORT_SELECT | PDD_DGT_TB)) {
         close_panel();
         return 0;
@@ -385,6 +455,8 @@ int sa1_panel_vsync(uint32_t held)
         }
     } else if (shown.page == PAGE_CONTROLS) {
         controls_press(press);
+    } else if (shown.page == PAGE_SAVES) {
+        return 1; /* saves_vsync had them */
     } else if (shown.cursor == ROW_ASPECT) {
         if (press & PDD_DGT_KL) {
             aspect = (aspect + ASPECTS - 1) % ASPECTS;
@@ -437,6 +509,11 @@ const struct panel_view *sa1_panel_view(void)
 {
     if (shown.page == PAGE_GRAPHICS) {
         graphics_view();
+        return &shown;
+    }
+    if (shown.page == PAGE_SAVES) {
+        shown.saves = saves_view();
+        shown.hint = shown.saves->hint;
         return &shown;
     }
     if (shown.page == PAGE_DEBUG) {

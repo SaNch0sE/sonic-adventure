@@ -44,6 +44,7 @@
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
+#include <psp2/rtc.h>
 #include <psp2/power.h>
 #include <psp2/vshbridge.h>
 #include <kubridge.h>
@@ -58,7 +59,9 @@
 #include "loading.h"
 #include "gxm.h"
 #include "image.h"
+#include "keyboard.h"
 #include "notice.h"
+#include "saves.h"
 #include "stopped.h"
 #include "about.h"
 #include "pad.h"
@@ -265,6 +268,9 @@ static void restart_to_tell(void)
     sceKernelDelayThread(5000000);
 }
 
+/* the run ends for another to start in its place */
+static int again;
+
 static void end_run(const char *why, int status) __attribute__((noreturn));
 static void end_run(const char *why, int status)
 {
@@ -300,13 +306,40 @@ static void end_run(const char *why, int status)
 #endif
     fprintf(stderr, "end: %d\n", status);
     fflush(stderr);
-    if (playing && status != 0) {
+    if ((playing && status != 0) || again) {
         restart_to_tell();
     }
     fclose(stderr);
     sceKernelExitProcess(status);
     for (;;) {
     }
+}
+
+/* saves.h's sa1_restart: the card is another now */
+static void restart(void)
+{
+    again = 1;
+    end_run("another save was chosen", 0);
+}
+
+/* native_clock: the C library knows no time zone here */
+static void local_time(const time_t *at, struct tm *local)
+{
+    SceDateTime date;
+    SceRtcTick utc, here;
+
+    memset(local, 0, sizeof *local);
+    local->tm_mday = 1;
+    if (sceRtcConvertTime_tToDateTime(*at, &date) < 0 || sceRtcConvertDateTimeToTick(&date, &utc) < 0 ||
+        sceRtcConvertUtcToLocalTime(&utc, &here) < 0 || sceRtcConvertTickToDateTime(&here, &date) < 0) {
+        return;
+    }
+    local->tm_year = date.year - 1900;
+    local->tm_mon = date.month - 1;
+    local->tm_mday = date.day;
+    local->tm_hour = date.hour;
+    local->tm_min = date.minute;
+    local->tm_sec = date.second;
 }
 
 extern int loader_error_flag;
@@ -918,6 +951,7 @@ static int run(SceSize size, void *unused)
         native_card_open(card);
         /* a save takes some 80 ms of file calls, five frames at 60 fps */
         native_card_spare = 1;
+        native_clock = local_time;
         /* before the graphics start, so that a player can still be told */
         if (playing) {
             switch (native_card_check()) {
@@ -943,6 +977,9 @@ static int run(SceSize size, void *unused)
         if (native_picture_sink == gxm_picture) {
             native_panel_draw = gxm_hold_show;
             native_panel_graphics = 1;
+            sa1_name_ask = keyboard_ask;
+            sa1_name_poll = keyboard_poll;
+            sa1_restart = restart;
 #ifndef GAMEDATA_STAND_IN
             sa1_debug_open(DIRECTORY "/debug-spot.txt");
 #endif
