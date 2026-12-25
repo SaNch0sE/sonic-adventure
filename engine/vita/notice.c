@@ -9,8 +9,9 @@
 #include <string.h>
 #include <vita2d.h>
 
-int notice_show(const char *words)
+static int notice(const char *words, int buttons)
 {
+    SceMsgDialogResult answer;
     SceMsgDialogUserMessageParam message;
     SceMsgDialogParam param;
     SceCommonDialogConfigParam config;
@@ -40,7 +41,7 @@ int notice_show(const char *words)
     }
     memset(&message, 0, sizeof message);
     message.msg = (const SceChar8 *)words;
-    message.buttonType = SCE_MSG_DIALOG_BUTTON_TYPE_OK;
+    message.buttonType = buttons;
     sceMsgDialogParamInit(&param);
     param.mode = SCE_MSG_DIALOG_MODE_USER_MSG;
     param.userMsgParam = &message;
@@ -57,6 +58,18 @@ int notice_show(const char *words)
         vita2d_common_dialog_update();
         vita2d_swap_buffers();
     }
+    memset(&answer, 0, sizeof answer);
+    sceMsgDialogGetResult(&answer);
     sceMsgDialogTerm();
-    return 1;
+    return answer.buttonId == SCE_MSG_DIALOG_BUTTON_ID_YES ? 2 : 1;
+}
+
+int notice_show(const char *words)
+{
+    return notice(words, SCE_MSG_DIALOG_BUTTON_TYPE_OK) != 0;
+}
+
+int notice_ask(const char *words)
+{
+    return notice(words, SCE_MSG_DIALOG_BUTTON_TYPE_YESNO) == 2;
 }

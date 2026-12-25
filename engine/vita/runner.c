@@ -620,6 +620,37 @@ static void refuse(const char *words)
     }
 }
 
+/* the card is damaged, and so is the copy the game keeps: the player may have made a backup */
+static void offer_backup(void)
+{
+    static const char *const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    struct native_backup backup;
+    char words[512];
+    time_t now = time(NULL);
+    struct tm local;
+
+    if (!native_backup_newest(&backup)) {
+        return;
+    }
+    snprintf(words, sizeof words, "Your save is damaged, and so is the copy the game keeps.\n\nUse your newest backup?\n"
+             "%.60s\n%d %s %d  %02d:%02d\n\nThe damaged save is kept as card.bin.damaged.", backup.name,
+             backup.when.tm_mday, months[(unsigned)backup.when.tm_mon % 12], backup.when.tm_year + 1900,
+             backup.when.tm_hour, backup.when.tm_min);
+    fprintf(stderr, "sa1: the player is asked: %s\n", words);
+    if (!notice_ask(words)) {
+        fprintf(stderr, "end: the backup was not wanted\n");
+        fclose(stderr);
+        sceKernelExitProcess(0);
+    }
+    local_time(&now, &local);
+    if (native_backup_use(&backup, &local)) {
+        fflush(stderr);
+        restart_to_tell();
+        sceKernelExitProcess(0);
+    }
+}
+
 /* the app's own files are cut short, missing or of two builds */
 #define BAD_PACKAGE "The game's own files are damaged or don't belong together.\n\nInstall the vpk again. If it stays, " \
                     "make a new vpk with the maker, from one version's files."
@@ -961,6 +992,7 @@ static int run(SceSize size, void *unused)
                 refuse("Your save was damaged or missing, so the game put back its backup copy.\n\nOnly what was "
                        "saved last may be lost.\n\nStart the game again to play.");
             case NATIVE_CARD_DAMAGED:
+                offer_backup();
                 refuse("Your save is damaged, and there is no good backup copy of it.\n\nThe game left it as it is:\n"
                        DIRECTORY "/card.bin\n\nTo start a new save, move that file away.");
             }

@@ -84,7 +84,8 @@ it and Square deletes it. A switch keeps your current save in the list as
 "Before switching" and restarts the game. A backup holds everything on the
 memory card (all three files and the Chao), as it was last saved. Backups are
 files in `ux0:data/sonicadventure/saves/`, each a `card.bin` whose name starts
-with its date, so you can copy them to a PC and back.
+with its date, so you can copy them to a PC and back. If your save and its copy
+are both damaged, the game offers the newest backup at its start.
 
 If you installed an earlier build, delete it first: the Vita only takes an
 app's LiveArea pictures on its first install.
