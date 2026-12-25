@@ -890,7 +890,7 @@ static __attribute__((unused)) void adopt_card(void)
     }
 }
 
-void vita_math_check(void);
+int vita_math_check(void);
 
 static void told_memory(const char *when)
 {

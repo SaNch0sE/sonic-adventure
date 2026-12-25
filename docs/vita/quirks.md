@@ -66,7 +66,9 @@ These came from code written for the PC and Dreamcast ports, or from how those b
 
 The Dreamcast's processor rounds toward zero, and a small difference can put Sonic on the other side of a wall. So the game's code runs with the Vita's floating-point unit set the same way. That rules out its fast vector unit (NEON) for gameplay, because NEON always rounds to the nearest. Drawing and sound use NEON freely.
 
-Two differences remain. The Dreamcast has instructions that multiply and add with a single rounding, where the Vita rounds twice. To test the rest, the PC can be built to [round twice as well](development.md#comparing-with-the-pc), and the two then agree bit for bit.
+The Dreamcast also multiplies and adds with a single rounding, in its matrix and dot product instructions, and the Vita has no such instruction. With two roundings, the last digit differed in 79% of matrix results. That was enough for Amy to fall through the Egg Carrier's floor after E-102 frees her: she is put exactly on the line between two triangles, and each found her just outside. So [`play_math.h`](../../engine/vita/play_math.h) works those instructions in double precision, which gives the Dreamcast's result to the bit. It costs the game's core about 0.2 ms a frame.
+
+One difference remains: sums and products in the game's own C still round twice. To test the rest, the PC can be built to [round there as the Vita does](development.md#comparing-with-the-pc), and the two then agree bit for bit.
 
 ### An address one past the end stays behind
 

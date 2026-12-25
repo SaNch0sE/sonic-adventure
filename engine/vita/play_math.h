@@ -2,9 +2,9 @@
  * zero with tiny numbers as zero. each compile of the slice's host C and of asm.c takes this header in the library's
  * place, so the matrix routines hold no call.
  *
- * where it parts from the library: FMAC, FIPR and FTRV round each product and each sum, as the recompiled port does,
- * where the SH-4 rounds once; and FSRRA is 1 / sqrt, rounded twice. tests on the console count the bits that differ
- * (engine/vita/runner.c, math=1) */
+ * its bits are the library's (engine/tests/vita_math.c, and on the console engine/vita/runner.c, math=1). FMAC, FIPR
+ * and FTRV round once on the SH-4, and the VFP has no such instruction, so they work in doubles: a product of two
+ * floats is exact in one, and cutting a sum to a double and then to a float cuts it as once */
 #ifndef PLAY_MATH_H
 #define PLAY_MATH_H
 #include <stdint.h>
@@ -29,7 +29,7 @@ PM float sa_fmul(float a, float b) { return a * b; }
 PM float sa_fdiv(float a, float b) { return a / b; }
 PM int32_t sa_fcmp_gt(float a, float b) { return a > b; }
 PM int32_t sa_fcmp_eq(float a, float b) { return a == b; }
-PM float sa_fmac(float f0, float fm, float fn) { return f0 * fm + fn; }
+PM float sa_fmac(float f0, float fm, float fn) { return (float)((double)f0 * (double)fm + (double)fn); }
 
 PM float sa_fsqrt(float a)
 {
@@ -72,16 +72,17 @@ PM float sa_float(int32_t i)
 
 PM float sa_fipr(const float a[4], const float b[4])
 {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    return (float)((double)a[0] * (double)b[0] + (double)a[1] * (double)b[1] + (double)a[2] * (double)b[2] +
+                   (double)a[3] * (double)b[3]);
 }
 
 PM void sa_ftrv(const float m[16], const float v[4], float out[4])
 {
-    const float x = v[0], y = v[1], z = v[2], w = v[3];
-    const float a = m[0] * x + m[4] * y + m[8] * z + m[12] * w;
-    const float b = m[1] * x + m[5] * y + m[9] * z + m[13] * w;
-    const float c = m[2] * x + m[6] * y + m[10] * z + m[14] * w;
-    const float d = m[3] * x + m[7] * y + m[11] * z + m[15] * w;
+    const double x = v[0], y = v[1], z = v[2], w = v[3];
+    const float a = (float)((double)m[0] * x + (double)m[4] * y + (double)m[8] * z + (double)m[12] * w);
+    const float b = (float)((double)m[1] * x + (double)m[5] * y + (double)m[9] * z + (double)m[13] * w);
+    const float c = (float)((double)m[2] * x + (double)m[6] * y + (double)m[10] * z + (double)m[14] * w);
+    const float d = (float)((double)m[3] * x + (double)m[7] * y + (double)m[11] * z + (double)m[15] * w);
 
     out[0] = a, out[1] = b, out[2] = c, out[3] = d;
 }

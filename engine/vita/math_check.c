@@ -1,6 +1,7 @@
 /* how many results of engine/vita/play_math.h differ from play math's library, whose bits the PC's game has, and by how
  * many of the last place at most. this source alone is compiled without the header, and reads it under other names, as
- * a static function would hide the library's of the same name from the linker too */
+ * a static function would hide the library's of the same name from the linker too. returns how many differ. a PC runs it
+ * too, as engine/tests/vita_math.c */
 #include <stdio.h>
 #include <string.h>
 
@@ -47,6 +48,7 @@ static float some(void)
     return pm_float((seed & 0x807fffff) | (117 + (seed >> 24) % 21) << 23);
 }
 
+static int differ_all;
 static struct {
     const char *name;
     int count, differ;
@@ -71,13 +73,15 @@ static void tell(const char *name)
     fprintf(stderr, "math: %-5s %6d results, %5d differ, by %u at most\n", name, tally.count, tally.differ,
             (unsigned)tally.most);
     native_fpu_game(game);
+    differ_all += tally.differ;
     memset(&tally, 0, sizeof tally);
 }
 
 #define EACH for (int i = 0; i < INPUTS; i++)
-void vita_math_check(void);
-void vita_math_check(void)
+int vita_math_check(void);
+int vita_math_check(void)
 {
+    differ_all = 0;
     EACH { float a = some(), b = some(); hold(vita_fadd(a, b), sa_fadd(a, b)); } tell("fadd");
     EACH { float a = some(), b = some(); hold(vita_fmul(a, b), sa_fmul(a, b)); } tell("fmul");
     EACH { float a = some(), b = some(); hold(vita_fdiv(a, b), sa_fdiv(a, b)); } tell("fdiv");
@@ -109,4 +113,5 @@ void vita_math_check(void)
         for (int j = 0; j < 4; j++) hold(a[j], b[j]);
     }
     tell("ftrv");
+    return differ_all;
 }
