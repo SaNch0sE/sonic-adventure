@@ -1,5 +1,6 @@
 /* engine/vita/cut.c on triangles at random: the pieces cover what lies past the GPU's near plane and inside the
- * screen's edges, no more and no less, turn as the whole does, and lie in slabs thin enough to sort */
+ * screen's edges, no more and no less, turn as the whole does, and lie in slabs thin enough to sort. and what lies just
+ * over or under a sheet of them sorts before or after them */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,6 +76,103 @@ static uint32_t hides_wrong(void)
            cut_hides(&water, 255, TEXELS_8888) + cut_hides(&glow, 255, TEXELS_565) + cut_hides(&solid, 255, TEXELS_565);
 }
 
+/* the piece of a sheet that a ray from the eye meets, or -1 */
+static int met(const struct cut_point *points, const struct cut_piece *pieces, uint32_t count, float x, float y)
+{
+    for (uint32_t i = 0; i < count; i++) {
+        float side[3];
+
+        for (int j = 0; j < 3; j++) {
+            const struct cut_point *a = &points[pieces[i].at[j]], *b = &points[pieces[i].at[(j + 1) % 3]];
+
+            side[j] = (b->x / b->z - a->x / a->z) * (y - a->y / a->z) - (b->y / b->z - a->y / a->z) * (x - a->x / a->z);
+        }
+        if ((side[0] > 0 && side[1] > 0 && side[2] > 0) || (side[0] < 0 && side[1] < 0 && side[2] < 0)) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+static float beside(float key, float *least, const float n[3], const float t[3][3])
+{
+    float past[3], meets[3];
+    int32_t past_bits[3], meets_bits[3];
+
+    for (int i = 0; i < 3; i++) {
+        past[i] = n[0] * t[i][0] + n[1] * t[i][1] + n[2] * t[i][2];
+        meets[i] = past[i] > 0 ? t[i][2] / past[i] : CUT_NEVER;
+    }
+    memcpy(past_bits, past, sizeof past);
+    memcpy(meets_bits, meets, sizeof meets);
+    return cut_beside(key, least, past_bits, meets_bits);
+}
+
+/* a sea seen from above it, and triangles just over it and just under: each is to be sorted before or after the pieces
+ * it is seen with, as each pixel's depth has it. own counts those its own depth puts wrong */
+static uint32_t beside_wrong(uint32_t *own, uint32_t *seen)
+{
+    static struct cut_point points[CUT_POINTS];
+    static struct cut_piece pieces[CUT_PIECES];
+    uint32_t wrong = 0;
+
+    *own = *seen = 0;
+    for (int n = 0; n < 4000; n++) {
+        /* the eye is high over the sea and looks down by an angle */
+        const float high = some(20, 300), down = some(0.1F, 1.4F), c = cosf(down), s = sinf(down), low = some(1, 15);
+        const float flat[3][2] = {{-4000, -3000}, {4000, -3000}, {0, 6000}};
+        struct scene_vertex corner[3] = {0};
+        float at[3][3], plane[3], deep[3], floor_at[3][3], floor_plane[3];
+        uint32_t used, count;
+
+        for (int i = 0; i < 3; i++) {
+            at[i][0] = floor_at[i][0] = flat[i][0];
+            at[i][1] = -high * c + flat[i][1] * s;
+            at[i][2] = high * s + flat[i][1] * c;
+            floor_at[i][1] = -(high + low) * c + flat[i][1] * s;
+            floor_at[i][2] = (high + low) * s + flat[i][1] * c;
+        }
+        count = cut_triangle(corner, (const float(*)[3])at, points, &used, pieces);
+        wrong += !cut_sheet((const float(*)[3])at, plane) || !cut_sheet((const float(*)[3])floor_at, floor_plane);
+        for (int k = 0; k < 50; k++) {
+            const int under = k & 1;
+            const float x = some(-200, 200), z = some(0, 400), wide = some(2, 60);
+            float t[3][3], key = 0, moved, least = 0;
+
+            for (int i = 0; i < 3; i++) {
+                const float y = under ? -some(0.05F, low) : some(0.05F, 15), tz = z + some(-wide, wide);
+
+                t[i][0] = x + some(-wide, wide);
+                t[i][1] = (y - high) * c + tz * s;
+                t[i][2] = (high - y) * s + tz * c;
+                deep[i] = t[i][2];
+                key += deep[i] / 3;
+            }
+            float highest = fmaxf(deep[0], fmaxf(deep[1], deep[2])), lowest = fminf(deep[0], fminf(deep[1], deep[2]));
+            if (lowest < 1 || cut_wanted(lowest, highest)) {
+                continue;
+            }
+            moved = beside(key, &least, plane, (const float(*)[3])t);
+            if (under) { /* a second sheet under both changes nothing */
+                moved = beside(moved, &least, floor_plane, (const float(*)[3])t);
+            }
+            for (int j = 0; j < 8; j++) {
+                const float a = some(0, 1), b = some(0, 1 - a), e = 1 - a - b;
+                const float pz = a * t[0][2] + b * t[1][2] + e * t[2][2];
+                const int i = met(points, pieces, count, (a * t[0][0] + b * t[1][0] + e * t[2][0]) / pz,
+                                  (a * t[0][1] + b * t[1][1] + e * t[2][1]) / pz);
+
+                if (i >= 0) {
+                    ++*seen;
+                    *own += under ? key < pieces[i].z : key > pieces[i].z;
+                    wrong += under ? moved < pieces[i].z : moved > pieces[i].z;
+                }
+            }
+        }
+    }
+    return wrong;
+}
+
 int main(void)
 {
     static struct cut_point points[CUT_POINTS];
@@ -133,5 +231,7 @@ int main(void)
            cut, pieces, most, turn, thick, place, uv, area, edge, twice, corners);
     uint32_t hides = hides_wrong();
     printf("cut_hides: %u wrong of 9\n", hides);
-    return hides || turn || thick || place || uv || area || edge || twice;
+    uint32_t own, seen, beside = beside_wrong(&own, &seen);
+    printf("cut_beside: %u wrong of %u places beside a sheet, %u by the triangle's own depth\n", beside, seen, own);
+    return beside || !own || hides || turn || thick || place || uv || area || edge || twice;
 }

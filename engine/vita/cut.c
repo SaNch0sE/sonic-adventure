@@ -26,6 +26,30 @@ int cut_hides(const sa_cap_material *m, uint32_t alpha, uint32_t format)
            (!(m->flags & SA_MAT_TEXTURE) || format == TEXELS_565);
 }
 
+int cut_sheet(const float at[3][3], float n[3])
+{
+    float a[3], b[3], away, square = 0;
+
+    for (int i = 0; i < 3; i++) {
+        a[i] = at[1][i] - at[0][i];
+        b[i] = at[2][i] - at[0][i];
+    }
+    for (int i = 0; i < 3; i++) {
+        const int j = (i + 1) % 3, k = (i + 2) % 3;
+
+        n[i] = a[j] * b[k] - a[k] * b[j];
+        square += n[i] * n[i];
+    }
+    away = n[0] * at[0][0] + n[1] * at[0][1] + n[2] * at[0][2];
+    if (away * away <= square * 1e-4F) {
+        return 0; /* the eye is a hundredth of a unit from the plane, or the corners lie in a line */
+    }
+    for (int i = 0; i < 3; i++) {
+        n[i] /= away;
+    }
+    return 1;
+}
+
 _Static_assert(sizeof(struct cut_point) == 48, "a cut's point is three vectors");
 
 /* the point f of the way from a to b */

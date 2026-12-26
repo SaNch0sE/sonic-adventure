@@ -31,6 +31,45 @@ struct cut_piece {
  * edges to pieces, and their corners to points, each once. it returns the pieces' count, and gives the points' */
 uint32_t cut_triangle(const struct scene_vertex corner[3], const float at[3][3], struct cut_point points[CUT_POINTS],
                       uint32_t *point_count, struct cut_piece pieces[CUT_PIECES]);
+/* a flat set too deep to sort whole is a sheet: the sea, a pool. its pieces are up to an eighth of their depth thick, more
+ * than what parts it from the ground under it, so their depths can't say which is the farther. its plane can. n is the
+ * plane of at, three corners as the GPU sees them: n . p is 1 on it, less on the eye's side and more past it. 0 where
+ * the eye lies in the plane */
+int cut_sheet(const float at[3][3], float n[3]);
+/* the depth to sort a triangle by, beside a sheet's pieces: past them where all of it lies past the plane, before them
+ * where none does, and z, its own, where it crosses. past is n . p at each of its corners, and meets the depth at which
+ * the ray through each meets the plane: its own depth over past, and CUT_NEVER where past is not above 0. least starts at
+ * 0 for a triangle and goes from sheet to sheet: what one put it past, another under it does not bring back.
+ *
+ * both come as floats' bits: above 0 those compare as the floats do, and a core moves integers to its branches sooner */
+#define CUT_NEVER 1e30F
+static inline float cut_beside(float z, float *least, const int32_t past[3], const int32_t meets[3])
+{
+    /* 1, less and more a ten-thousandth: what lies in the plane goes by the rest of its triangle */
+    const int32_t before = 0x3f7ff972, after = 0x3f800347;
+    int32_t far = meets[0], near = meets[0];
+    union {
+        int32_t bits;
+        float z;
+    } at;
+
+    if (past[0] >= before && past[1] >= before && past[2] >= before) {
+        far = meets[1] > far ? meets[1] : far;
+        at.bits = meets[2] > far ? meets[2] : far;
+        /* a piece's own depth lies in its slab, so it is less than a slab's thickness from any place of it */
+        at.z += at.z > 64.0F ? at.z * 0.125F : 8.0F;
+        *least = at.z > *least ? at.z : *least;
+        return at.z > z ? at.z : z;
+    }
+    if (past[0] <= after && past[1] <= after && past[2] <= after) {
+        near = meets[1] < near ? meets[1] : near;
+        at.bits = meets[2] < near ? meets[2] : near;
+        at.z = at.z > 72.0F ? at.z * (1.0F / 1.125F) : at.z - 8.0F;
+        at.z = at.z > *least ? at.z : *least;
+        return at.z < z ? at.z : z;
+    }
+    return z;
+}
 /* whether a see-through set hides what lies behind it: blended by its alpha, which is 254 of 255 or more, under no
  * texture or one of format (texels.h) with no alpha of its own. the title's water is so, 4,000 triangles at 254. drawn
  * as the opaque are, it differs by a step of a color at most, and the sort never sees it. alpha is what the set's points

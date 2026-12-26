@@ -94,6 +94,12 @@ The title's rippling water is 4,000 triangles, blended at 254 of 255. Sorting th
 
 Sorting by triangle still fails where two surfaces almost touch, such as Sonic's pupils on the whites of his eyes. A material like that is mostly solid with a soft rim. So its fully solid pixels are drawn first, with depth, by a shader variant that discards the rest. Then the whole is drawn again in the sorted list. For a solid pixel, that gives what the PowerVR gives.
 
+### What lies just under the water
+
+One slab of the sea is up to an eighth of its distance thick, while the ground off a beach lies only a few units under the surface. So some of that ground sorted as nearer than the water, and showed as dark wedges along the shore ([issue 2](https://github.com/SaNch0sE/sonic-adventure/issues/2)). Finer slabs would need thousands of triangles.
+
+But a sea is flat, and that settles it: a triangle wholly past the water's plane, seen from the eye, goes before all the water it is seen through, and one wholly on the near side goes after. It takes one dot product for each corner (`cut_beside` in [`cut.c`](../../engine/vita/cut.c)). Any flat meshset that needs cutting counts as such a sheet, up to eight a picture, so pools have it too. Triangles far from the plane are left alone, as their own depth is right. The ones that cross the plane, as the sand does at the waterline, keep their own depth as well.
+
 This is close to the Dreamcast's result, not equal to it. Two see-through triangles that cross each other can still blend in the wrong order.
 
 ## 60 fps

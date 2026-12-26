@@ -45,7 +45,7 @@ int gxm_gpu_time;
 static struct {
     uint32_t pictures, draws, sets, shaders, errors, palettes;
     uint32_t lights, sprites, strips, pink; /* the CPU's, and sets whose texture is lacking */
-    uint32_t runs, sorted, pieces, cut, hiding, off;
+    uint32_t runs, sorted, pieces, cut, hiding, off, sheets, beside;
     uint32_t made; /* textures made on core 1 */
     unsigned long long reading, swapping, making, drawing_ms, resting;
     unsigned long long finishing; /* gxm_gpu_time's waits */
@@ -374,11 +374,29 @@ static const struct mesh_copy *copy_of(struct scene_mesh *mesh)
     return copy;
 }
 
+/* the see-through triangles in the blend list, by where their corners lie, for the sheets beside them (cut_sheet): a
+ * meshset's vertices, or the corners a cut made. items of it are those from item on whose indices are among them */
+#define LAID 4096
+#define LAID_POINTS 16384
+static struct laid {
+    uint32_t item, items, first, vertices;
+    const struct scene_vertex *from; /* a meshset's, or null */
+    float rows[3][4], middle[3], reach[3]; /* a meshset's: where the GPU sees it, and its box */
+    uint32_t point; /* a cut's: its first among laid_points */
+} laid[LAID];
+static uint32_t laid_count, laid_point_count;
+static float laid_points[LAID_POINTS + 3][3];
+
 static void mesh_gone(struct scene_mesh *mesh)
 {
     struct mesh_copy *copy = mesh->held;
 
     if (copy) {
+        for (uint32_t i = 0; i < laid_count; i++) {
+            if (laid[i].from >= copy->vertices && laid[i].from < copy->vertices + mesh->vertex_count) {
+                laid[i].items = 0; /* drawn in this picture, and let go before its end */
+            }
+        }
         free(copy->vertices);
         free(copy->indices);
         free(copy);
@@ -585,6 +603,13 @@ static struct item {
 } items[ITEMS];
 static struct order_place places[ITEMS]; /* each item's depth and its number; none takes SCREEN */
 static uint32_t item_count;
+/* the picture's sheets: each one's plane, and where its pieces lie on the screen */
+#define SHEETS 8
+static struct sheet {
+    float n[3];
+    int16_t box[4];
+} sheets[SHEETS];
+static uint32_t sheet_count;
 /* triangles drawn by one call. a triangle joins an earlier batch of its look where nothing between them touches it */
 #define BATCHES 8192
 #define BACK 32 /* how many batches it looks back over */
@@ -697,6 +722,7 @@ static void on_picture(const sa_cap_picture *p)
 
     frame_used = 0;
     run_count = look_count = item_count = points_count = solid_count = solid_used = 0;
+    laid_count = laid_point_count = sheet_count = 0;
     memset(look_places, 0, sizeof look_places);
     memset(&now, 0, sizeof now);
     uniforms_last = NULL;
@@ -997,6 +1023,95 @@ static uint32_t batches_make(const struct order_place *sorted)
     return count;
 }
 
+/* past and meets of cut_beside, for four corners of depths deep */
+static void meet(float32x4_t past, float32x4_t deep, int32_t *past_to, int32_t *meets_to)
+{
+    float32x4_t over = vrecpeq_f32(past);
+
+    over = vmulq_f32(over, vrecpsq_f32(past, over));
+    over = vmulq_f32(over, vrecpsq_f32(past, over));
+    vst1q_s32(past_to, vreinterpretq_s32_f32(past));
+    vst1q_s32(meets_to, vreinterpretq_s32_f32(vbslq_f32(vcgtq_f32(past, vdupq_n_f32(1e-6F)), vmulq_f32(deep, over),
+                                                        vdupq_n_f32(CUT_NEVER))));
+}
+
+/* the triangles of p near a sheet's plane go before or after the sheet's pieces. past is each corner's side of it (cut_beside) */
+static void put_beside(const struct laid *p, const struct sheet *sheet, float *least)
+{
+    static int32_t past[LAID_POINTS + 3], meets[LAID_POINTS + 3];
+    float row[4] = {0};
+
+    if (p->vertices > LAID_POINTS) {
+        return;
+    }
+    if (p->from) {
+        float side, across = 0, depth = p->rows[2][3], thick = 0;
+
+        for (int j = 0; j < 4; j++) {
+            row[j] = sheet->n[0] * p->rows[0][j] + sheet->n[1] * p->rows[1][j] + sheet->n[2] * p->rows[2][j];
+        }
+        side = row[3];
+        for (int j = 0; j < 3; j++) {
+            side += row[j] * p->middle[j];
+            across += fabsf(row[j]) * p->reach[j];
+            depth += p->rows[2][j] * p->middle[j];
+            thick += fabsf(p->rows[2][j]) * p->reach[j];
+        }
+        /* far from the plane a triangle's own depth is right: it and a piece are each less than a fifth of theirs thick */
+        if (side + across <= 0 || (depth - thick > 72.0F && (side + across < 0.7F || side - across > 1.4F))) {
+            return;
+        }
+        /* four at a time, reading up to three past the last, as place_all does */
+        for (uint32_t i = 0; i < p->vertices; i += 4) {
+            const float32x4x4_t v = {{vld1q_f32(p->from[i].at), vld1q_f32(p->from[i + 1].at), vld1q_f32(p->from[i + 2].at),
+                                      vld1q_f32(p->from[i + 3].at)}};
+            const float32x4x2_t a = vtrnq_f32(v.val[0], v.val[1]), b = vtrnq_f32(v.val[2], v.val[3]);
+            const float32x4_t x = vcombine_f32(vget_low_f32(a.val[0]), vget_low_f32(b.val[0])),
+                              y = vcombine_f32(vget_low_f32(a.val[1]), vget_low_f32(b.val[1])),
+                              z = vcombine_f32(vget_high_f32(a.val[0]), vget_high_f32(b.val[0]));
+
+            meet(vmlaq_n_f32(vmlaq_n_f32(vmlaq_n_f32(vdupq_n_f32(row[3]), x, row[0]), y, row[1]), z, row[2]),
+                 vmlaq_n_f32(vmlaq_n_f32(vmlaq_n_f32(vdupq_n_f32(p->rows[2][3]), x, p->rows[2][0]), y, p->rows[2][1]), z,
+                             p->rows[2][2]),
+                 &past[i], &meets[i]);
+        }
+    } else {
+        for (uint32_t i = 0; i < p->vertices; i += 4) {
+            const float32x4x3_t at = vld3q_f32(laid_points[p->point + i]);
+
+            meet(vmlaq_n_f32(vmlaq_n_f32(vmulq_n_f32(at.val[0], sheet->n[0]), at.val[1], sheet->n[1]), at.val[2], sheet->n[2]),
+                 at.val[2], &past[i], &meets[i]);
+        }
+    }
+    for (uint32_t i = p->item; i < p->item + p->items; i++) {
+        const uint32_t a = items[i].index[0] - p->first, b = items[i].index[1] - p->first, c = items[i].index[2] - p->first;
+
+        if (a < p->vertices && b < p->vertices && c < p->vertices && touch(items[i].box, sheet->box)) {
+            const int32_t at_past[3] = {past[a], past[b], past[c]}, at_meets[3] = {meets[a], meets[b], meets[c]};
+
+            places[i].z = cut_beside(places[i].z, &least[i], at_past, at_meets);
+            told.beside++;
+        }
+    }
+}
+
+/* the places of what lies beside the picture's sheets, once all of both are known: the game draws a sea after its ground */
+static void sheets_apply(void)
+{
+    static float least[ITEMS];
+
+    if (!sheet_count) {
+        return;
+    }
+    memset(least, 0, item_count * sizeof *least);
+    for (uint32_t i = 0; i < laid_count; i++) {
+        for (uint32_t k = 0; k < sheet_count && laid[i].items; k++) {
+            put_beside(&laid[i], &sheets[k], least);
+        }
+    }
+    told.sheets += sheet_count;
+}
+
 /* the solid pixels of see-through models, a draw for each look. it returns the indices' end */
 static uint16_t *solids_put(const void *base, uint16_t *index)
 {
@@ -1040,6 +1155,7 @@ static void the_rest(void)
         index += runs[i].count;
     }
     index = solids_put(base, index);
+    sheets_apply();
     count = batches_make(places_sort());
     for (uint32_t i = 0; i < count; i++) {
         const struct batch *b = &batches[i];
@@ -1210,7 +1326,8 @@ static uint32_t vertices_put(const struct scene_vertex *v, uint32_t count, uint3
 }
 
 /* a triangle too deep to sort whole: its pieces. their corners lie at the GPU's near plane or past it */
-static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corner[3], uint32_t look, uint32_t own)
+/* sheet: it is of one, and lies beside none */
+static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corner[3], uint32_t look, uint32_t own, int sheet)
 {
     static struct cut_point points[CUT_POINTS];
     static struct cut_piece pieces[CUT_PIECES];
@@ -1219,6 +1336,7 @@ static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corne
     float at[3][3];
     uint32_t count, used, first;
     struct scene_vertex *to;
+    struct laid *kept = NULL;
 
     for (int i = 0; i < 3; i++) {
         place(u, &corner[i], at[i]);
@@ -1233,6 +1351,15 @@ static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corne
         return;
     }
     first = (uint32_t)((const uint8_t *)to - frame_memory[frame % FRAMES]) / (uint32_t)sizeof *to;
+    if (!sheet && laid_count < LAID && laid_point_count + used <= LAID_POINTS) {
+        kept = &laid[laid_count++];
+        *kept = (struct laid){.item = item_count, .first = first, .vertices = used, .point = laid_point_count};
+        for (uint32_t i = 0; i < used; i++) {
+            laid_points[laid_point_count][0] = points[i].x;
+            laid_points[laid_point_count][1] = points[i].y;
+            laid_points[laid_point_count++][2] = points[i].z;
+        }
+    }
     for (uint32_t i = 0; i < used; i++) {
         const struct cut_point *p = &points[i];
         const float32x4_t row0 = vld1q_f32(p->at), row1 = vld1q_f32(p->normal), row2 = vld1q_f32(p->uv);
@@ -1281,6 +1408,23 @@ static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corne
         places[item_count] = (struct order_place){.z = pieces[i].z, .item = item_count};
         item_count++;
     }
+    if (kept) {
+        kept->items = item_count - kept->item;
+    }
+}
+
+/* a flat meshset whose triangle at corner is too deep to sort whole is a sheet. 1 where it could be made one */
+static int sheet_put(const float u[UNIFORMS][4], const struct scene_vertex corner[3])
+{
+    float at[3][3];
+
+    if (sheet_count == SHEETS) {
+        return 0;
+    }
+    for (int i = 0; i < 3; i++) {
+        place(u, &corner[i], at[i]);
+    }
+    return cut_sheet((const float(*)[3])at, sheets[sheet_count].n);
 }
 
 /* solid: the look its solid pixels are drawn in first, or -1 */
@@ -1289,7 +1433,9 @@ static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const
 {
     const struct mesh_copy *copy = copy_of(mesh);
     const uint16_t *k = copy->indices + set->first, *over = k + set->count;
-    const uint32_t solid_from = solid_used;
+    const uint32_t solid_from = solid_used, item_from = item_count;
+    const int flat = set->reach[0] <= 1e-3F || set->reach[1] <= 1e-3F || set->reach[2] <= 1e-3F;
+    int sheet = 0;
     uint32_t first = UINT32_MAX, own;
     float *rows = frame_room(UNIFORMS * 4 * sizeof *rows);
 
@@ -1323,7 +1469,8 @@ static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const
         if (high > least(az->deep, least(bz->deep, cz->deep))) {
             const struct scene_vertex corner[3] = {copy->vertices[k[0]], copy->vertices[k[1]], copy->vertices[k[2]]};
 
-            deep_put(u, corner, look, own);
+            sheet = sheet || (flat && sheet_put(u, corner));
+            deep_put(u, corner, look, own, sheet);
             continue;
         }
         if (item_count == ITEMS) {
@@ -1343,6 +1490,26 @@ static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const
         places[item_count] = (struct order_place){.z = (float_of(az->z) + float_of(bz->z) + float_of(cz->z)) / 3.0F,
                                                   .item = item_count};
         item_count++;
+    }
+    if (sheet) {
+        int16_t *box = sheets[sheet_count++].box;
+
+        box[0] = box[1] = INT16_MAX;
+        box[2] = box[3] = INT16_MIN;
+        for (uint32_t i = item_from; i < item_count; i++) {
+            for (int j = 0; j < 2; j++) {
+                box[j] = (int16_t)least(box[j], items[i].box[j]);
+                box[j + 2] = (int16_t)most(box[j + 2], items[i].box[j + 2]);
+            }
+        }
+    } else if (first != UINT32_MAX && item_count > item_from && laid_count < LAID) {
+        struct laid *p = &laid[laid_count++];
+
+        *p = (struct laid){.item = item_from, .items = item_count - item_from, .first = first, .vertices = set->vertices,
+                          .from = copy->vertices + set->vertex};
+        memcpy(p->rows, u[RX], sizeof p->rows);
+        memcpy(p->middle, set->middle, sizeof p->middle);
+        memcpy(p->reach, set->reach, sizeof p->reach);
     }
     if (solid_used > solid_from) {
         struct kept_look *l = &looks[solid];
@@ -2407,8 +2574,9 @@ void gxm_report(void)
     fprintf(stderr, "picture: %u textures, %u KB, %u refused; %u meshes, at most %u, %u KB at most; %u shaders; %u palettes; %u errors\n",
             count, kilobytes, refused, scene_counts.meshes, scene_counts.meshes_most, (unsigned)(pool.peak_in_use / 1024),
             told.shaders, told.palettes, told.errors);
-    fprintf(stderr, "picture: a picture sorted %u triangles, %u cut, in %u batches\n", told.sorted / told.pictures, told.cut / told.pictures,
-            told.pieces / told.pictures);
+    fprintf(stderr, "picture: a picture sorted %u triangles, %u cut, in %u batches; %u lay beside %.1f sheets\n", told.sorted / told.pictures,
+            told.cut / told.pictures, told.pieces / told.pictures, told.beside / told.pictures,
+            (double)told.sheets / told.pictures);
     fprintf(stderr, "picture: %u see-through sets hid what lay behind and drew as the opaque; %u sets a picture lay off the screen\n",
             told.hiding, told.off / told.pictures);
     fprintf(stderr, "picture: the game's core waited %.2f ms a picture\n", (double)gxm_waited / 1000 / told.pictures);
