@@ -48,7 +48,7 @@ The GPU works later than the processor that commands it. Anything written for on
 
 ## Models on the GPU
 
-The vertex shader places *and lights* a model. It turns the point by three rows of a matrix, measures the angle to the light, and uses it to look up two colors in the game's palette: a base and a highlight. Palettes are bound as a uniform buffer, which the shader indexes like an array.
+The vertex shader places *and lights* a model. It turns the point by three rows of a matrix, measures the angle to the light, and uses it to look up two colors in the game's palette: a base and a highlight. Palettes are bound as a uniform buffer, which the shader indexes like an array. The place in it is rounded down first, as on the Dreamcast. The Vita's own conversion to a whole number went up to the last color, which is white in some palettes.
 
 One vertex shader does all models. Its uniforms choose between palette lighting, a fixed color, the linear and ramp lights of simpler models, and environment mapping, where the normal picks the place in the texture. The few models with several real lights at once are lit on the CPU ([`loose.c`](../../engine/vita/loose.c)), as are sprites, strips and 2D pictures. Those share a second, tiny vertex shader.
 

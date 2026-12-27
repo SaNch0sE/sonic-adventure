@@ -76,7 +76,7 @@ static const char vertex_source[] =
     "  float w = dot(rz, p);\n"
     "  pos = float4(dot(rx, p), dot(ry, p), 1.0f, w);\n"
     "  float d = dot(normal, light.xyz);\n"
-    "  int e = int(clamp(d * 127.5f + 127.5f, 0.0f, 255.0f)) * 2;\n"
+    "  int e = int(floor(clamp(d * 127.5f + 127.5f, 0.0f, 255.0f))) * 2;\n"
     "  float4 base = pal[int(rows.x) + e];\n"
     "  int own = rows.z != 0.0f ? 4096 + int(point.x) : int(rows.y) + e + 1;\n"
     "  vo = pal[own] * ofs_mul;\n"
