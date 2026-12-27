@@ -383,6 +383,7 @@ static struct laid {
     const struct scene_vertex *from; /* a meshset's, or null */
     float rows[3][4], middle[3], reach[3]; /* a meshset's: where the GPU sees it, and its box */
     uint32_t point; /* a cut's: its first among laid_points */
+    uint32_t sheet; /* the sheet it is of, from 1, or 0 */
 } laid[LAID];
 static uint32_t laid_count, laid_point_count;
 static float laid_points[LAID_POINTS + 3][3];
@@ -1099,7 +1100,8 @@ static void put_beside(const struct laid *p, const struct sheet *sheet, float *l
         if (a < p->vertices && b < p->vertices && c < p->vertices && touch(items[i].box, sheet->box)) {
             const int32_t at_past[3] = {past[a], past[b], past[c]}, at_meets[3] = {meets[a], meets[b], meets[c]};
 
-            places[i].z = cut_beside(places[i].z, &least[i], at_past, at_meets);
+            places[i].z = p->sheet ? cut_sheet_beside(places[i].z, &least[i], at_past, at_meets)
+                                   : cut_beside(places[i].z, &least[i], at_past, at_meets);
             told.beside++;
         }
     }
@@ -1116,7 +1118,9 @@ static void sheets_apply(void)
     memset(least, 0, item_count * sizeof *least);
     for (uint32_t i = 0; i < laid_count; i++) {
         for (uint32_t k = 0; k < sheet_count && laid[i].items; k++) {
-            put_beside(&laid[i], &sheets[k], least);
+            if (laid[i].sheet != k + 1) {
+                put_beside(&laid[i], &sheets[k], least);
+            }
         }
     }
     told.sheets += sheet_count;
@@ -1395,8 +1399,9 @@ static uint32_t vertices_put(const struct scene_vertex *v, uint32_t count, uint3
 }
 
 /* a triangle too deep to sort whole: its pieces. their corners lie at the GPU's near plane or past it */
-/* alone: it is of a sheet or a shadow, and lies beside none */
-static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corner[3], uint32_t look, uint32_t own, int alone)
+/* sheet: the one it is of, from 1, or 0. shadow: it is of one, and lies beside no sheet */
+static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corner[3], uint32_t look, uint32_t own, uint32_t sheet,
+                     int shadow)
 {
     static struct cut_point points[CUT_POINTS];
     static struct cut_piece pieces[CUT_PIECES];
@@ -1420,9 +1425,10 @@ static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corne
         return;
     }
     first = (uint32_t)((const uint8_t *)to - frame_memory[frame % FRAMES]) / (uint32_t)sizeof *to;
-    if (!alone && laid_count < LAID && laid_point_count + used <= LAID_POINTS) {
+    if (!shadow && laid_count < LAID && laid_point_count + used <= LAID_POINTS) {
         kept = &laid[laid_count++];
-        *kept = (struct laid){.item = item_count, .first = first, .vertices = used, .point = laid_point_count};
+        *kept = (struct laid){.item = item_count, .first = first, .vertices = used, .point = laid_point_count,
+                              .sheet = sheet};
         for (uint32_t i = 0; i < used; i++) {
             laid_points[laid_point_count][0] = points[i].x;
             laid_points[laid_point_count][1] = points[i].y;
@@ -1564,7 +1570,7 @@ static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const
             const struct scene_vertex corner[3] = {copy->vertices[k[0]], copy->vertices[k[1]], copy->vertices[k[2]]};
 
             sheet = sheet || (flat && sheet_put(u, corner));
-            deep_put(u, corner, look, own, sheet || shadow);
+            deep_put(u, corner, look, own, sheet ? sheet_count + 1 : 0, shadow);
             continue;
         }
         if (item_count == ITEMS) {
@@ -1596,11 +1602,12 @@ static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const
                 box[j + 2] = (int16_t)most(box[j + 2], items[i].box[j + 2]);
             }
         }
-    } else if (!shadow && first != UINT32_MAX && item_count > item_from && laid_count < LAID) {
+    }
+    if (!shadow && first != UINT32_MAX && item_count > item_from && laid_count < LAID) {
         struct laid *p = &laid[laid_count++];
 
         *p = (struct laid){.item = item_from, .items = item_count - item_from, .first = first, .vertices = set->vertices,
-                          .from = copy->vertices + set->vertex};
+                          .from = copy->vertices + set->vertex, .sheet = sheet ? sheet_count : 0};
         memcpy(p->rows, u[RX], sizeof p->rows);
         memcpy(p->middle, set->middle, sizeof p->middle);
         memcpy(p->reach, set->reach, sizeof p->reach);

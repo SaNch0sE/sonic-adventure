@@ -100,6 +100,8 @@ One slab of the sea is up to an eighth of its distance thick, while the ground o
 
 But a sea is flat, and that settles it: a triangle wholly past the water's plane, seen from the eye, goes before all the water it is seen through, and one wholly on the near side goes after. It takes one dot product for each corner (`cut_beside` in [`cut.c`](../../engine/vita/cut.c)). Any flat meshset that needs cutting counts as such a sheet, up to eight a picture, so pools have it too. Triangles far from the plane are left alone, as their own depth is right. The ones that cross the plane, as the sand does at the waterline, keep their own depth as well.
 
+A sheet can lie over another: a pool's floor is as flat and as deep as its water. So the pieces of a sheet are held against the other sheets too (`cut_sheet_beside`), but they only ever move farther. That way the floor goes under the water, and the water stays where it is.
+
 ### Shadows on glass
 
 The game's round shadows are two small triangles, 0.3 units over the floor. On a solid floor nothing can go wrong. On a see-through one, such as the Egg Carrier's green glass, both go through the sort, and the middle of a large glass triangle says nothing about the place where the shadow lies. As the camera moved, the glass went over the shadow in one picture and under it in the next, and the shadow blinked.

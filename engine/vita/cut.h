@@ -70,6 +70,14 @@ static inline float cut_beside(float z, float *least, const int32_t past[3], con
     }
     return z;
 }
+/* the same for a piece of one sheet beside another, as a pool's floor lies under its water: past the other's pieces where
+ * it lies past its plane, and else z. it is never brought nearer, so of two sheets only the farther one moves */
+static inline float cut_sheet_beside(float z, float *least, const int32_t past[3], const int32_t meets[3])
+{
+    const float to = cut_beside(z, least, past, meets);
+
+    return to > z ? to : z;
+}
 /* whether a shadow, count corners of it as the GPU sees them, lies on the triangle at: all of it on the eye's side of the
  * triangle's plane, and no higher than CUT_LIFT of the eye's own height over it. a floor so under a shadow is to be drawn
  * first, wherever the middle of its triangle lies */

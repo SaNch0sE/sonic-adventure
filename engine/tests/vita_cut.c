@@ -173,6 +173,68 @@ static uint32_t beside_wrong(uint32_t *own, uint32_t *seen)
     return wrong;
 }
 
+/* two sheets, a pool's water and the floor under it, each cut: at every place of the screen the floor's piece is to go
+ * before the water's, and the water's keep their depths. own counts the places the pieces' own depths put wrong */
+static uint32_t sheets_wrong(uint32_t *own, uint32_t *seen)
+{
+    static struct cut_point points[2][CUT_POINTS];
+    static struct cut_piece pieces[2][CUT_PIECES];
+    static float key[2][CUT_PIECES];
+    uint32_t wrong = 0;
+
+    *own = *seen = 0;
+    for (int n = 0; n < 4000; n++) {
+        const float high = some(5, 300), low = some(1, 15), down = some(0.1F, 1.4F), c = cosf(down), s = sinf(down);
+        const float flat[3][2] = {{-300, -200}, {300, -200}, {0, 400}};
+        const struct scene_vertex corner[3] = {0};
+        float at[2][3][3], plane[2][3];
+        uint32_t used, count[2];
+
+        for (int k = 0; k < 2; k++) {
+            /* each is turned its own way, so their pieces differ */
+            const float over = high + (k ? low : 0), turn = some(0, 6.28F), tc = cosf(turn), ts = sinf(turn);
+
+            for (int i = 0; i < 3; i++) {
+                const float x = flat[i][0] * tc - flat[i][1] * ts, z = flat[i][0] * ts + flat[i][1] * tc;
+
+                at[k][i][0] = x;
+                at[k][i][1] = -over * c + z * s;
+                at[k][i][2] = over * s + z * c;
+            }
+            count[k] = cut_triangle(corner, (const float(*)[3])at[k], points[k], &used, pieces[k]);
+            wrong += !cut_sheet((const float(*)[3])at[k], plane[k]);
+        }
+        for (int k = 0; k < 2; k++) {
+            for (uint32_t i = 0; i < count[k]; i++) {
+                float past[3], meets[3], least = 0;
+                int32_t past_bits[3], meets_bits[3];
+
+                for (int j = 0; j < 3; j++) {
+                    const struct cut_point *p = &points[k][pieces[k][i].at[j]];
+
+                    past[j] = plane[!k][0] * p->x + plane[!k][1] * p->y + plane[!k][2] * p->z;
+                    meets[j] = past[j] > 0 ? p->z / past[j] : CUT_NEVER;
+                }
+                memcpy(past_bits, past, sizeof past);
+                memcpy(meets_bits, meets, sizeof meets);
+                key[k][i] = cut_sheet_beside(pieces[k][i].z, &least, past_bits, meets_bits);
+                wrong += !k && key[k][i] != pieces[k][i].z;
+            }
+        }
+        for (int j = 0; j < 50; j++) {
+            const float x = some(-1, 1), y = some(-1, 1);
+            const int water = met(points[0], pieces[0], count[0], x, y), under = met(points[1], pieces[1], count[1], x, y);
+
+            if (water >= 0 && under >= 0) {
+                ++*seen;
+                *own += pieces[1][under].z < pieces[0][water].z;
+                wrong += key[1][under] < key[0][water];
+            }
+        }
+    }
+    return wrong;
+}
+
 /* a shadow a little above a tilted floor lies on it. one under it, high over it, or beside a wall it passes through does
  * not. it returns the wrong answers */
 static uint32_t under_wrong(uint32_t *own)
@@ -273,8 +335,11 @@ int main(void)
     printf("cut_hides: %u wrong of 9\n", hides);
     uint32_t own, seen, beside = beside_wrong(&own, &seen);
     printf("cut_beside: %u wrong of %u places beside a sheet, %u by the triangle's own depth\n", beside, seen, own);
+    uint32_t sheets_own, sheets_seen, sheets = sheets_wrong(&sheets_own, &sheets_seen);
+    printf("cut_sheet_beside: %u wrong of %u places of a sheet over another, %u by the pieces' own depths\n", sheets,
+           sheets_seen, sheets_own);
     uint32_t drawn_over, under = under_wrong(&drawn_over);
     printf("cut_under: %u wrong of 80000, %u of 20000 floors nearer than their shadow by the triangle's own depth\n", under,
            drawn_over);
-    return under || !drawn_over || beside || !own || hides || turn || thick || place || uv || area || edge || twice;
+    return sheets || !sheets_own || under || !drawn_over || beside || !own || hides || turn || thick || place || uv || area || edge || twice;
 }
