@@ -259,6 +259,25 @@ engine-movie-dig: build/engine/tests/movie_dig
 	@$(call status,dig,the chances of a dig anywhere list 7 takes away$(comma) for all but Knuckles and Big)
 .PHONY: engine-movie-dig
 
+# A sound bank the disc lacks, src/sound/sound.c, on a host.
+# engine/tests/sound_bank.c includes it whole, with a disc of the test's own,
+# and links by --gc-sections, which drops what the test doesn't call. the
+# text table is make's stub, written without the disc.
+# tests/test_sound_bank.py compiles the test by the same flags for make test
+build/engine/tests/sound_bank: engine/tests/sound_bank.c src/sound/sound.c $(NATIVE_PRELUDE) engine/engine.mk \
+		$(ENGINE_CLANG) | build/stub/src/sound/sound/text.inc
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -g -Wall -Wextra -Werror -Wno-unused-function -Wno-unused-parameter \
+		-Wno-pointer-to-int-cast -DNONMATCHING $(REGION_CPP) -ffunction-sections -fdata-sections \
+		-include engine/native/prelude.h -I$(ENGINE_INCLUDE) -Isrc -Ibuild/stub/src -Imodules -I. -idirafter sdk/include \
+		-MD -MP -MF $@.d -o $@ $< -Wl,--gc-sections
+-include build/engine/tests/sound_bank.d
+engine-test: engine-sound-bank
+engine-sound-bank: build/engine/tests/sound_bank
+	$(Q)build/engine/tests/sound_bank
+	@$(call status,bank,a sound bank the disc lacks leaves the sound memory as it is)
+.PHONY: engine-sound-bank
+
 # A download of the engine's keeps a receipt beside it, DIR/fetched.txt, as
 # SH4ZAM's files keep dc.mk's: its pin, written once every file of the
 # download is in place. $(call pinned,DIR,AT) is the pin as make reads it

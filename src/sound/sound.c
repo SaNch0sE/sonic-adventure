@@ -979,6 +979,9 @@ done:
 }
 #endif
 
+/* @bug logic: a file that won't open is read and sent all the same, which
+ * sends whatever WORK_AREA holds. EV0072, Amy's last scene, asks for
+ * e_0072.mlt, which the disc lacks */
 #if REGION <= REGION_JAPAN
 void sound_load_file(const char *name)
 {
@@ -987,6 +990,13 @@ void sound_load_file(const char *name)
     Sint32 sectors;
 
     file = gdFsOpen(name, NULL);
+#ifdef NONMATCHING
+    /* repairs the read and the send the tag names: without its file the
+     * sound memory keeps the banks it has */
+    if (file == NULL) {
+        return;
+    }
+#endif
     gdFsGetFileSize(file, &size);
     sectors = SECTORS(size);
     LOADER_MUST_READ(file, name, sectors, WORK_AREA);
@@ -1001,6 +1011,11 @@ int sound_load_file(const char *name)
     Sint32 sectors;
 
     file = gdFsOpen(name, NULL);
+#ifdef NONMATCHING
+    if (file == NULL) {
+        return 0;
+    }
+#endif
     gdFsGetFileSize(file, &size);
     sectors = SECTORS(size);
     LOADER_MUST_READ(file, name, sectors, WORK_AREA);

@@ -34,6 +34,12 @@ Guarded in [`targets.c`](../../modules/stg06/targets.c).
 
 Sky Deck's platforms, cylinders and cannons each take one of 100 entries in a list. When it is full, the function returns null, and all ten callers write through it. A Dreamcast ignores a write to its boot ROM. We have only seen the list fill up when a test run jumped from place to place, so normal play may never reach it. The late ones now share a spare entry that nothing searches.
 
+### Amy's ending: a sound file that isn't there
+
+Fixed in [`sound.c`](../../src/sound/sound.c).
+
+The scene after Amy beats Zero asks for a sound file, `e_0072.mlt`, that isn't on the disc. The original never checks, and sends whatever is in that part of memory to the sound chip. The modern builds stopped at any failed read, so the story ended with "The game couldn't read a file from its disc". Now a missing sound file is skipped, and the sounds already loaded stay. It is the only sound file a scene asks for and the disc lacks.
+
 ### The buzz of the dolphins
 
 Kept as it is. While Sonic stands in one spot of Emerald Coast, the game starts a four-second dolphin sound every other step, 30 times a second. It buzzes in Flycast too. Our mixer made it far worse at first, and [that part](sound-and-movies.md#which-channel-plays) is fixed.
