@@ -25,7 +25,8 @@ class Bindings(unittest.TestCase):
             program = root / 'weld'
             flags = [*cc, '-std=gnu17', '-O2', '-DNONMATCHING', *REGION_CPP, '-UNDEBUG',
                      '-Isrc', '-Imodules', '-I' + str(root), '-idirafter', 'sdk/include',
-                     '-ffunction-sections', '-fdata-sections',
+                     # as test_path.py's, whose comment says why
+                     '-ffunction-sections', '-fdata-sections', '-fno-tree-slp-vectorize',
                      '-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections',
                      'src/player/player.c', 'src/player/weld.c', 'tests/player/weld.c']
             build = subprocess.run([*flags, *extra, '-lm', '-o', program], cwd=ROOT, stdout=subprocess.PIPE,

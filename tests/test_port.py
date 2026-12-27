@@ -40,7 +40,8 @@ SEAM_INCLUDED = ['engine/dc/overlay.c', 'engine/sa1/overlay.c', 'src/system/port
 # that holds it, or None at file scope)
 PLACES = {
     # the Dreamcast's chord flips them, a save keeps and loads two, and frame_end asks the mode by them. A machine's
-    # side reads them for its readout and its note, and the PC's turns two on from a player's settings, as a save does
+    # side reads them for its readout and its note, the settings panel shows two, and a host's sets those two from a
+    # player's settings, as a save does
     'port_toggles': {
         ('src/system/port.h', None),
         ('src/system/port.c', None),
@@ -54,18 +55,19 @@ PLACES = {
         ('engine/sa1/overlay.c', 'readout_measure'),
         ('engine/sa1/overlay.c', 'overlay_draw'),
         ('engine/sa1/overlay.c', 'overlay_note'),
-        ('engine/sa1/overlay.c', 'sa1_wide_on'),
-        ('engine/sa1/overlay.c', 'sa1_fast_on'),
+        ('engine/sa1/overlay.c', 'sa1_wide_set'),
+        ('engine/sa1/overlay.c', 'sa1_fast_set'),
+        ('engine/sa1/panel.c', 'open_panel'),
     },
-    # the Dreamcast's chord and the PC's two settings mark the toggle they set, and a save's load leaves a marked one
+    # the Dreamcast's chord and the host's two settings mark the toggle they set, and a save's load leaves a marked one
     # alone
     'port_chosen': {
         ('src/system/port.h', None),
         ('src/system/port.c', None),
         ('src/system/port.c', 'port_chord'),
         ('src/save/save.c', 'save_load'),
-        ('engine/sa1/overlay.c', 'sa1_wide_on'),
-        ('engine/sa1/overlay.c', 'sa1_fast_on'),
+        ('engine/sa1/overlay.c', 'sa1_wide_set'),
+        ('engine/sa1/overlay.c', 'sa1_fast_set'),
     },
     # a machine gives it the first pad's record where it serves or samples the pad. it acts on the Dreamcast alone,
     # which engine/tests/save.c checks
@@ -99,13 +101,15 @@ PLACES = {
         ('src/system/port.c', 'port_curtain_advance'),
         ('src/system/pace.c', 'frame_end'),
     },
-    # frame_end sets it from the rate the engine applied, and the split frame's pacing reads it
+    # frame_end sets it from the rate the engine applied, and the split frame's pacing reads it. sa1_fast_wanted gives
+    # it to the Vita's pacing, which reads nothing of the game's by name
     'port_split_wanted': {
         ('src/system/port.h', None),
         ('src/system/pace.c', None),
         ('src/system/pace.c', 'frame_end'),
         ('src/system/present.c', 'present_end'),
         ('src/system/present.c', 'present_shown'),
+        ('engine/sa1/overlay.c', 'sa1_fast_wanted'),
     },
 }
 # the functions that assign each datum a step reads, as (file, function): frame_end sets the window and the split
@@ -118,13 +122,13 @@ WRITERS = {
     'port_toggles': {
         ('src/system/port.c', 'port_chord'),
         ('src/save/save.c', 'save_load'),
-        ('engine/sa1/overlay.c', 'sa1_wide_on'),
-        ('engine/sa1/overlay.c', 'sa1_fast_on'),
+        ('engine/sa1/overlay.c', 'sa1_wide_set'),
+        ('engine/sa1/overlay.c', 'sa1_fast_set'),
     },
     'port_chosen': {
         ('src/system/port.c', 'port_chord'),
-        ('engine/sa1/overlay.c', 'sa1_wide_on'),
-        ('engine/sa1/overlay.c', 'sa1_fast_on'),
+        ('engine/sa1/overlay.c', 'sa1_wide_set'),
+        ('engine/sa1/overlay.c', 'sa1_fast_set'),
     },
 }
 # the operators that assign to the name after them, and those that do to the name, or the element of it, before them

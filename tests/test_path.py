@@ -25,7 +25,9 @@ class Paths(unittest.TestCase):
             cc = shlex.split(os.environ.get('CC', 'cc'))
             flags = [*cc, '-std=gnu17', '-O2', '-DNONMATCHING', *REGION_CPP, '-UNDEBUG',
                      '-Isrc', '-Imodules', '-I' + str(directory), '-idirafter', 'sdk/include',
-                     '-ffunction-sections', '-fdata-sections',
+                     # GCC 16 stores two callbacks at once from a constant that kept code's section holds, which
+                     # keeps code no test calls in the link. without the vectorizer it stores each by itself
+                     '-ffunction-sections', '-fdata-sections', '-fno-tree-slp-vectorize',
                      '-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections']
             build = subprocess.run([*flags, 'tests/path/nearest.c', 'src/path/path.c', 'src/path/steps.c',
                                     'modules/stg06/path.c', 'src/player/player.c', '-lm', '-o', program],
