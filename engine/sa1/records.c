@@ -26,6 +26,7 @@ struct task {
     void *step, *draw, *destructor, *placement;
     void *work, *motion, *force, *extra;
 };
+void task_destroy(struct task *task);
 
 extern int frame_step;
 extern Bool draw_off;
@@ -1469,11 +1470,17 @@ void native_task_step(struct task *task, void (*step)(struct task *task))
 }
 
 /* a draw callback's draws are its task's, as a step's are. so a split frame's
- * second picture names the task its first picture drew */
+ * second picture names the task its first picture drew. a killed task stays in
+ * its list until its level steps again, and a pause draws the lists without a
+ * step. a glint killed past its last frame then reads past its table of frames,
+ * which the Dreamcast gets away with, so a killed task draws nothing here */
 void native_task_draw(struct task *task, void (*draw)(struct task *task))
 {
     struct task *outer = sa1_step_task;
 
+    if (task->step == task_destroy) {
+        return;
+    }
     if (recording && !native_records_plain) {
         (void)serial_of(task);
     }

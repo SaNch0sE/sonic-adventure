@@ -40,6 +40,12 @@ Fixed in [`sound.c`](../../src/sound/sound.c).
 
 The scene after Amy beats Zero asks for a sound file, `e_0072.mlt`, that isn't on the disc. The original never checks, and sends whatever is in that part of memory to the sound chip. The modern builds stopped at any failed read, so the story ended with "The game couldn't read a file from its disc". Now a missing sound file is skipped, and the sounds already loaded stay. It is the only sound file a scene asks for and the disc lacks.
 
+### Pausing beside an upgrade item
+
+Fixed in [`records.c`](../../engine/sa1/records.c).
+
+The items that give a new move throw off small sparkles, about three a second. A sparkle that is over is only marked as gone, and leaves its list at the next step. A paused game draws its lists without a step. So a pause at the wrong moment drew a sparkle past its last frame, with a picture number from whatever follows its table in memory. The Dreamcast reads some nonsense and goes on. In the released Vita build an address follows the table, and the game crashed ([issue 4](https://github.com/SaNch0sE/sonic-adventure/issues/4)). Now nothing marked as gone is drawn.
+
 ### The buzz of the dolphins
 
 Kept as it is. While Sonic stands in one spot of Emerald Coast, the game starts a four-second dolphin sound every other step, 30 times a second. It buzzes in Flycast too. Our mixer made it far worse at first, and [that part](sound-and-movies.md#which-channel-plays) is fixed.
