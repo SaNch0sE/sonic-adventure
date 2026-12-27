@@ -26,7 +26,8 @@ int cut_hides(const sa_cap_material *m, uint32_t alpha, uint32_t format)
            (!(m->flags & SA_MAT_TEXTURE) || format == TEXELS_565);
 }
 
-int cut_sheet(const float at[3][3], float n[3])
+/* the plane of at: n . p is 1 on it, less on the eye's side and more past it. 0 where the eye lies in the plane */
+static int plane_of(const float at[3][3], float n[3])
 {
     float a[3], b[3], away, square = 0;
 
@@ -54,7 +55,7 @@ int cut_under(const float at[3][3], const float (*corner)[3], uint32_t count)
 {
     float n[3];
 
-    if (!cut_sheet(at, n)) {
+    if (!plane_of(at, n)) {
         return 0;
     }
     for (uint32_t i = 0; i < count; i++) {

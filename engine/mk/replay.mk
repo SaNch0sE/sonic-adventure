@@ -139,6 +139,9 @@ build/engine/tests/sound: engine/tests/sound.cpp engine/pc/sound.cpp engine/pc/d
 build/engine/tests/vita_order: engine/tests/vita_order.c engine/vita/order.c engine/vita/order.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/vita_order.c engine/vita/order.c
+build/engine/tests/vita_behind: engine/tests/vita_behind.c engine/vita/behind.c engine/vita/behind.h engine/vita/order.h $(REPLAY_DEPS)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/vita_behind.c engine/vita/behind.c -lm
 
 # the Vita's play math, held to the library's bits
 build/engine/tests/vita_math: engine/tests/vita_math.c engine/vita/math_check.c engine/vita/play_math.h engine/vita/sine.c $(PLAY_MATH_HEADER) $(PLAY_MATH_SINE) \
@@ -235,7 +238,7 @@ build/engine/abi/capture-sh4.ok:
 	$(Q)touch $@
 engine-test: engine-test-replay
 engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/engine/tests/device \
-		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/tests/settings_ini build/engine/tests/controls build/engine/tests/vita_pad build/engine/tests/texels_rows build/engine/tests/vita_order build/engine/tests/vita_math build/engine/tests/vita_cut build/engine/tests/vita_pace build/engine/tests/vita_disc build/engine/tests/vita_stopped build/engine/tests/card build/engine/tests/backups build/engine/tests/saves_tab build/engine/abi/capture.ok \
+		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/tests/settings_ini build/engine/tests/controls build/engine/tests/vita_pad build/engine/tests/texels_rows build/engine/tests/vita_order build/engine/tests/vita_behind build/engine/tests/vita_math build/engine/tests/vita_cut build/engine/tests/vita_pace build/engine/tests/vita_disc build/engine/tests/vita_stopped build/engine/tests/card build/engine/tests/backups build/engine/tests/saves_tab build/engine/abi/capture.ok \
 		$(if $(ENGINE_SH4),build/engine/abi/capture-sh4.ok) \
 		$(if $(SDL3_LIBS),build/engine/tests/input)
 	$(Q)build/engine/tests/replay
@@ -249,6 +252,7 @@ engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/
 	$(Q)build/engine/tests/vita_pad
 	$(Q)build/engine/tests/texels_rows
 	$(Q)build/engine/tests/vita_order
+	$(Q)build/engine/tests/vita_behind
 	$(Q)build/engine/tests/vita_math 2> /dev/null
 	$(Q)build/engine/tests/vita_cut
 	$(Q)build/engine/tests/vita_pace

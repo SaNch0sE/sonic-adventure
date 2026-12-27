@@ -94,13 +94,19 @@ The title's rippling water is 4,000 triangles, blended at 254 of 255. Sorting th
 
 Sorting by triangle still fails where two surfaces almost touch, such as Sonic's pupils on the whites of his eyes. A material like that is mostly solid with a soft rim. So its fully solid pixels are drawn first, with depth, by a shader variant that discards the rest. Then the whole is drawn again in the sorted list. For a solid pixel, that gives what the PowerVR gives.
 
-### What lies just under the water
+### What lies behind what
 
-One slab of the sea is up to an eighth of its distance thick, while the ground off a beach lies only a few units under the surface. So some of that ground sorted as nearer than the water, and showed as dark wedges along the shore ([issue 2](https://github.com/SaNch0sE/sonic-adventure/issues/2)). Finer slabs would need thousands of triangles.
+The middle of a triangle says little about a large one. A shop window in Speed Highway hangs just in front of a long tinted wall whose middle is nearer to you, so the wall was drawn over it. The ground off a beach lies a few units under water that is cut into thick slabs, and showed as dark wedges along the shore ([issue 2](https://github.com/SaNch0sE/sonic-adventure/issues/2)).
 
-But a sea is flat, and that settles it: a triangle wholly past the water's plane, seen from the eye, goes before all the water it is seen through, and one wholly on the near side goes after. It takes one dot product for each corner (`cut_beside` in [`cut.c`](../../engine/vita/cut.c)). Any flat meshset that needs cutting counts as such a sheet, up to eight a picture, so pools have it too. Triangles far from the plane are left alone, as their own depth is right. The ones that cross the plane, as the sand does at the waterline, keep their own depth as well.
+So the sorted list gets a second look ([`behind.c`](../../engine/vita/behind.c)). It is walked from the farthest triangle, and before one is drawn, any later one that lies behind it where both show is drawn first. Two flat triangles settle that exactly: on the screen, 1 over the depth of a flat surface is a plane, so it's enough to clip one triangle by the other and compare the two planes at the corners of what is left.
 
-A sheet can lie over another: a pool's floor is as flat and as deep as its water. So the pieces of a sheet are held against the other sheets too (`cut_sheet_beside`), but they only ever move farther. That way the floor goes under the water, and the water stays where it is.
+Testing every pair would take far too long, so most never get that far:
+
+- Only the largest 800 or so triangles of a picture are looked at. Small ones hide little when they are wrong.
+- Their boxes on the screen are compared eight at a time.
+- Two triangles that only add light come to the same in either order. Two with [solid pixels](#solid-pixels-first) are right already, but for their rims.
+
+Over 1,486 pictures from the game's stages, fields and bosses, the pixels that clearly differ from a sort of each pixel fell from 40 a picture to 17 (of 130,560). An earlier rule, for flat water alone, is gone, as this covers it. What stays wrong are surfaces that really pass through each other, and the soft rims of leaves in one tree.
 
 ### Shadows on glass
 
@@ -108,7 +114,7 @@ The game's round shadows are two small triangles, 0.3 units over the floor. On a
 
 Here too the plane settles it. The game draws every such shadow with one model, so its draws carry a mark (`SA_DRAW_SHADOW`). A see-through triangle whose plane lies just under a whole shadow, by up to 15% of the eye's height over it, goes before that shadow (`cut_under`). The floor moves back, and not the shadow forward, since the shadow would then pass the feet that stand on it.
 
-This is close to the Dreamcast's result, not equal to it. Two see-through triangles that cross each other can still blend in the wrong order.
+This is close to the Dreamcast's result, not equal to it. Two see-through triangles that pass through each other can still blend in the wrong order.
 
 ## 60 fps
 

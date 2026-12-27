@@ -347,7 +347,7 @@ $(NATIVE)/obj/engine/native/%.o: engine/native/%.c engine/tools/refs.py $(NATIVE
 # the drawing takes no profile: what it inlines makes gxm.c's code a third larger, and core 1 slower by 2 to 3%
 # nor the game's rounding, as its thread rounds to nearest: under the strict mode clang makes four operations of each one
 # on a vector, and placing the see-through triangles of a heavy scene took core 1 5.0 ms of a picture
-NATIVE_DRAWING := gxm scene cut loose order texels textures filter
+NATIVE_DRAWING := gxm scene cut loose order behind texels textures filter
 $(NATIVE)/obj/engine/vita/%.o: engine/vita/%.c engine/tools/vita.py $(wildcard engine/vita/*.h) $(PLAY_MATH_SINE) \
 		$(NATIVE_NEEDS) $(NATIVE_HEADERS)
 	@$(call status,native,$<)
