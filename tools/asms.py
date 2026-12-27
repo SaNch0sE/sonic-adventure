@@ -21,7 +21,10 @@ first group of an #ifndef of either, a statement's part there and SHC's
 #pragma there with the rest. It resolves no other conditional. So it reads
 each group of an #if or of another #ifdef or #ifndef, by the SH-4's rules,
 whichever of them GCC compiles, a statement's parts in each group as one
-statement's, and a host's C under engine/ as it reads the port's.
+statement's, and a host's C under engine/ as it reads the port's. It leaves
+out a statement whose every instruction is one of ARM's, by which the Vita's
+C reaches its FPU: ARM writes its first operand, where the SH-4 writes its
+last, so the rules would take each operand for the other.
 
 A template is the instructions a statement writes, as its strings spell
 them. A rule reads them one to a line or between ;s, less each comment,
@@ -254,6 +257,8 @@ UNSEEN = (*BANK, *SYSTEM, *CACHE, *LOCK, *CALLS)
 # those of them that leave GCC nothing to mistake where it drops an asm with its outputs, or merges two alike: a
 # PREF that asks the cache for a line ahead, and a MOVCA.L that claims a line the asm's own stores fill
 SPARED = ('pref', 'movca')
+# ARM's instructions the Vita's C writes, none of which the SH-4 has
+ARM = ('vcvt', 'vmov', 'vmrs', 'vmsr')
 # a register whose state GCC can't see, as a template names one
 HIDDEN = re.compile(r'(?<![\w$])(?:xmtrx|x[df]\d+|fpscr|sr|vbr|gbr|ssr|spc|sgr|dbr)(?!\w)', re.I)
 # a register that an operand or a clobber can name, as a template names one: a general register, a float register
@@ -681,6 +686,12 @@ def instructions(template):
     return found
 
 
+def foreign(template):
+    """Whether template holds instructions, and each is one of ARM's."""
+    found = instructions(template)
+    return bool(found) and all(mnemonic in ARM for mnemonic, _ in found)
+
+
 def unseen(template, spared=()):
     """Whether template touches state GCC can't see, as the volatile rule gives it, by more than the instructions
     spared name."""
@@ -956,6 +967,8 @@ def hits(path, text):
     line and then in the rules' order."""
     found = []
     for each in statements(text):
+        if foreign(each.template) and not each.unread:
+            continue
         said, reached, hidden, loose = {}, reach(each), unseen(each.template), unlisted(each)
         written, read, early, unset = misused(each)
         # what each rule finds, as a row's FACT spells it

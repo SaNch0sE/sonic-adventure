@@ -674,6 +674,15 @@ class Operands(unittest.TestCase):
                                             '        : : "fr0", "fr1", "fr2", "fr3", "pr", "t", "memory");'),
                                        'operands'), [])
 
+    def test_passes_arms_instructions_alone(self):
+        # ARM writes its first operand, where the SH-4 writes its last
+        for statement in ('__asm__ volatile("vmrs %0, fpscr" : "=r"(*p));', '__asm__ volatile("vmsr fpscr, %0" : : "r"(*p));',
+                          '__asm__("vmov %0, %1\\n\\tvcvt.f32.s32 %0, %0" : "=t"(*out) : "r"(*p));'):
+            with self.subTest(statement=statement):
+                self.assertEqual(named(body(statement)), [])
+        # one SH-4 instruction beside ARM's has the rules read them all
+        self.assertNotEqual(named(body('__asm__("vmov %0, %1\\n\\tmov r1,r2" : "=t"(*out) : "r"(*p));')), [])
+
     def test_passes_an_asm_at_file_scope(self):
         # code of its own, with none of GCC's around it: a note may still name it
         text = ('__asm__("\\t.global _entry\\n_entry:\\n\\tmov.l @(r0,r15),r5\\n\\tmov.l " SLOT ",r15\\n\\trts\\n");\n'
