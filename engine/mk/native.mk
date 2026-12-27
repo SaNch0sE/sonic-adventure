@@ -740,9 +740,10 @@ play: $(NATIVE)/play
 # The adapter's contracts, on models of the test's own and with its sound
 # calls going to an engine of the test's own, beside Ninja's njkm.c and the
 # slice's objects of play math's reference: no disc, and clang as for the
-# slice. The test writes the capture of its draws, and the pictures test then
-# gives that capture to a client, which holds the backend to the records the
-# adapter writes
+# slice. njkm.c takes the slice's flag for its words of two types, which
+# clang takes for an error. The test writes the capture of its draws, and the
+# pictures test then gives that capture to a client, which holds the backend
+# to the records the adapter writes
 NATIVE_SA1_TEST_C := engine/tests/sa1.c engine/sa1/live.c engine/sa1/sprites.c engine/sa1/records.c \
 	engine/sa1/ninja.c engine/sa1/sound.c sdk/ninja/njkm.c
 NATIVE_SA1_TEST_OBJ := $(NATIVE_SA1_TEST_C:%.c=build/engine/tests/sa1-obj/%.o)
@@ -753,7 +754,7 @@ $(NATIVE_SA1_TEST_OBJ): build/engine/tests/sa1-obj/%.o: %.c $(wildcard engine/sa
 		engine/native/native.h $(PLAY_MATH_HEADER) $(NATIVE_PRELUDE) engine/tools/marks.py engine/tools/refs.py \
 		$(NATIVE_MK) build/engine/tests/sa1-obj/request.txt
 	$(Q)mkdir -p $(@D)
-	$(Q)$(call native_ninja,-w)
+	$(Q)$(call native_ninja,-w -Wno-error=incompatible-pointer-types)
 -include $(NATIVE_SA1_TEST_OBJ:.o=.d)
 build/engine/tests/sa1: $(NATIVE_SA1_TEST_OBJ) $(call play_math_reference,$(NATIVE_PLAY_MATH))
 	$(Q)$(NATIVE_CC) $(NATIVE_SA1_CFLAGS) -no-pie -o $@ $^ -lm

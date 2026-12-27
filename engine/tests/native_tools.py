@@ -1661,9 +1661,12 @@ class Refs(unittest.TestCase):
                 subprocess.run(['clang', *flags, '-S', '-emit-llvm', '-Xclang', '-disable-llvm-passes', '-o', ir,
                                 source], check=True)
                 ir.write_text(refs.Pass(DOMAIN, check).run(ir.read_text()))
-                # as native.mk links a domain past 0: no relaxing, which binutils 2.42 fails at for Scrt1.o's main
-                subprocess.run(['clang', *flags, '-no-pie', '-nostartfiles', f'-Wl,-Ttext-segment={DOMAIN + 0x400000:#x}',
-                                '-Wl,--no-relax', '-o', program, *crt[:3], ir, narrow, '-lc', *crt[3:]], check=True)
+                # as native.mk links a domain past 0: no relaxing, which binutils 2.42 fails at for Scrt1.o's main.
+                # native.mk compiles ahead of its link, so its code takes clang's default, -fpie, which reaches past
+                # 4 GB. Here one command does both, and clang 23 compiles for -no-pie's low addresses unless told
+                subprocess.run(['clang', *flags, '-fpie', '-no-pie', '-nostartfiles',
+                                f'-Wl,-Ttext-segment={DOMAIN + 0x400000:#x}', '-Wl,--no-relax', '-o', program,
+                                *crt[:3], ir, narrow, '-lc', *crt[3:]], check=True)
                 self.assertEqual(subprocess.run([program]).returncode, 0)
                 # a host pointer parked in a reference: truncated unseen, or refused at the narrowing
                 outside = subprocess.run([program, 'x'], capture_output=True, text=True)
@@ -2761,9 +2764,14 @@ int main(int argc, char **argv)
             signal(SIGXFSZ, argv[i][0] == 'c' ? SIG_DFL : SIG_IGN);
             i++;
         } else if (!strcmp(argv[i], "shut")) {
-            /* a directory takes the card's place, whose name no file can take from it */
-            remove(argv[1]);
-            mkdir(argv[1], 0700);
+            /* a directory that holds another takes the kept card's place, whose name no file can take from it, so
+             * the card can't step aside for the new one */
+            char kept[4096];
+            snprintf(kept, sizeof kept, "%s.old", argv[1]);
+            remove(kept);
+            mkdir(kept, 0700);
+            strcat(kept, "/held");
+            mkdir(kept, 0700);
 #ifdef STORED
         } else if (!strcmp(argv[i], "fail") && i + 1 < argc) {
             failing = atoi(argv[++i]);
@@ -2835,6 +2843,10 @@ class Card(unittest.TestCase):
         cls.built = tempfile.TemporaryDirectory()
         built = Path(cls.built.name)
         (built / 'driver.c').write_text(CARD_DRIVER)
+        # Windows' names for a file's number and its flush, given by this host's
+        (built / 'io.h').write_text('#include <unistd.h>\n#undef fsync\n#undef fileno\n'
+                                    'static inline int _commit(int file) { return fsync(file); }\n'
+                                    'static inline int _fileno(FILE *of) { return fileno(of); }\n')
         compiler = os.environ.get('CC') or shutil.which('clang') or 'cc'
         cls.tool = built / 'card'
         cls.stored = built / 'stored'
@@ -2844,17 +2856,25 @@ class Card(unittest.TestCase):
         # as Windows builds it, where the old card goes before the new one takes its name, on this host's files
         for tool, defines in ((cls.tool, []), (cls.stored, ['-DSTORED']), (cls.windows, ['-D_WIN32']),
                               (cls.windows_stored, ['-D_WIN32', '-DSTORED'])):
-            subprocess.run([compiler, '-std=gnu17', '-O1', f'-I{tools}', f'-I{ROOT / "engine/include"}', *defines,
-                            '-o', tool, built / 'driver.c', tools / 'card.c'], check=True)
+            subprocess.run([compiler, '-std=gnu17', '-O1', f'-I{tools}', f'-I{ROOT / "engine/include"}', f'-I{built}',
+                            *defines, '-o', tool, built / 'driver.c', tools / 'card.c', tools / 'spare.c', '-pthread'],
+                           check=True)
         cls.path = built / 'card.bin'
         cls.fresh = built / 'card.bin.new'
+        cls.kept = built / 'card.bin.old'
+        cls.hurt = built / 'card.bin.damaged'
 
     @classmethod
     def tearDownClass(cls):
         cls.built.cleanup()
 
     def setUp(self):
-        self.fresh.unlink(missing_ok=True)
+        self.alone()
+
+    def alone(self):
+        """no file beside the card, which a run would take in place of one missing or damaged"""
+        for file in (self.fresh, self.kept, self.hurt):
+            file.unlink(missing_ok=True)
 
     def run_card(self, *args, tool=None):
         return subprocess.run([tool or self.tool, self.path, *args], check=True, capture_output=True,
@@ -2868,6 +2888,7 @@ class Card(unittest.TestCase):
     def new_card(self, *files):
         """a new card with each file a save gave it, as name, blocks and fill: its image"""
         self.path.unlink(missing_ok=True)
+        self.alone()
         self.assertEqual(self.commands(*(word for file in files for word in ('save', *file))),
                          ['saved 0'] * len(files))
         return self.path.read_bytes()
@@ -2875,6 +2896,7 @@ class Card(unittest.TestCase):
     def refused(self, image, said, tool=None):
         """the run ends at image with said, and leaves the file as it was"""
         self.path.write_bytes(image)
+        self.alone()
         ran = subprocess.run([tool or self.tool, self.path, 'list'], capture_output=True, text=True)
         self.assertEqual((ran.returncode, ran.stderr), (2, f'sa1: {said}\n'))
         self.assertEqual(self.path.read_bytes(), bytes(image))
@@ -2916,6 +2938,7 @@ class Card(unittest.TestCase):
         image = card_image()
         file_at(image, 1, 'LOW', [5])
         self.path.write_bytes(image)
+        self.alone()
         self.assertEqual(self.commands(*room, 'save', 'REST', '197', '9', *room),
                          ['room 197 5', 'saved 0', 'room 0 0'])
 
@@ -3231,11 +3254,11 @@ class Card(unittest.TestCase):
                 self.failed_writes(tool, ('limit', '65536'), ('limit', 'none'))
 
     def test_a_new_card_that_can_t_take_the_card_s_name_is_removed(self):
-        self.new_card(('A', '2', '10'))
-        self.addCleanup(shutil.rmtree, self.path, ignore_errors=True)
+        before = self.new_card(('A', '2', '10'))
+        self.addCleanup(shutil.rmtree, self.kept, ignore_errors=True)
         self.assertEqual(self.commands('shut', 'save', 'B', '3', '20', 'list', 'load', 'A', '0', '2'),
                          ['saved -192', 'file A 2', 'free 198', 'loaded 0 10 11 238 238'])
-        self.assertEqual((self.path.is_dir(), self.fresh.exists()), (True, False))
+        self.assertEqual((self.path.read_bytes(), self.fresh.exists()), (before, False))
 
     def test_a_save_the_engine_s_storage_refuses_leaves_the_card_and_its_file(self):
         self.failed_writes(self.stored, ('fail', '2'), ('fail', '0'))
@@ -3259,24 +3282,18 @@ class Card(unittest.TestCase):
                 self.assertFalse(self.fresh.exists())
                 self.assertEqual(self.commands('list', tool=tool), ['file A 2', 'file B 3', 'free 195'])
 
-    def test_a_new_card_left_whole_beside_no_card_is_the_card_on_windows(self):
-        # where a write stops there, once the old card has gone and before the new one has its name
-        image = card_image()
-        for tool in (self.windows, self.windows_stored):
+    def test_a_new_card_left_whole_beside_no_card_is_the_card(self):
+        # where a write stops there, once the old card has become the kept one and before the new one has its name
+        image = self.new_card(('GAME_FILE', '2', '7'))
+        for tool in (self.tool, self.stored, self.windows, self.windows_stored):
             with self.subTest(tool=tool.name):
                 self.path.unlink(missing_ok=True)
                 self.fresh.write_bytes(image)
                 ran = subprocess.run([tool, self.path, 'list'], check=True, capture_output=True, text=True)
-                self.assertEqual((ran.stdout.splitlines()[-2:], ran.stderr), (['file GAME_FILE 2', 'free 198'], ''))
-                self.assertEqual((self.path.read_bytes(), self.fresh.exists()), (bytes(image), False))
-        # a host whose rename takes a card's place leaves no card that way, and none is there
-        for tool in (self.tool, self.stored):
-            with self.subTest(tool=tool.name):
-                self.path.unlink(missing_ok=True)
-                self.fresh.write_bytes(image)
-                ran = subprocess.run([tool, self.path, 'list'], check=True, capture_output=True, text=True)
-                self.assertEqual((ran.stdout.splitlines()[-1], ran.stderr),
-                                 ('free 200', f'sa1: a new card at {self.path}\n'))
+                self.assertEqual((ran.stdout.splitlines()[-2:], ran.stderr),
+                                 (['file GAME_FILE 2', 'free 198'],
+                                  f'sa1: the card at {self.path} was missing, and is now its newest copy\n'))
+                self.assertEqual((self.path.read_bytes(), self.fresh.exists()), (image, False))
 
     def test_a_part_of_a_card_beside_no_card_is_none(self):
         damaged = card_image()
@@ -3284,6 +3301,7 @@ class Card(unittest.TestCase):
         for left in (card_image()[:65536], damaged):
             with self.subTest(bytes=len(left)):
                 self.path.unlink(missing_ok=True)
+                self.alone()
                 self.fresh.write_bytes(left)
                 ran = subprocess.run([self.windows, self.path, 'save', 'NEW_FILE', '2', '7', 'list'], check=True,
                                      capture_output=True, text=True)
@@ -3308,11 +3326,13 @@ class Card(unittest.TestCase):
                 struct.pack_into('<H', image, at, chosen.choice((0, 1, 2, 13, 200, 241, 253, 254, 255, END, FREE, BAD,
                                                                  chosen.randrange(256), chosen.randrange(65536))))
             self.path.write_bytes(image)
+            self.alone()
             with self.subTest(n=n):
                 first = subprocess.run([self.tool, self.path, *saves], capture_output=True).returncode
                 self.assertIn(first, (0, 2))
                 if first == 0:
                     mounted += 1
+                    self.alone()
                     self.assertEqual(subprocess.run([self.tool, self.path, 'list'], capture_output=True).returncode, 0)
         # the seed's cards are of both kinds
         self.assertTrue(8 < mounted < 40, mounted)
@@ -5275,6 +5295,7 @@ class Symbols(unittest.TestCase):
 # nobody. the run's report, the hooks' end and play.c's close each print a
 # line
 EXIT_DRIVER = r"""
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -5296,6 +5317,16 @@ void native_play_close(void)
 {
     puts("closed");
 }
+/* what a vsync calls of the settings panel, which never opens here, of the
+ * pad and of the music, and the debug build's own step */
+static const void *(*native_panel_draw)(const void *);
+static uint32_t native_pad_held(void) { return 0; }
+static uint32_t native_pad_poll(void) { return 0; }
+static int sa1_panel_vsync(uint32_t held) { (void)held; return 0; }
+static const void *sa1_panel_view(void) { return NULL; }
+static void sa1_panel_abort(void) { }
+static void ADXT_ExecServer(void) { }
+static void sa1_debug_vsync(void) { }
 """
 EXIT_MAIN = r"""
 /* the game's exit, and what its caller does next */
@@ -5333,15 +5364,15 @@ static void sa1_trace(FILE *to) { (void)to; }
 
 class Exit(unittest.TestCase):
     def test_the_games_exit_ends_the_run_inside_its_call_and_closes_play_once(self):
-        # runner.c's end_run, syBtExit and native_vsync, as they stand, under a game whose step or whose vsync
+        # runner.c's end_run, syBtExit, vsync_pass and native_vsync, as they stand, under a game whose step or whose vsync
         # function calls syBtExit. The call is the run's end: the report, the hooks' end and play.c's close come
         # once each, in that order, and neither the caller's next line nor a later step runs. An exit the player
         # asks for ends with 0, and one under the game's flag of a disc error ends with 2. An exit in the vsync
         # that would end the run's FRAMES closes once too, and a run nobody leaves ends at its FRAMES with 0
         runner = (ROOT / 'engine/native/runner.c').read_text()
         bodies = [re.search(rf'(?ms)^(?:static )?void {name}\([^;{{]*\)\n{{.*?^}}\n', runner)
-                  for name in ('end_run', 'syBtExit', 'native_vsync')]
-        self.assertNotIn(None, bodies, 'runner.c defines end_run, syBtExit and native_vsync')
+                  for name in ('end_run', 'syBtExit', 'vsync_pass', 'native_vsync')]
+        self.assertNotIn(None, bodies, 'runner.c defines end_run, syBtExit, vsync_pass and native_vsync')
         end = "the hooks' end\nclosed\n"
         left, failed = 'the game left', 'the game left at a disc error'
         compiler = os.environ.get('CC') or shutil.which('clang') or 'cc'

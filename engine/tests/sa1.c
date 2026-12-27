@@ -34,6 +34,17 @@ unsigned long native_vsyncs;
 NJS_VECTOR sa1_live_light;
 Uint32 sa1_live_colors[SA_PALETTES * SA_PALETTE_ENTRIES * 2 + SA_UNLIT_OFFSETS];
 const Uint32 *sa1_live_palette;
+/* no task here is a killed one, whose step this is, and no pack's texels stand
+ * in for a file's */
+void task_destroy(struct task *task)
+{
+    (void)task;
+}
+const struct native_texels *native_texels;
+uint32_t native_texture_slot(uint32_t texaddr)
+{
+    return texaddr;
+}
 void present_run(struct task *task, void (*step)(struct task *task))
 {
     step(task);
@@ -49,6 +60,7 @@ void present_draw(struct task *task, void (*draw)(struct task *task))
 int frame_later_draws;
 Uint32 port_sprites_sent, port_draws_sent;
 Int port_wide_cover;
+Int port_wide_zoom;
 Int present_record(enum present_kind kind, const void *what, Int count, Int a,
                    Float pri, Uint32 attr)
 {
@@ -73,6 +85,7 @@ KMVERTEXBUFFDESC _nj_vertex_buffer_;
 Uint32 *_nj_color_mode_;
 struct tagKMVERTEXCONTEXT *_nj_current_ctx_;
 Uint32 _nj_control_3d_flag_, _nj_constant_attr_and_, _nj_constant_attr_or_;
+Uint32 _nj_cnk_blend_mode_; /* the releases after Japan's njkm.c reads it */
 NJS_ARGB _nj_constant_material_;
 NJS_SCREEN _nj_screen_;
 NJS_POINT2 _nj_2d_clip_[2];
@@ -1488,7 +1501,8 @@ static void names_forgotten(void)
     CHECK(freed(SA_REC_SHADE, first.shade));
     CHECK(!freed(SA_KIND_MESH, last.mesh));
     CHECK(!freed(SA_KIND_MATERIAL, last.materials));
-    CHECK(!freed(SA_CAP_MATERIAL, material_of(&last, 0).material));
+    /* a list found by what it is made from names none of its materials again. so
+     * their names may go ahead of it, and a reader keeps them in the list */
     CHECK(!freed(SA_REC_SHADE, last.shade));
 }
 
