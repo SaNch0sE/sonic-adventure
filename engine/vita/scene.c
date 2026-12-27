@@ -1,4 +1,5 @@
 #include "scene.h"
+#include "../sa1/rules.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -87,7 +88,7 @@ static void *ids_take(struct ids *t, uint32_t id)
 }
 
 /* ---- a mesh: an NJS_MODEL in the record's bytes, as the SH-4 lays it out ---- */
-enum { MODEL_SIZE = 40, SET_SIZE = 24, STRIP_REVERSED = 0x8000, STRIP_COUNT = 0x7fff, MATERIAL_ID = 0x3fff };
+enum { MODEL_SIZE = 40, SET_SIZE = 24, STRIP_REVERSED = 0x8000 };
 
 static uint16_t u16(const uint8_t *at) { uint16_t v; memcpy(&v, at, 2); return v; }
 static uint32_t u32(const uint8_t *at) { uint32_t v; memcpy(&v, at, 4); return v; }
