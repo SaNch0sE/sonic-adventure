@@ -34,7 +34,7 @@ def image_path(name):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(prog='gamedata_cover', description=__doc__.split('\n\n')[0])
     parser.add_argument('full')
     parser.add_argument('stand_in')
     parser.add_argument('--nm', default='arm-vita-eabi-nm')

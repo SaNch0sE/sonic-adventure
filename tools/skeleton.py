@@ -3,10 +3,12 @@ under OUT. text.inc and values.inc take build/stub's, whose placeholders already
 
     python3 tools/skeleton.py OUT
 """
+import argparse
 import re
-import shutil
 import sys
 from pathlib import Path
+
+from tool import fail
 
 # a number no identifier holds: a float in hex or decimal, or an integer, with its suffix
 NUMBER = re.compile(r'(?<![\w.])(?:0[xX][0-9a-fA-F]*\.?[0-9a-fA-F]*(?:[pP][-+]?\d+)?|\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?)[uUlLfF]*(?![\w.])')
@@ -90,8 +92,12 @@ def initializers(text):
     return ''.join(out)
 
 
-def main(out):
-    out, written = Path(out), 0
+def main(argv):
+    parser = argparse.ArgumentParser(prog='skeleton', description=__doc__.split('\n\n')[0])
+    parser.add_argument('out', metavar='OUT', type=Path)
+    out, written = parser.parse_args(argv).out, 0
+    if not Path('build/gen').is_dir():
+        fail('build/gen: No such file or directory')
     for source in Path('build/gen').rglob('*.inc'):
         target = out / source.relative_to('build/gen')
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -113,4 +119,4 @@ def main(out):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    main(sys.argv[1:])

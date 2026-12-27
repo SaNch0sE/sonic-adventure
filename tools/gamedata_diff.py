@@ -13,13 +13,14 @@ import subprocess
 import sys
 from bisect import bisect_right
 
+from tool import content, fail
+
 
 def sections(path):
     """Each allocated section with bytes in the file: name -> (address, offset, size)."""
-    with open(path, 'rb') as f:
-        data = f.read()
+    data = content(path)
     if data[:4] != b'\x7fELF' or data[4] != 1:
-        sys.exit(f'{path}: no 32-bit ELF')
+        fail(f'{path}: no 32-bit ELF')
     shoff, = struct.unpack_from('<I', data, 0x20)
     shentsize, shnum, shstrndx = struct.unpack_from('<HHH', data, 0x2e)
     heads = [struct.unpack_from('<IIIIIIIIII', data, shoff + i * shentsize) for i in range(shnum)]
@@ -40,7 +41,11 @@ def sections(path):
 def symbols(nm, path):
     """Sorted (address, size, name) of the link's sized symbols."""
     rows = []
-    for line in subprocess.run([nm, '-S', '-n', path], capture_output=True, text=True, check=True).stdout.splitlines():
+    try:
+        listed = subprocess.run([nm, '-S', '-n', path], capture_output=True, text=True, check=True).stdout
+    except OSError as error:
+        fail(f"{nm}: can't run it: {error.strerror}")
+    for line in listed.splitlines():
         parts = line.split()
         if len(parts) == 4:
             rows.append((int(parts[0], 16), int(parts[1], 16), parts[3]))
@@ -48,7 +53,7 @@ def symbols(nm, path):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(prog='gamedata_diff', description=__doc__.split('\n\n')[0])
     parser.add_argument('full')
     parser.add_argument('stand_in')
     parser.add_argument('--nm', default='arm-vita-eabi-nm')
@@ -57,11 +62,11 @@ def main(argv):
     full, full_sections = sections(args.full)
     stand, stand_sections = sections(args.stand_in)
     if full_sections.keys() != stand_sections.keys():
-        sys.exit(f'the sections differ: {sorted(full_sections.keys() ^ stand_sections.keys())}')
+        fail(f'the sections differ: {sorted(full_sections.keys() ^ stand_sections.keys())}')
     for name in full_sections:
         a, b = full_sections[name], stand_sections[name]
         if (a[0], a[2]) != (b[0], b[2]):
-            sys.exit(f'{name}: at {a[0]:#x}, {a[2]} bytes in the full link; at {b[0]:#x}, {b[2]} in the stand-in\'s')
+            fail(f'{name}: at {a[0]:#x}, {a[2]} bytes in the full link; at {b[0]:#x}, {b[2]} in the stand-in\'s')
     rows = symbols(args.nm, args.full)
     starts = [r[0] for r in rows]
     for name, (address, offset, size) in sorted(full_sections.items(), key=lambda kv: kv[1][0]):

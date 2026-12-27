@@ -24,6 +24,7 @@ RECIPE, little-endian:
     per pointer: link address, link-time value (4 bytes each)
 """
 
+import argparse
 import re
 import struct
 import sys
@@ -33,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from gamedata_diff import sections  # noqa: E402
 import config  # noqa: E402
-from tool import content  # noqa: E402
+from tool import content, fail  # noqa: E402
 
 MASK = 0x1fffffff
 R_ARM_ABS32 = 2
@@ -65,8 +66,7 @@ def image_bytes(name):
 
 def pointer_words(path):
     """The link addresses of every word an ABS32 relocation writes in an allocated section."""
-    with open(path, 'rb') as f:
-        data = f.read()
+    data = content(path)
     shoff, = struct.unpack_from('<I', data, 0x20)
     shentsize, shnum, _ = struct.unpack_from('<HHH', data, 0x2e)
     heads = [struct.unpack_from('<IIIIIIIIII', data, shoff + i * shentsize) for i in range(shnum)]
@@ -201,10 +201,10 @@ def make(full_path, stand_path, out):
 
 
 def read(path):
-    data = Path(path).read_bytes()
+    data = content(path)
     magic, version, count, copy_count, word_count = struct.unpack_from('<4sIIII', data)
     if magic != b'SARC' or version != 1:
-        sys.exit(f'{path}: no recipe')
+        fail(f'{path}: no recipe')
     at = 20
     images = []
     for _ in range(count):
@@ -231,7 +231,7 @@ def check(recipe, stand_path, full_path):
         k = bisect_right(starts, address) - 1
         start, offset, size = spans[k]
         if not start <= address and address + length <= start + size:
-            sys.exit(f'{address:#x}+{length} lies in no section')
+            fail(f'{address:#x}+{length} lies in no section')
         return offset + address - start
 
     loaded = {}
@@ -239,7 +239,7 @@ def check(recipe, stand_path, full_path):
         stem = name[:-4].lower() if name != '1ST_READ.BIN' else '1st_read'
         image = image_bytes(stem)
         if len(image) != size:
-            sys.exit(f'{name}: {len(image)} bytes, where the recipe has {size}')
+            fail(f'{name}: {len(image)} bytes, where the recipe has {size}')
         loaded[len(loaded)] = image
     for address, index, there, length in copies:
         at = file_offset(address, length)
@@ -271,7 +271,7 @@ def segments(path):
         if kind == 1:
             loads.append((vaddr, vaddr + memsz))
     if len(loads) != 2:
-        sys.exit(f'{path}: {len(loads)} loaded segments, where the loader takes 2')
+        fail(f'{path}: {len(loads)} loaded segments, where the loader takes 2')
     return sorted(loads)
 
 
@@ -282,13 +282,13 @@ def bake(recipe, stand_path, out):
     anchors = {name: at for at, _, name in symbols(os.environ.get('NM', 'arm-vita-eabi-nm'), stand_path)
                if name in ('gamedata_text_anchor', 'gamedata_data_anchor')}
     if len(anchors) != 2:
-        sys.exit(f'{stand_path}: no gamedata anchors')
+        fail(f'{stand_path}: no gamedata anchors')
     (text_lo, text_hi), (data_lo, data_hi) = segments(stand_path)
     loaded = []
     for name, size in images:
         image = image_bytes(name[:-4].lower() if name != '1ST_READ.BIN' else '1st_read')
         if len(image) != size:
-            sys.exit(f'{name}: {len(image)} bytes, where the recipe has {size}')
+            fail(f'{name}: {len(image)} bytes, where the recipe has {size}')
         loaded.append(image)
     # copies that meet join into one run
     runs = []
@@ -308,13 +308,24 @@ def bake(recipe, stand_path, out):
     print(f'{out}: {len(runs)} runs of {sum(len(p) for _, p in runs)} bytes, {len(words)} pointers')
 
 
+def main(argv):
+    parser = argparse.ArgumentParser(prog='recipe', description=__doc__.split('\n\n')[0])
+    modes = parser.add_subparsers(dest='mode', required=True, metavar='MODE')
+    for mode, files, told in (('make', ('full', 'stand_in', 'recipe'), 'write the recipe from the two links'),
+                              ('check', ('recipe', 'stand_in', 'full'), 'apply it, and fail where a byte differs'),
+                              ('bake', ('recipe', 'stand_in', 'gamedata'), "write the program's data file")):
+        taken = modes.add_parser(mode, help=told, prog='recipe',
+                                 usage=' '.join(('recipe', mode, *(name.upper() for name in files))))
+        for name in files:
+            taken.add_argument(name, metavar=name.upper())
+    args = parser.parse_args(argv)
+    if args.mode == 'make':
+        make(args.full, args.stand_in, args.recipe)
+    elif args.mode == 'bake':
+        bake(args.recipe, args.stand_in, args.gamedata)
+    elif check(args.recipe, args.stand_in, args.full):
+        sys.exit(1)
+
+
 if __name__ == '__main__':
-    if len(sys.argv) == 5 and sys.argv[1] == 'bake':
-        bake(*sys.argv[2:])
-        sys.exit(0)
-    if len(sys.argv) == 5 and sys.argv[1] == 'make':
-        make(*sys.argv[2:])
-    elif len(sys.argv) == 5 and sys.argv[1] == 'check':
-        sys.exit(1 if check(*sys.argv[2:]) else 0)
-    else:
-        sys.exit(__doc__)
+    main(sys.argv[1:])
