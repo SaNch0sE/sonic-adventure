@@ -173,6 +173,46 @@ static uint32_t beside_wrong(uint32_t *own, uint32_t *seen)
     return wrong;
 }
 
+/* a shadow a little above a tilted floor lies on it. one under it, high over it, or beside a wall it passes through does
+ * not. it returns the wrong answers */
+static uint32_t under_wrong(uint32_t *own)
+{
+    uint32_t wrong = 0;
+
+    *own = 0;
+    for (int n = 0; n < 20000; n++) {
+        const float turn = some(0.2F, 1.4F), c = cosf(turn), s = sinf(turn), high = some(10, 200);
+        const float lift = some(0.002F, 0.1F) * high, x = some(-50, 50), z = some(high, high * 3), wide = some(1, 5);
+        const float flat[3][2] = {{-900, -300}, {900, -200}, {0, 1500}};
+        const float spot[4][2] = {{x - wide, z - wide}, {x + wide, z - wide}, {x - wide, z + wide}, {x + wide, z + wide}};
+        float floor_at[3][3], on[4][3], below[4][3], over[4][3], through[4][3], key = 0, mean = 0;
+
+        for (int i = 0; i < 3; i++) {
+            floor_at[i][0] = flat[i][0];
+            floor_at[i][1] = -high * c + flat[i][1] * s;
+            floor_at[i][2] = high * s + flat[i][1] * c;
+            mean += floor_at[i][2] / 3;
+        }
+        for (int i = 0; i < 4; i++) {
+            const float up[4] = {lift, -lift, high * 0.4F, i & 1 ? lift : -lift};
+            float(*const to[4])[3] = {on, below, over, through};
+
+            for (int k = 0; k < 4; k++) {
+                to[k][i][0] = spot[i][0];
+                to[k][i][1] = (up[k] - high) * c + spot[i][1] * s;
+                to[k][i][2] = (high - up[k]) * s + spot[i][1] * c;
+            }
+            key += on[i][2] / 4;
+        }
+        *own += mean < key; /* the floor would be drawn over it */
+        wrong += !cut_under((const float(*)[3])floor_at, (const float(*)[3])on, 4);
+        wrong += cut_under((const float(*)[3])floor_at, (const float(*)[3])below, 4);
+        wrong += cut_under((const float(*)[3])floor_at, (const float(*)[3])over, 4);
+        wrong += cut_under((const float(*)[3])floor_at, (const float(*)[3])through, 4);
+    }
+    return wrong;
+}
+
 int main(void)
 {
     static struct cut_point points[CUT_POINTS];
@@ -233,5 +273,8 @@ int main(void)
     printf("cut_hides: %u wrong of 9\n", hides);
     uint32_t own, seen, beside = beside_wrong(&own, &seen);
     printf("cut_beside: %u wrong of %u places beside a sheet, %u by the triangle's own depth\n", beside, seen, own);
-    return beside || !own || hides || turn || thick || place || uv || area || edge || twice;
+    uint32_t drawn_over, under = under_wrong(&drawn_over);
+    printf("cut_under: %u wrong of 80000, %u of 20000 floors nearer than their shadow by the triangle's own depth\n", under,
+           drawn_over);
+    return under || !drawn_over || beside || !own || hides || turn || thick || place || uv || area || edge || twice;
 }

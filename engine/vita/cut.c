@@ -50,6 +50,23 @@ int cut_sheet(const float at[3][3], float n[3])
     return 1;
 }
 
+int cut_under(const float at[3][3], const float (*corner)[3], uint32_t count)
+{
+    float n[3];
+
+    if (!cut_sheet(at, n)) {
+        return 0;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        const float past = n[0] * corner[i][0] + n[1] * corner[i][1] + n[2] * corner[i][2];
+
+        if (past > 1.0002F || past < 1.0F - CUT_LIFT) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 _Static_assert(sizeof(struct cut_point) == 48, "a cut's point is three vectors");
 
 /* the point f of the way from a to b */

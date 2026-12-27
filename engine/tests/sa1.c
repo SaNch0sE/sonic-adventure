@@ -716,6 +716,31 @@ static void what_the_call_sent(void)
     CHECK(!(draw_of(before + 7).flags & SA_DRAW_OUT));
 }
 
+/* the game's round shadow, by whose model a draw is told for one */
+NJS_OBJECT shadow_object[1];
+
+static void shadow_marked(void)
+{
+    static NJS_MODEL shadow;
+    int before = 0;
+
+    __wrap_frame_wait();
+    read_file();
+    while (record(SA_REC_DRAW, before)) {
+        before++;
+    }
+    reset();
+    shadow = model;
+    shadow_object->model = &shadow;
+    draw_model(&shadow);
+    draw_model(&model);
+    __wrap_frame_wait();
+    read_file();
+    CHECK(draw_of(before).flags == SA_DRAW_SHADOW);
+    CHECK(draw_of(before + 1).flags == 0);
+    shadow_object->model = NULL;
+}
+
 /* njDrawPolygon's strip, as the adapter records it. its depth is the one 1/z
  * stands for, or 1 where 1/z is 0 */
 static void screen_strip(void)
@@ -2860,6 +2885,7 @@ int main(int argc, char **argv)
     state_at_the_call();
     state_left_behind();
     what_the_call_sent();
+    shadow_marked();
     borrowed_data();
     names_forgotten();
     textures_of_files();

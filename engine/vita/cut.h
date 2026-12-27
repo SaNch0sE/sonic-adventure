@@ -70,6 +70,11 @@ static inline float cut_beside(float z, float *least, const int32_t past[3], con
     }
     return z;
 }
+/* whether a shadow, count corners of it as the GPU sees them, lies on the triangle at: all of it on the eye's side of the
+ * triangle's plane, and no higher than CUT_LIFT of the eye's own height over it. a floor so under a shadow is to be drawn
+ * first, wherever the middle of its triangle lies */
+#define CUT_LIFT 0.15F
+int cut_under(const float at[3][3], const float (*corner)[3], uint32_t count);
 /* whether a see-through set hides what lies behind it: blended by its alpha, which is 254 of 255 or more, under no
  * texture or one of format (texels.h) with no alpha of its own. the title's water is so, 4,000 triangles at 254. drawn
  * as the opaque are, it differs by a step of a color at most, and the sort never sees it. alpha is what the set's points

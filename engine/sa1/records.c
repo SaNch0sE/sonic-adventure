@@ -16,6 +16,7 @@
 #include "live.h"
 #include "native.h"
 #include "ninja/njkamui.h"
+#include "object/models.h"
 #include "play_math.h"
 #include "sa1.h"
 
@@ -2017,6 +2018,9 @@ static void parts_settle(int kept)
     parts_drawn_count = 0;
 }
 
+/* a test's slice has no shadow */
+#pragma weak shadow_object
+
 /* the pictures between two whole records of a model out of view, in the plain
  * mode. its reader draws none of those, and in a field they are most of the
  * models: 1300 of 1640 among Mystic Ruins' grass. one in OUT_EVERY keeps the
@@ -2059,6 +2063,9 @@ void sa1_record_model(const NJS_MODEL *model, uint8_t mode,
     if (!model_draw(model, mode, &state, &draw, &reads)) {
         picture_lost++;
         return;
+    }
+    if (shadow_object && model == shadow_object->model) {
+        flags |= SA_DRAW_SHADOW;
     }
     draw.flags = flags;
     /* the task is born to a reader by its first draw, a part's too */

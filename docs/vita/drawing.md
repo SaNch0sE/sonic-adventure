@@ -100,6 +100,12 @@ One slab of the sea is up to an eighth of its distance thick, while the ground o
 
 But a sea is flat, and that settles it: a triangle wholly past the water's plane, seen from the eye, goes before all the water it is seen through, and one wholly on the near side goes after. It takes one dot product for each corner (`cut_beside` in [`cut.c`](../../engine/vita/cut.c)). Any flat meshset that needs cutting counts as such a sheet, up to eight a picture, so pools have it too. Triangles far from the plane are left alone, as their own depth is right. The ones that cross the plane, as the sand does at the waterline, keep their own depth as well.
 
+### Shadows on glass
+
+The game's round shadows are two small triangles, 0.3 units over the floor. On a solid floor nothing can go wrong. On a see-through one, such as the Egg Carrier's green glass, both go through the sort, and the middle of a large glass triangle says nothing about the place where the shadow lies. As the camera moved, the glass went over the shadow in one picture and under it in the next, and the shadow blinked.
+
+Here too the plane settles it. The game draws every such shadow with one model, so its draws carry a mark (`SA_DRAW_SHADOW`). A see-through triangle whose plane lies just under a whole shadow, by up to 15% of the eye's height over it, goes before that shadow (`cut_under`). The floor moves back, and not the shadow forward, since the shadow would then pass the feet that stand on it.
+
 This is close to the Dreamcast's result, not equal to it. Two see-through triangles that cross each other can still blend in the wrong order.
 
 ## 60 fps

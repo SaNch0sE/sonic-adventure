@@ -389,7 +389,9 @@ enum {
     /* the mesh, a resource, is one the game's code wrote. a backend that
      * keeps a scene keeps a copy of it, as of a payload. it names the mesh
      * by its shape */
-    SA_DRAW_WRITTEN = 0x2
+    SA_DRAW_WRITTEN = 0x2,
+    /* the round shadow the game lays on a floor. 0x4 is SA_DRAW_MOVING */
+    SA_DRAW_SHADOW = 0x8
 };
 typedef struct sa_draw {
     sa_record_head head;

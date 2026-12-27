@@ -45,7 +45,7 @@ int gxm_gpu_time;
 static struct {
     uint32_t pictures, draws, sets, shaders, errors, palettes;
     uint32_t lights, sprites, strips, pink; /* the CPU's, and sets whose texture is lacking */
-    uint32_t runs, sorted, pieces, cut, hiding, off, sheets, beside;
+    uint32_t runs, sorted, pieces, cut, hiding, off, sheets, beside, shades, under;
     uint32_t made; /* textures made on core 1 */
     unsigned long long reading, swapping, making, drawing_ms, resting;
     unsigned long long finishing; /* gxm_gpu_time's waits */
@@ -610,6 +610,16 @@ static struct sheet {
     int16_t box[4];
 } sheets[SHEETS];
 static uint32_t sheet_count;
+/* the picture's shadows (SA_DRAW_SHADOW): each one's corners as the GPU sees them, where it lies on the screen, and the
+ * farthest place its triangles take in the blend list */
+#define SHADES 64
+#define SHADE_CORNERS 8
+static struct shade {
+    float at[SHADE_CORNERS][3], z;
+    uint32_t corners;
+    int16_t box[4];
+} shades[SHADES];
+static uint32_t shade_count;
 /* triangles drawn by one call. a triangle joins an earlier batch of its look where nothing between them touches it */
 #define BATCHES 8192
 #define BACK 32 /* how many batches it looks back over */
@@ -722,7 +732,7 @@ static void on_picture(const sa_cap_picture *p)
 
     frame_used = 0;
     run_count = look_count = item_count = points_count = solid_count = solid_used = 0;
-    laid_count = laid_point_count = sheet_count = 0;
+    laid_count = laid_point_count = sheet_count = shade_count = 0;
     memset(look_places, 0, sizeof look_places);
     memset(&now, 0, sizeof now);
     uniforms_last = NULL;
@@ -1112,6 +1122,74 @@ static void sheets_apply(void)
     told.sheets += sheet_count;
 }
 
+static int32_t least(int32_t a, int32_t b)
+{
+    return a < b ? a : b;
+}
+
+static int32_t most(int32_t a, int32_t b)
+{
+    return a > b ? a : b;
+}
+
+/* a see-through floor under a shadow goes before it. by the middle of its triangle, one that reaches far toward the eye
+ * goes after, and hides the shadow in some pictures and not in others: Amy's last scene, on the Egg Carrier's glass */
+static void shades_apply(void)
+{
+    int16_t all[4] = {INT16_MAX, INT16_MAX, INT16_MIN, INT16_MIN};
+    float farthest = 0;
+
+    if (!shade_count) {
+        return;
+    }
+    for (uint32_t k = 0; k < shade_count; k++) {
+        for (int j = 0; j < 2; j++) {
+            all[j] = (int16_t)least(all[j], shades[k].box[j]);
+            all[j + 2] = (int16_t)most(all[j + 2], shades[k].box[j + 2]);
+        }
+        farthest = fmaxf(farthest, shades[k].z);
+    }
+    for (uint32_t i = 0; i < laid_count; i++) {
+        const struct laid *p = &laid[i];
+
+        for (uint32_t t = p->item; t < p->item + p->items; t++) {
+            float at[3][3];
+            int placed = 0;
+
+            if (places[t].z > farthest || !touch(items[t].box, all)) {
+                continue;
+            }
+            for (uint32_t k = 0; k < shade_count; k++) {
+                if (places[t].z > shades[k].z || !touch(items[t].box, shades[k].box)) {
+                    continue;
+                }
+                for (int c = 0; c < 3 && !placed; c++) {
+                    const uint32_t v = items[t].index[c] - p->first;
+
+                    if (v >= p->vertices) {
+                        break;
+                    }
+                    for (int j = 0; j < 3; j++) {
+                        const float *row = p->rows[j], *from = p->from ? p->from[v].at : NULL;
+
+                        at[c][j] = from ? row[0] * from[0] + row[1] * from[1] + row[2] * from[2] + row[3]
+                                        : laid_points[p->point + v][j];
+                    }
+                    placed = c == 2;
+                }
+                if (!placed) {
+                    break;
+                }
+                if (cut_under((const float(*)[3])at, (const float(*)[3])shades[k].at, shades[k].corners)) {
+                    places[t].z = shades[k].z * 1.0001F;
+                    told.under++;
+                }
+            }
+        }
+    }
+    told.shades += shade_count;
+}
+
 /* the solid pixels of see-through models, a draw for each look. it returns the indices' end */
 static uint16_t *solids_put(const void *base, uint16_t *index)
 {
@@ -1156,6 +1234,7 @@ static void the_rest(void)
     }
     index = solids_put(base, index);
     sheets_apply();
+    shades_apply();
     count = batches_make(places_sort());
     for (uint32_t i = 0; i < count; i++) {
         const struct batch *b = &batches[i];
@@ -1290,16 +1369,6 @@ static void place_all(const float u[UNIFORMS][4], const struct scene_vertex *v, 
     }
 }
 
-static int32_t least(int32_t a, int32_t b)
-{
-    return a < b ? a : b;
-}
-
-static int32_t most(int32_t a, int32_t b)
-{
-    return a > b ? a : b;
-}
-
 static float float_of(int32_t bits)
 {
     float f;
@@ -1326,8 +1395,8 @@ static uint32_t vertices_put(const struct scene_vertex *v, uint32_t count, uint3
 }
 
 /* a triangle too deep to sort whole: its pieces. their corners lie at the GPU's near plane or past it */
-/* sheet: it is of one, and lies beside none */
-static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corner[3], uint32_t look, uint32_t own, int sheet)
+/* alone: it is of a sheet or a shadow, and lies beside none */
+static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corner[3], uint32_t look, uint32_t own, int alone)
 {
     static struct cut_point points[CUT_POINTS];
     static struct cut_piece pieces[CUT_PIECES];
@@ -1351,7 +1420,7 @@ static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corne
         return;
     }
     first = (uint32_t)((const uint8_t *)to - frame_memory[frame % FRAMES]) / (uint32_t)sizeof *to;
-    if (!sheet && laid_count < LAID && laid_point_count + used <= LAID_POINTS) {
+    if (!alone && laid_count < LAID && laid_point_count + used <= LAID_POINTS) {
         kept = &laid[laid_count++];
         *kept = (struct laid){.item = item_count, .first = first, .vertices = used, .point = laid_point_count};
         for (uint32_t i = 0; i < used; i++) {
@@ -1427,9 +1496,34 @@ static int sheet_put(const float u[UNIFORMS][4], const struct scene_vertex corne
     return cut_sheet((const float(*)[3])at, sheets[sheet_count].n);
 }
 
-/* solid: the look its solid pixels are drawn in first, or -1 */
+/* the shadow whose places in the list are those from item_from on */
+static void shade_put(const float u[UNIFORMS][4], const struct scene_vertex *vertices, uint32_t count, uint32_t item_from)
+{
+    struct shade *s = &shades[shade_count];
+
+    if (item_count == item_from || count > SHADE_CORNERS || shade_count == SHADES) {
+        return;
+    }
+    s->corners = count;
+    s->z = 0;
+    s->box[0] = s->box[1] = INT16_MAX;
+    s->box[2] = s->box[3] = INT16_MIN;
+    for (uint32_t i = 0; i < count; i++) {
+        place(u, &vertices[i], s->at[i]);
+    }
+    for (uint32_t i = item_from; i < item_count; i++) {
+        s->z = fmaxf(s->z, places[i].z);
+        for (int j = 0; j < 2; j++) {
+            s->box[j] = (int16_t)least(s->box[j], items[i].box[j]);
+            s->box[j + 2] = (int16_t)most(s->box[j + 2], items[i].box[j + 2]);
+        }
+    }
+    shade_count++;
+}
+
+/* solid: the look its solid pixels are drawn in first, or -1. shadow: it is one */
 static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const struct scene_set *set, uint32_t look,
-                      int32_t solid)
+                      int32_t solid, int shadow)
 {
     const struct mesh_copy *copy = copy_of(mesh);
     const uint16_t *k = copy->indices + set->first, *over = k + set->count;
@@ -1470,7 +1564,7 @@ static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const
             const struct scene_vertex corner[3] = {copy->vertices[k[0]], copy->vertices[k[1]], copy->vertices[k[2]]};
 
             sheet = sheet || (flat && sheet_put(u, corner));
-            deep_put(u, corner, look, own, sheet);
+            deep_put(u, corner, look, own, sheet || shadow);
             continue;
         }
         if (item_count == ITEMS) {
@@ -1502,7 +1596,7 @@ static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const
                 box[j + 2] = (int16_t)most(box[j + 2], items[i].box[j + 2]);
             }
         }
-    } else if (first != UINT32_MAX && item_count > item_from && laid_count < LAID) {
+    } else if (!shadow && first != UINT32_MAX && item_count > item_from && laid_count < LAID) {
         struct laid *p = &laid[laid_count++];
 
         *p = (struct laid){.item = item_from, .items = item_count - item_from, .first = first, .vertices = set->vertices,
@@ -1510,6 +1604,9 @@ static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const
         memcpy(p->rows, u[RX], sizeof p->rows);
         memcpy(p->middle, set->middle, sizeof p->middle);
         memcpy(p->reach, set->reach, sizeof p->reach);
+    }
+    if (shadow) {
+        shade_put(u, copy->vertices + set->vertex, set->vertices, item_from);
     }
     if (solid_used > solid_from) {
         struct kept_look *l = &looks[solid];
@@ -1657,7 +1754,8 @@ static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scen
         if (blend) {
             int solid = solid_first(m, sh->fog) && !no_write;
 
-            blend_put(u, mesh, &mesh->sets[i], what, solid ? (int32_t)look_at(m, MANY, sh->fog, sh->depth, 0, 1) : -1);
+            blend_put(u, mesh, &mesh->sets[i], what, solid ? (int32_t)look_at(m, MANY, sh->fog, sh->depth, 0, 1) : -1,
+                      (d->flags & SA_DRAW_SHADOW) != 0);
             continue;
         }
         const void *made = uniforms_put(u);
@@ -2574,9 +2672,9 @@ void gxm_report(void)
     fprintf(stderr, "picture: %u textures, %u KB, %u refused; %u meshes, at most %u, %u KB at most; %u shaders; %u palettes; %u errors\n",
             count, kilobytes, refused, scene_counts.meshes, scene_counts.meshes_most, (unsigned)(pool.peak_in_use / 1024),
             told.shaders, told.palettes, told.errors);
-    fprintf(stderr, "picture: a picture sorted %u triangles, %u cut, in %u batches; %u lay beside %.1f sheets\n", told.sorted / told.pictures,
+    fprintf(stderr, "picture: a picture sorted %u triangles, %u cut, in %u batches; %u lay beside %.1f sheets, %.1f under %.1f shadows\n", told.sorted / told.pictures,
             told.cut / told.pictures, told.pieces / told.pictures, told.beside / told.pictures,
-            (double)told.sheets / told.pictures);
+            (double)told.sheets / told.pictures, (double)told.under / told.pictures, (double)told.shades / told.pictures);
     fprintf(stderr, "picture: %u see-through sets hid what lay behind and drew as the opaque; %u sets a picture lay off the screen\n",
             told.hiding, told.off / told.pictures);
     fprintf(stderr, "picture: the game's core waited %.2f ms a picture\n", (double)gxm_waited / 1000 / told.pictures);
