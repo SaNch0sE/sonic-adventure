@@ -1,10 +1,11 @@
 /* image TRACK FIRST DIR: each file of the disc's root and its folders, read whole through image.c and in pieces, is
- * DIR's. so are two big files read at once on two threads, as a movie's pictures and its sound are. prints the files
- * it held */
+ * DIR's. so are two big files read at once on two threads, as a movie's pictures and its sound are, and a file whose
+ * track's handle is lost half way, as the Vita's sleep loses it. prints the files it held */
 #include <dirent.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "../vita/image.h"
 
@@ -110,6 +111,46 @@ static int read_two(const char *host)
     return t[0].same && t[1].same;
 }
 
+/* close the process's handles of path, under the streams that hold them. returns how many */
+static int lose(const char *path)
+{
+    char real[4096], link[64], to[4096];
+    int lost = 0;
+
+    if (!realpath(path, real)) {
+        return 0;
+    }
+    for (int fd = 3; fd < 256; fd++) {
+        ssize_t length;
+
+        snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+        if ((length = readlink(link, to, sizeof to - 1)) > 0) {
+            to[length] = 0;
+            lost += !strcmp(to, real) && !close(fd);
+        }
+    }
+    return lost;
+}
+
+static int read_after_loss(const char *track, const char *host)
+{
+    static char x[300000], y[300000];
+    char name[4096];
+    FILE *a = image_fopen("SONICAD/AMY.ADX", "rb"), *b;
+    int same;
+
+    snprintf(name, sizeof name, "%s/SONICAD/AMY.ADX", host);
+    b = fopen(name, "rb");
+    same = a && b && fread(x, 1, sizeof x, a) == sizeof x && fread(y, 1, sizeof y, b) == sizeof y;
+    same = same && lose(track) == 1;
+    same = same && fread(x, 1, sizeof x, a) == sizeof x && fread(y, 1, sizeof y, b) == sizeof y &&
+           !memcmp(x, y, sizeof x);
+    printf("after a lost handle: %s\n", same ? "same" : "differs");
+    if (a) fclose(a);
+    if (b) fclose(b);
+    return same;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 4 || !image_open(argv[1], (unsigned)atoi(argv[2]))) {
@@ -117,5 +158,5 @@ int main(int argc, char **argv)
     }
     walk("", argv[3]);
     printf("%d files, %d differ\n", files, wrong);
-    return !files || wrong || !read_two(argv[3]);
+    return !files || wrong || !read_two(argv[3]) || !read_after_loss(argv[1], argv[3]);
 }

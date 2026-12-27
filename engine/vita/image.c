@@ -11,6 +11,7 @@
 #include <psp2/kernel/threadmgr.h>
 #else
 #include <pthread.h>
+#include <unistd.h>
 #endif
 
 #define RAW 2352
@@ -19,6 +20,10 @@
 /* the raw sectors one read of the track takes */
 #define STEP 64
 #define FOLDERS 16
+/* a failed read's tries on the track opened again, and the waits, of WAIT microseconds, for a card that isn't back */
+#define TRIES 3
+#define WAITS 20
+#define WAIT 100000
 
 struct record {
     uint32_t sector, size;
@@ -40,6 +45,7 @@ struct stream {
 };
 
 static FILE *track;
+static char track_path[600]; /* disc.c's length */
 static unsigned track_first;
 static struct image_folder folders[FOLDERS];
 static struct record root;
@@ -54,11 +60,48 @@ unsigned long image_reads, image_bytes;
 static SceKernelLwMutexWork lock;
 #define LOCK() sceKernelLockLwMutex(&lock, 1, NULL)
 #define UNLOCK() sceKernelUnlockLwMutex(&lock, 1)
+#define SLEEP(us) sceKernelDelayThread(us)
 #else
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 #define LOCK() pthread_mutex_lock(&lock)
 #define UNLOCK() pthread_mutex_unlock(&lock)
+#define SLEEP(us) usleep(us)
 #endif
+
+/* open the track. unbuffered, as take_locked reads into raw[] */
+static int track_open(void)
+{
+    if ((track = fopen(track_path, "rb"))) {
+        setvbuf(track, NULL, _IONBF, 0);
+    }
+    return track != NULL;
+}
+
+/* count raw sectors from the track's sector at on. the Vita's sleep ends the handles an app holds, and each read
+ * after it fails, so a failed read opens the track again. the card itself may come back a moment after the app */
+static int read_raw(uint32_t at, void *raw, uint32_t count)
+{
+    for (int tries = 0, waits = 0;;) {
+        if (track && !fseek(track, (long)(at * (long long)RAW), SEEK_SET) && fread(raw, RAW, count, track) == count) {
+            if (tries) {
+                fprintf(stderr, "disc: read again after %d tries and %d waits\n", tries, waits);
+            }
+            return 1;
+        }
+        if (tries++ == TRIES) {
+            return 0;
+        }
+        if (track) {
+            fclose(track);
+        }
+        while (!track_open()) {
+            if (waits++ == WAITS) {
+                return 0;
+            }
+            SLEEP(WAIT);
+        }
+    }
+}
 
 /* size bytes of the disc's data from byte from of sector on, 1 where all came */
 static int take_locked(uint32_t sector, uint32_t from, void *to, uint32_t size)
@@ -75,8 +118,7 @@ static int take_locked(uint32_t sector, uint32_t from, void *to, uint32_t size)
         if (count > STEP) {
             count = STEP;
         }
-        if (sector < track_first || fseek(track, (long)((sector - track_first) * (long long)RAW), SEEK_SET) ||
-            fread(raw, RAW, count, track) != count) {
+        if (sector < track_first || !read_raw(sector - track_first, raw, count)) {
             return 0;
         }
         image_reads++;
@@ -131,10 +173,13 @@ int image_open(const char *path, unsigned first)
 {
     uint8_t volume[DATA];
 
-    if (!(track = fopen(path, "rb"))) {
+    if (strlen(path) >= sizeof track_path) {
         return 0;
     }
-    setvbuf(track, NULL, _IONBF, 0);
+    strcpy(track_path, path);
+    if (!track_open()) {
+        return 0;
+    }
 #ifdef __vita__
     if (sceKernelCreateLwMutex(&lock, "image", 0, 0, NULL) < 0) {
         return 0;
