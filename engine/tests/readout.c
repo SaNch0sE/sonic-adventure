@@ -26,7 +26,7 @@ Int port_wide_cover;
 Float port_view_aspect = 1;
 
 static uint64_t now;
-static int formats, bands, texts, detailed;
+static int formats, bands, texts, asked;
 static char first_line[64];
 static Uint32 first_color;
 
@@ -40,7 +40,7 @@ int readout_clock(clockid_t clock, struct timespec *time)
 
 enum present_shown present_shown(int late)
 {
-    detailed++;
+    asked++;
     return late ? HELD_SECOND : SHOWN_BOTH;
 }
 
@@ -84,11 +84,14 @@ static void draw(int count, const char *prefix)
     assert(port_wide_cover == TRUE);
 }
 
+/* each frame counts what it showed once, whatever page is up */
 static void advance(unsigned ns, int flips, int late)
 {
+    asked = 0;
     now += ns;
     _nj_vsync_count_ += flips;
     overlay_end(0, 0, late);
+    assert(asked == 1);
 }
 
 static void cycle(void)
@@ -102,7 +105,7 @@ int main(void)
     _nj_vsync_count_ = UINT32_MAX - 7;
     advance(500000000, 0, 0);
     draw(0, "");
-    assert(formats == 0 && detailed == 0);
+    assert(formats == 0);
     cycle();
     draw(1, "-- FPS");
     advance(499999999, 14, 0);
@@ -115,7 +118,7 @@ int main(void)
     draw(1, "44 FPS");
     advance(500000000, 0, 0);
     draw(1, " 0 FPS");
-    assert(formats == 4 && detailed == 0);
+    assert(formats == 4);
     /* a skip's frames add to no count, and the half second after starts
      * from its last */
     frame_interval = 0;
@@ -143,7 +146,7 @@ int main(void)
     sa1_figures.waited_ns += 499000000;
     advance(500000000, 15, 1);
     draw(3, "30 FPS");
-    assert(detailed == 2 && strstr(first_line, " 1.0 GPU") &&
+    assert(strstr(first_line, " 1.0 GPU") &&
            (first_color & 0xffffff) == 0x60e080);
     cycle();
     draw(0, "");

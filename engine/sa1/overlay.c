@@ -225,9 +225,10 @@ static void readout_draw(void)
 void overlay_end(Uint32 wait, Uint32 busy, int late)
 {
     int vsyncs = frame_interval + late;
+    enum present_shown shown = present_shown(late);
     int most;
 
-    fast_frames[present_shown(late)]++;
+    fast_frames[shown]++;
     (void)wait;
     (void)busy;
     if (stage_current != act_stage || act_current != act_act) {
@@ -245,8 +246,7 @@ void overlay_end(Uint32 wait, Uint32 busy, int late)
             uint64_t spent = now - frame_end_ns;
             uint64_t waited = sa1_figures.waited_ns - frame_waited_ns;
 
-            readout_measure(now, spent > waited ? spent - waited : 0,
-                            present_shown(late));
+            readout_measure(now, spent > waited ? spent - waited : 0, shown);
         } else {
             /* a skip's frames add to no count, so the half second starts
              * again, empty, from the last of them */
