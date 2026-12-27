@@ -151,7 +151,12 @@ static int log_to = -1;
 static int log_write(void *cookie, const char *from, int size)
 {
     (void)cookie;
-    sceIoWrite(log_to, from, (SceSize)size);
+    /* the Vita's sleep ends the handle, as image.c's read_raw has it */
+    if (sceIoWrite(log_to, from, (SceSize)size) < 0) {
+        sceIoClose(log_to);
+        log_to = sceIoOpen(DIRECTORY "/log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_APPEND, 0666);
+        sceIoWrite(log_to, from, (SceSize)size);
+    }
     sceIoSyncByFd(log_to, 0);
     return size;
 }
