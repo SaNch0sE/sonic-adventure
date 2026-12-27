@@ -23,7 +23,11 @@
 #define sa1_live_header _nj_parameterkm_
 #define sa1_live_texture _nj_current_texture
 #define sa1_live_texlist _nj_current_texlist
-#define TEXTURE_RECORD(texaddr) native_widen(texaddr)
+/* a name that nothing loaded has a null record. the Dreamcast reads its boot
+ * ROM there, and a host would fault, so it reads an empty record */
+static const NJS_TEXMEMLIST no_record;
+#define TEXTURE_RECORD(texaddr)                                                \
+    ((texaddr) ? (const NJS_TEXMEMLIST *)native_widen(texaddr) : &no_record)
 
 #include "live.h"
 #include "play_math.h"
