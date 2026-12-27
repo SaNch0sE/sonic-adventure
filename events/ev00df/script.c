@@ -126,8 +126,20 @@ void ev00df_script(int phase)
         event_clear_motions(ev00df_frog);
         event_play_action(event_get_player(0), ev00df_big_action_1,
                           &big_texlist, 1.0F, EVENT_REPEAT, 8);
+        /* @bug memory: nothing loads ev00df_frog_texlist, so its names'
+         * records are null. where the camera shows Froggy before it moves, his
+         * draw reads a record at address 0, the console's boot ROM. every
+         * later motion takes event_frog_texlist, which the event loads */
+#ifdef NONMATCHING
+        /* repairs the list the tag names: event_frog_draw draws
+         * event_frog_object whatever the action's model is, and
+         * event_frog_texlist is that object's */
+        event_play_action(ev00df_frog, ev00df_frog_action_1,
+                          &event_frog_texlist, 1.0F, EVENT_REPEAT, 8);
+#else
         event_play_action(ev00df_frog, ev00df_frog_action_1,
                           &ev00df_frog_texlist, 1.0F, EVENT_REPEAT, 8);
+#endif
         event_clear_motions(event_get_player(2));
         event_play_action(event_get_player(2), &ev00df_sonic_action_1,
                           &sonic_texlist, 0.5F, EVENT_REPEAT, 0);
@@ -245,8 +257,20 @@ void ev00df_script(int phase)
         event_clear_motions(ev00df_frog);
         event_play_action(event_get_player(0), ev00df_big_action_1,
                           &big_texlist, 1.0F, EVENT_REPEAT, 8);
+        /* @bug memory: nothing loads ev00df_frog_texlist, so its names'
+         * records are null. where the camera shows Froggy before it moves, his
+         * draw reads a record at address 0, the console's boot ROM. every
+         * later motion takes event_frog_texlist, which the event loads */
+#ifdef NONMATCHING
+        /* repairs the list the tag names: event_frog_draw draws
+         * event_frog_object whatever the action's model is, and
+         * event_frog_texlist is that object's */
+        event_play_action(ev00df_frog, ev00df_frog_action_1,
+                          &event_frog_texlist, 1.0F, EVENT_REPEAT, 8);
+#else
         event_play_action(ev00df_frog, ev00df_frog_action_1,
                           &ev00df_frog_texlist, 1.0F, EVENT_REPEAT, 8);
+#endif
         event_clear_motions(event_get_player(2));
         event_play_action(event_get_player(2), &ev00df_sonic_action_1,
                           &sonic_texlist, 0.5F, EVENT_REPEAT, 0);
