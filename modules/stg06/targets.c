@@ -87,7 +87,7 @@ struct sky_deck_target *sky_deck_target_add(struct task_work *work)
      * on the Dreamcast NULL is the boot ROM, which ignores a write; here it
      * is a fault. so they share an entry no search looks at */
     {
-        static struct sky_deck_target spare;
+        static struct sky_deck_target spare = {0};
 
         memset(&spare, 0, sizeof spare);
         spare.work = work;
