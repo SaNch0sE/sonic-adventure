@@ -610,9 +610,14 @@ static uint64_t model_sample(const NJS_MODEL *model)
     return hash;
 }
 
-/* model's mesh, or SA_CAP_NONE for a model too large for one record. such a
- * model is counted, and takes no name. a name with no record would leave its
- * later draws naming a mesh no reader has. count takes materials_named's */
+/* the most materials a list holds: as many ids as follow an
+ * sa_cap_materials in its record */
+#define LIST_MOST ((SA_CAP_RECORD_MOST - sizeof(sa_cap_materials)) / 4)
+
+/* model's mesh, or SA_CAP_NONE for a model too large for one record, or whose
+ * list of materials is. such a model is counted, and takes no name. a name
+ * with no record would leave its later draws naming a mesh no reader has.
+ * count takes materials_named's */
 static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count)
 {
     static struct set_size sizes[MESH_SETS];
@@ -636,7 +641,7 @@ static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count)
         }
     }
     *count = materials_named(model);
-    if (model->nbMeshset > MESH_SETS) {
+    if (model->nbMeshset > MESH_SETS || *count > LIST_MOST) {
         records_refused++;
         return SA_CAP_NONE;
     }
@@ -1789,10 +1794,6 @@ struct reads {
     uint64_t mesh, list;
 };
 
-/* the most materials a list holds: as many ids as follow an
- * sa_cap_materials in its record */
-#define LIST_MOST ((SA_CAP_RECORD_MOST - sizeof(sa_cap_materials)) / 4)
-
 /* the lists of materials last named, by all that material_as_drawn reads. the
  * same materials under the same state give the same list, so a draw that finds
  * its list here makes none of them. a list outlives its materials' names, as
@@ -1863,11 +1864,6 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
 
     mesh = mesh_of(model, &count);
     if (mesh == SA_CAP_NONE) {
-        return 0;
-    }
-    /* a list one record can't hold is counted, and leaves the draw out */
-    if (count > LIST_MOST) {
-        records_refused++;
         return 0;
     }
     reads->mesh = meshes.named;
