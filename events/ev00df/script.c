@@ -70,6 +70,20 @@ extern NJS_ACTION ev00df_frog_action_2[];
 extern NJS_ACTION ev00df_frog_action_3[];
 extern NJS_TEXLIST ev00df_frog_texlist; /* for the first action Froggy plays */
 
+#if REGION > REGION_JAPAN
+/* @bug logic: Froggy's motions in the hug play at DISPLAY_MODE_NTSC or at
+ * DISPLAY_MODE_PAL50, and none plays at DISPLAY_MODE_VGA. there he lies at
+ * Big's feet while Big hugs the air. Japan's script plays NTSC's on any
+ * display */
+#ifdef NONMATCHING
+/* repairs the test the tag names: VGA shows 60 frames a second as NTSC does,
+ * and takes its motions */
+#define HUG_AT_60_HZ (display_mode != DISPLAY_MODE_PAL50)
+#else
+#define HUG_AT_60_HZ (display_mode == DISPLAY_MODE_NTSC)
+#endif
+#endif
+
 /* Froggy's model, whose nodes 1, 12 and 13 are event_frog_node1_made,
  * event_frog_node12_made and event_frog_node13_made. the script plays every
  * motion but his first on it */
@@ -298,7 +312,7 @@ void ev00df_script(int phase)
                           1.0F, 0, 8);
         event_play_action(event_get_player(0), ev00df_big_action_3,
                           &big_texlist, 1.0F, EVENT_REPEAT, 4);
-        if (display_mode == DISPLAY_MODE_NTSC) {
+        if (HUG_AT_60_HZ) {
             event_play_motion(ev00df_frog, event_frog_made_object,
                               ev00df_frog_action_3->motion, &event_frog_texlist,
                               1.0F, EVENT_REPEAT, 8);
@@ -323,7 +337,7 @@ void ev00df_script(int phase)
         }
         event_play_action(event_get_player(0), ev00df_big_action_0,
                           &big_texlist, 1.0F, EVENT_REPEAT, 8);
-        if (display_mode == DISPLAY_MODE_NTSC) {
+        if (HUG_AT_60_HZ) {
             event_play_motion(ev00df_frog, event_frog_made_object,
                               ev00df_frog_action_0->motion, &event_frog_texlist,
                               1.0F, EVENT_REPEAT, 8);
