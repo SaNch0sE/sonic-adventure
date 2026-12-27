@@ -48,7 +48,8 @@ header nor a backend's. Play math, engine/numeric/'s library, knows nothing of
 the engine or of a game: a source of it includes the library's own files, the
 tables its fragment writes and C17's headers alone. A source outside it
 includes one file of it, its header play_math.h, and no other file or table
-of its, so the library's bodies stay its own to change. A contract, and a
+of its, but for the Vita's sines, which are the library's table, so the
+library's bodies stay its own to change. A contract, and a
 backend's header beside one, includes no file of it at all, and names none of
 the functions its header declares: play calls them and no backend does. Needs
 nothing built.
@@ -70,10 +71,14 @@ Anywhere in engine/, a quoted include names a file of the tree, a header the
 build writes, or a third party's that make fetches at the commit
 tools/SHA256SUMS sums, as the movies' decoder comes: none comes unpinned.
 
-The slice's C reaches the host's system, Linux's or Windows', in the runner's
-files alone: runner.c, threads.c, gdfs.c and symbols.c. The rest of
-engine/native/ and engine/sa1/ includes the C library's headers and the SDK's,
-so it builds for either host.
+The slice's C reaches the host's system, Linux's, Windows' or the Vita's, in
+the files RUNNER names alone: the runner's, runner.c, threads.c, gdfs.c and
+symbols.c; the memory card's, card.c and backups.c, which flush a save to its
+disk and list the kept ones; mirrors.c and spare.c, which the Vita's build
+leaves out for its own; and the Vita's disc.c and image.c, which look for the
+dump's files and read ahead in a thread. The rest of engine/native/,
+engine/vita/ and engine/sa1/ includes the C library's headers, the SDK's and
+the Vita's own, so what the hosts share builds for each.
 
 config/parts.txt gives the directories of the PC's backend and the runtime,
 a backend whose bin is picture; of the contracts; of SA1's adapter, a
@@ -195,7 +200,8 @@ SLICE = sorted(p for d in (*HOST, *ADAPTER) for p in (ROOT / d).glob('*.c'))
 # each C source and header under the slice's directory, whatever its row
 # gives it, which names none of FEATURES
 HOST_FILES = sorted(p for d in HOST for p in (ROOT / d).rglob('*') if p.suffix in ('.c', '.h'))
-RUNNER = {'runner.c', 'threads.c', 'gdfs.c', 'symbols.c'}
+RUNNER = {f'engine/native/{name}.c' for name in ('runner', 'threads', 'gdfs', 'symbols', 'card', 'backups', 'mirrors',
+                                               'spare')} | {f'engine/vita/{name}.c' for name in ('runner', 'disc', 'image')}
 HOST_SYSTEM = re.compile(r'windows\.h|sys/.*|ucontext\.h|signal\.h|unistd\.h|dirent\.h|elf\.h|link\.h|fcntl\.h|'
                          r'dlfcn\.h|pthread\.h')
 COMMENT = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
@@ -221,6 +227,8 @@ MATH_TABLES = {Path(m).name for m in re.findall(r'build/[\w/.-]+\.h\b', (ROOT / 
 MATH = sorted(f for d in parts.directories(PARTS, 'play-math') for f in FILES
               if f.startswith(d) and (row := parts.part(PARTS, f)) and row.thing == 'play-math')
 MATH_OWN = {Path(f).name for f in MATH} | MATH_TABLES
+# the Vita's sines, which are the table's words as the library prints them
+TAKES_TABLE = {('engine/vita/sine.c', 'sine.h')}
 C_LIBRARY = {f'{name}.h' for name in (
     'assert complex ctype errno fenv float inttypes iso646 limits locale math setjmp signal stdalign stdarg '
     'stdatomic stdbool stddef stdint stdio stdlib stdnoreturn string tgmath threads time uchar wchar wctype').split()}
@@ -292,7 +300,7 @@ def main():
         faults += [f'{where}: includes "{m[1]}", which nothing pins' for m in INCLUDE.finditer(code(path))
                    if Path(m[1]).name not in TREE | WRITTEN | FETCHED]
     for path in SLICE:
-        if path.name not in RUNNER:
+        if path.relative_to(ROOT).as_posix() not in RUNNER:
             faults += [f'{path.relative_to(ROOT)}: includes <{m[1]}>' for m in SYSTEM.finditer(code(path))
                        if HOST_SYSTEM.fullmatch(m[1])]
     for path in HOST_FILES:
@@ -339,7 +347,8 @@ def main():
             named = [f'"{m[1]}"' for m in INCLUDE.finditer(text)] + [f'<{m[1]}>' for m in SYSTEM.finditer(text)]
             faults += [f"{path}: includes {name}, which is play math's own: a source outside the library includes "
                        f'{public} alone of it, and calls what that declares'
-                       for name in named if Path(name[1:-1]).name in MATH_OWN - {public}]
+                       for name in named if (header := Path(name[1:-1]).name) in MATH_OWN - {public}
+                       and (path, header) not in TAKES_TABLE]
             if path in CONTRACT_SOURCES:
                 faults += [f'{path}: includes {name}: a contract and a header beside one carry none of play math, '
                            'which play calls and no backend does. Remove the include; a source that calls a number '

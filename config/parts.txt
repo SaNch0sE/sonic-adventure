@@ -34,9 +34,10 @@
 #   contract   the engine's C ABI, a game's part of it, and a capture's
 #              records
 #   backend    a machine's pictures and services: the Dreamcast's batch
-#              kernels and frame owner, the PC's backend, the runtime's core,
-#              which a machine that keeps its draws links, and what a host
-#              gives the game's C in place of the SH-4 and SEGA's libraries
+#              kernels and frame owner, the PC's backend, the Vita's, the
+#              runtime's core, which a machine that keeps its draws links,
+#              and what a host gives the game's C in place of the SH-4 and
+#              SEGA's libraries
 #   tool       a test's own program
 #
 # BIN is one of:
@@ -96,6 +97,8 @@ engine/sa1/sa_capture.h        contract   picture
 engine/sa1/sa_client.h         recorder   picture
 engine/sa1/sa_sa1.h            contract   picture
 engine/tests/                  tool       none
+engine/vita/                   backend    play
+engine/vita/math_check.c       tool       none
 events/                        game       play
 events/shared/sdk/             sdk        play
 loader/                        game       play
