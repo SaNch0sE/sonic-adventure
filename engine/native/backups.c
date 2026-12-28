@@ -127,7 +127,7 @@ int native_backups(struct native_backup *list, int most)
     list[0].automatic = 1;
     if (path_of(&list[0], path, sizeof path) &&
         written(path, &list[0].when)) {
-        strcpy(list[0].name, SA_UI("Automatic: previous save", "Auto : partie précédente"));
+        strcpy(list[0].name, "Automatic: previous save");
         count = first = 1;
     }
     folder = path_in("", path, sizeof path) ? opendir(path) : NULL;
@@ -276,12 +276,12 @@ int native_backup_make(const char *name, const struct tm *now)
         for (int i = 0; i < count; i++) {
             int number, length = 0;
 
-            if (sscanf(list[i].name, SA_UI("Backup %6d%n", "Copie %6d%n"), &number, &length) == 1 &&
+            if (sscanf(list[i].name, "Backup %6d%n", &number, &length) == 1 &&
                 !list[i].name[length] && number > last) {
                 last = number;
             }
         }
-        snprintf(clean, sizeof clean, SA_UI("Backup %d", "Copie %d"), last + 1);
+        snprintf(clean, sizeof clean, "Backup %d", last + 1);
     }
     return kept_as(native_card_image(), clean, now);
 }

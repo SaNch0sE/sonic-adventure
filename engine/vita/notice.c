@@ -1,7 +1,7 @@
 /* see notice.h. vita2d draws the frames under the system's dialog, with shaders it brings compiled */
+#include "language.h"
 #include "notice.h"
 
-#include <psp2/apputil.h>
 #include <psp2/common_dialog.h>
 #include <psp2/message_dialog.h>
 #include <psp2/system_param.h>
@@ -15,25 +15,16 @@ static int notice(const char *words, int buttons)
     SceMsgDialogUserMessageParam message;
     SceMsgDialogParam param;
     SceCommonDialogConfigParam config;
-    SceAppUtilInitParam init;
-    SceAppUtilBootParam boot;
-    int result, value;
+    int result;
 
     if ((result = vita2d_init()) < 0) {
         fprintf(stderr, "notice: vita2d: %#x\n", (unsigned)result);
         return 0;
     }
     sceCommonDialogConfigParamInit(&config);
-    /* French buttons with the player's Cross/Circle preference */
-    memset(&init, 0, sizeof init);
-    memset(&boot, 0, sizeof boot);
-    if ((result = sceAppUtilInit(&init, &boot)) < 0) {
-        fprintf(stderr, "notice: no system settings: %#x\n", (unsigned)result);
-    }
-    config.language = SCE_SYSTEM_PARAM_LANG_FRENCH;
-    if (sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_ENTER_BUTTON, &value) >= 0) {
-        config.enterButtonAssign = value;
-    }
+    /* the player's language, and which of Cross and Circle confirms */
+    config.language = system_setting(SCE_SYSTEM_PARAM_ID_LANG, config.language);
+    config.enterButtonAssign = system_setting(SCE_SYSTEM_PARAM_ID_ENTER_BUTTON, config.enterButtonAssign);
     if ((result = sceCommonDialogSetConfigParam(&config)) < 0) {
         fprintf(stderr, "notice: the dialog's settings: %#x\n", (unsigned)result);
     }

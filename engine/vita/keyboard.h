@@ -3,7 +3,8 @@
 
 #include <stddef.h>
 
-/* The French system keyboard edits UTF-8 backup names. */
+/* the system's keyboard, for a name (saves.h's sa1_name_ask and sa1_name_poll). its languages are English and the port's
+ * (language.h): it has no Ukrainian, and the panel's font not every letter of the others */
 int keyboard_ask(const char *title, const char *now);
 int keyboard_poll(char *name, size_t size);
 /* after a picture's last drawing, before its swap: the system draws the keyboard over it, where it is open */

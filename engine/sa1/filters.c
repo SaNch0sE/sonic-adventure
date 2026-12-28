@@ -1,11 +1,11 @@
 /* the screen filter table: see filters.h */
-#include "ui_language.h"
 #include "filters.h"
+#include "words.h"
 
 static const char *const keys[FILTERS] = {"off", "trinitron", "slot-mask", "shadow-mask", "sharp"};
-static const char *const labels[FILTERS] = {SA_UI("Off", "Non"), "Trinitron", SA_UI("Slot mask", "Fentes"), SA_UI("Shadow mask", "Grille"), SA_UI("Sharp", "Net")};
+static const char *const labels[FILTERS] = {TR("Off"), TR("Trinitron"), TR("Slot mask"), TR("Shadow mask"), TR("Sharp")};
 static const char *const tune_keys[TUNES] = {"scanlines", "mask", "curve", "brightness", "lines"};
-static const char *const tune_labels[TUNES] = {SA_UI("Scanlines", "Balayage"), SA_UI("Mask", "Trame"), SA_UI("Curve", "Courbe"), SA_UI("Brightness", "Éclat"), SA_UI("Line count", "Lignes")};
+static const char *const tune_labels[TUNES] = {TR("Scanlines"), TR("Mask"), TR("Curve"), TR("Brightness"), TR("Line count")};
 /* the defaults, approved after judging the shaders on the Vita */
 static const int tune_defaults[TUNES] = {50, 40, 20, 50, 240};
 

@@ -8,6 +8,7 @@ How the PlayStation Vita port of *Sonic Adventure* works, and why it is built th
 | [Drawing](drawing.md) | From a Ninja draw call to the Vita's screen with GXM |
 | [Sound and movies](sound-and-movies.md) | The Dreamcast's sound chip in software, music from the disc, MPEG movies |
 | [Quirks and patches](quirks.md) | Bugs of the original, what we changed in the game's code, and lessons from porting |
+| [Translating the port](translations.md) | Correcting or adding a language: the menus, messages and the guide |
 | [Building, testing and releasing](development.md) | Builds, test runs on the console, reading the log, how a release holds no game data |
 
 The decompilation has its own guides. [ENGINE.md](../../ENGINE.md) covers the engine shared with the PC and [GCC.md](../../GCC.md) the changes every modern build makes to the game.

@@ -1,4 +1,3 @@
-#define SA_TEST_FR 1
 /* the Saves tab's rules (engine/sa1/saves.c), over a list of backups the test holds */
 #include "../sa1/saves.c"
 
@@ -128,10 +127,10 @@ int main(void)
     with(2);
     v = saves_view();
     CHECK(v->rows == 4 && v->cursor == 0 && !v->above && !v->below && !v->ask);
-    CHECK(!strcmp(v->row[0].name, "Copier") && !v->row[0].date[0] && !strcmp(v->detail, NOTE));
-    CHECK(!strcmp(v->row[2].date, "24 déc 2026") && !strcmp(v->row[2].time, "20:05"));
+    CHECK(!strcmp(v->row[0].name, "Back up now") && !v->row[0].date[0] && !strcmp(v->detail, NOTE));
+    CHECK(!strcmp(v->row[2].date, "24 Dec 2026") && !strcmp(v->row[2].time, "20:05"));
     go(2);
-    CHECK(!strcmp(saves_view()->detail, "1: 46 embl., 4:56     2: vide     3: vide"));
+    CHECK(!strcmp(saves_view()->detail, "1: 46 emblems, 4:56     2: empty     3: empty"));
     /* round the ends */
     go(2);
     CHECK(saves_view()->cursor == 0 && saves_step(SAVES_UP) == SAVES_IDLE && saves_view()->cursor == 3);
@@ -139,12 +138,12 @@ int main(void)
     /* back up, and the card full */
     with(1);
     CHECK(saves_step(SAVES_USE) == SAVES_IDLE && held == 3 && !strcmp(saves_view()->row[2].name, "Backup 9"));
-    CHECK(strstr(saves_view()->detail, "copiée"));
+    CHECK(strstr(saves_view()->detail, "backed up"));
     full = 1;
     saves_step(SAVES_USE);
-    CHECK(held == 3 && strstr(saves_view()->detail, "Échec"));
+    CHECK(held == 3 && strstr(saves_view()->detail, "couldn't"));
     go(1);
-    CHECK(!strstr(saves_view()->detail, "Échec"));
+    CHECK(!strstr(saves_view()->detail, "couldn't"));
 
     /* use: only after a yes, with the words drawn before the restart */
     with(2), go(2);
@@ -152,12 +151,12 @@ int main(void)
     CHECK(saves_step(SAVES_BACK) == SAVES_BUSY && used == -1 && saves_step(0) == SAVES_IDLE && !saves_view()->ask);
     saves_step(SAVES_USE);
     CHECK(saves_step(0) == SAVES_BUSY && saves_step(SAVES_DOWN | SAVES_DELETE | SAVES_NAME) == SAVES_BUSY && used == -1);
-    CHECK(saves_step(SAVES_USE) == SAVES_BUSY && used == 1 && strstr(saves_view()->ask, "Redémarrage"));
+    CHECK(saves_step(SAVES_USE) == SAVES_BUSY && used == 1 && strstr(saves_view()->ask, "restarts"));
     CHECK(saves_step(0) == SAVES_RESTART);
     /* a switch that failed says so and goes on */
     with(2), go(2), full = 1;
     saves_step(SAVES_USE);
-    CHECK(saves_step(SAVES_USE) == SAVES_BUSY && saves_step(0) == SAVES_IDLE && strstr(saves_view()->detail, "Échec"));
+    CHECK(saves_step(SAVES_USE) == SAVES_BUSY && saves_step(0) == SAVES_IDLE && strstr(saves_view()->detail, "Nothing"));
 
     /* a damaged one can only be deleted. every row is read, not the cursor's alone */
     with(3), damaged_at = 3, saves_open();
@@ -166,7 +165,7 @@ int main(void)
     }
     CHECK(saves_view()->row[4].damaged && !saves_view()->row[3].damaged);
     go(4);
-    CHECK(saves_step(SAVES_USE) == SAVES_IDLE && !saves_view()->ask && strstr(saves_view()->detail, "endommagée"));
+    CHECK(saves_step(SAVES_USE) == SAVES_IDLE && !saves_view()->ask && strstr(saves_view()->detail, "damaged"));
     CHECK(saves_step(SAVES_DELETE) == SAVES_BUSY && held == 4);
     damaged_at = -1;
     CHECK(saves_step(SAVES_USE) == SAVES_BUSY && held == 3 && saves_step(0) == SAVES_IDLE);
@@ -186,9 +185,9 @@ int main(void)
     saves_step(SAVES_NAME), typed = -1, strcpy(given, "Not this"), saves_step(0);
     CHECK(!strcmp(here()->name, "Before Chaos 4"));
     saves_step(SAVES_NAME), typed = 1, given[0] = 0, saves_step(0);
-    CHECK(!strcmp(here()->name, "Before Chaos 4") && strstr(saves_view()->detail, "conservé"));
+    CHECK(!strcmp(here()->name, "Before Chaos 4") && strstr(saves_view()->detail, "stays"));
     sa1_name_ask = NULL;
-    CHECK(saves_step(SAVES_NAME) == SAVES_IDLE && !strstr(saves_view()->hint, "Triangle"));
+    CHECK(saves_step(SAVES_NAME) == SAVES_IDLE && !strstr(saves_view()->hint, "rename"));
 
     /* a list longer than the screen follows the cursor both ways */
     with(20);
@@ -202,6 +201,30 @@ int main(void)
     CHECK(!saves_view()->below && !strcmp(here()->name, "Save 20"));
     go(1);
     CHECK(saves_view()->cursor == 0 && !saves_view()->above);
+
+    /* in French, over the same list. the port's own names stay English in the files, and are read in French */
+    words_use(2);
+    sa1_name_ask = name_ask;
+    with(3);
+    strcpy(have[0].name, "Automatic: previous save"), strcpy(have[1].name, "Before switching");
+    strcpy(have[2].name, "Backup 12"), strcpy(have[3].name, "Backup 12b"), saves_open();
+    v = saves_view();
+    CHECK(!strcmp(v->row[0].name, "Copier") && !strcmp(v->row[1].name, "Auto : partie précédente"));
+    CHECK(!strcmp(v->row[2].name, "Avant chargement") && !strcmp(v->row[3].name, "Copie 12"));
+    CHECK(!strcmp(v->row[4].name, "Backup 12b") && !strcmp(v->row[2].date, "24 déc 2026"));
+    CHECK(tr_english(v->hint) && !strcmp(tr_english(v->row[0].name), "Back up now") && !tr_english(v->row[4].name));
+    go(3);
+    CHECK(!strcmp(saves_view()->detail, "1: 46 embl., 4:56     2: vide     3: vide"));
+    CHECK(saves_step(SAVES_USE) == SAVES_BUSY && strstr(saves_view()->ask, "Charger cette copie ?\nCopie 12\n24 déc 2026"));
+    CHECK(!strcmp(have[2].name, "Backup 12"));
+    saves_step(SAVES_BACK), saves_step(0), full = 1, go(2), saves_step(SAVES_USE);
+    CHECK(strstr(saves_view()->detail, "Échec de la copie"));
+    /* a language with no words of its own is English, and one with no file */
+    words_use(0), full = 0, saves_open();
+    CHECK(!strcmp(saves_view()->row[0].name, "Back up now") && !strcmp(saves_view()->row[3].name, "Backup 12"));
+    CHECK(!strcmp(words_name(), "ja") && words_game() == 0);
+    words_use(8);
+    CHECK(!strcmp(words_name(), "en") && words_game() == 1 && !strcmp(tr("Saves"), "Saves"));
 
     printf("saves_tab: %d bad\n", bad);
     return bad != 0;

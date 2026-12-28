@@ -27,6 +27,7 @@
 #include "../sa1/controls.h"
 #include "../sa1/panel.h"
 #include "../sa1/saves.h"
+#include "../sa1/words.h"
 #include "keyboard.h"
 #include "scene.h"
 #include "texels.h"
@@ -2031,86 +2032,18 @@ static void arrow(float x, float y, int way, unsigned color)
     vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES, v, 3);
 }
 
-/* Keep the stock PGF face. Cap each translated label at the original
- * advance measured by the console, including when a tab is scaled. */
-static const struct { const char *fr, *en; } widths[] = {
-    {"Options", "Settings"},
-    {"Écran", "Display"},
-    {"Filtres", "Graphics"},
-    {"Touches", "Controls"},
-    {"Copies", "Saves"},
-    {"Test", "Debug"},
-    {"Format", "Aspect ratio"},
-    {"Cadence", "Frame rate"},
-    {"30 i/s (origine)", "30 fps (original)"},
-    {"60 i/s (essai)", "60 fps (experimental)"},
-    {"Filtre", "Screen filter"},
-    {"Réinitialiser", "Reset to default"},
-    {"Saut", "Jump"},
-    {"Prise, zoom", "Grab, zoom"},
-    {"Caméra G", "Camera left"},
-    {"Caméra D", "Camera right"},
-    {"Non", "Off"},
-    {"Fentes", "Slot mask"},
-    {"Grille", "Shadow mask"},
-    {"Net", "Sharp"},
-    {"Balayage", "Scanlines"},
-    {"Trame", "Mask"},
-    {"Courbe", "Curve"},
-    {"Éclat", "Brightness"},
-    {"Lignes", "Line count"},
-    {"illisible", "damaged"},
-    {"Mémoriser", "Save this spot"},
-    {"Retour", "Go to the spot"},
-    {"Position", "Sonic is at"},
-    {"Journal", "Log position"},
-    {"aucun", "none yet"},
-    {"hors niveau", "not in a level"},
-    {"Copier", "Back up now"},
-    {"Copie de la sauvegarde, sans la position en jeu.", "A backup holds your last save, not your place in a level."},
-    {"X : oui   O : non", "Cross: yes   Circle: no"},
-    {"G/D : régler   O/Select : fermer", "Left/Right: change   Circle/Select: close"},
-    {"L/R : onglet   H/B : choix   X : OK   O/Select : fermer", "L/R: tab   Up/Down: choose   Cross: do it   Circle/Select: close"},
-    {"L/R : onglet   Flèches : choix   X : modifier   O/Select : fermer", "L/R: tab   D-pad: choose   Cross: set or clear   Circle/Select: close"},
-    {"L/R : onglet   G/D : régler   X : rétablir   O/Select : fermer", "L/R: tab   Left/Right: change   Cross: reset   Circle/Select: close"},
-    {"L/R : onglet   G/D : régler   O/Select : fermer", "L/R: tab   Left/Right: change   Circle/Select: close"},
-    {"L/R : onglet   H/B : choix   X : copier   O/Select : fermer", "L/R: tab   Up/Down: choose   Cross: back up   Circle/Select: close"},
-    {"L/R : onglet   H/B : choix   X : charger   O/Select : fermer", "L/R: tab   Up/Down: choose   Cross: use   Circle/Select: close"},
-    {"H/B : choix   X : charger   Triangle : renommer   Carré : effacer   O : fermer", "Up/Down: choose   Cross: use   Triangle: rename   Square: delete   Circle: close"},
-    {"H/B : choix   X : charger   Carré : effacer   O : fermer", "Up/Down: choose   Cross: use   Square: delete   Circle: close"},
-    {"Tout progrès non enregistré sera perdu.\nLe jeu redémarrera.", "Anything since your last save will be lost.\nThe game will restart."},
-    {"Nom de la copie", "Name of the backup"},
-    {"Redémarrage du jeu...", "The game restarts now..."},
-    {"Copie endommagée.", "This backup is damaged."},
-    {"Aucune sauvegarde.", "No saves of the game are in it."},
-    {"Auto : partie précédente", "Automatic: previous save"},
-    {"Avant chargement", "Before switching"},
-    {"jan", "Jan"},
-    {"fév", "Feb"},
-    {"mar", "Mar"},
-    {"avr", "Apr"},
-    {"mai", "May"},
-    {"juin", "Jun"},
-    {"juil", "Jul"},
-    {"août", "Aug"},
-    {"sep", "Sep"},
-    {"oct", "Oct"},
-    {"nov", "Nov"},
-    {"déc", "Dec"},
-};
-
+#define PANEL_WORD 110 /* a word this wide has room anywhere: "Sprung" needn't be as short as "Jump" */
+/* a text of another language is drawn no wider than its English one, which the panel is laid out for, or than PANEL_WORD */
 static float panel_scale(vita2d_pgf *font, float size, const char *text)
 {
-    for (unsigned i = 0; i < sizeof widths / sizeof widths[0]; ++i) {
-        if (!strcmp(text, widths[i].fr)) {
-            int limit = vita2d_pgf_text_width(font, size, widths[i].en);
-            int w = vita2d_pgf_text_width(font, size, text);
-            if (limit > 0 && w > limit) {
-                size *= (float)limit / w;
-                while (size > 0.1F && vita2d_pgf_text_width(font, size, text) > limit)
-                    size *= 0.99F;
-            }
-            break;
+    const char *english = tr_english(text);
+
+    if (english) {
+        const int room = vita2d_pgf_text_width(font, size, english), wide = vita2d_pgf_text_width(font, size, text);
+        const int most = room > PANEL_WORD ? room : PANEL_WORD;
+
+        if (wide > most) {
+            size *= (float)most / (float)wide;
         }
     }
     return size;
@@ -2126,7 +2059,8 @@ static void panel_text(vita2d_pgf *font, int x, int y, unsigned color, float siz
     vita2d_pgf_draw_text(font, x, y, color, panel_scale(font, size, text), text);
 }
 
-/* Tabs scale together if they exceed the space beside the title. */
+/* the tabs, as "Display | Graphics", the shown one white, from x along the line at y, smaller where they are wider than
+ * room. right: x is where they end */
 static void tab_bar(const struct panel_view *view, int x, int y, int room, int right)
 {
     static const char sep[] = " | ";
@@ -2459,7 +2393,7 @@ static void saves_box(const struct panel_view *view)
         const unsigned color = i == saves->cursor ? 0xff40d0ffU : row->damaged ? 0xff7070c0U : 0xffc0c0c0U;
 
         draw_clipped(row->name, left + 40, y, color, 440);
-        panel_text(panel_font, left + 500, y, color, 1.1F, row->damaged ? "illisible" : row->date);
+        panel_text(panel_font, left + 500, y, color, 1.1F, row->damaged ? tr("damaged") : row->date);
         panel_text(panel_font, left + 680, y, color, 1.1F, row->damaged ? "" : row->time);
     }
     if (saves->above) {

@@ -95,7 +95,7 @@ The strongest test. The game is deterministic: with the same start and the same 
 
 ## The guide on the LiveArea page
 
-The Vita shows the pictures in `sce_sys/manual/` by itself. [`manual.py`](../../engine/tools/manual.py) draws them from the text inside it, with the Open Sans font (Apache License 2.0), into `engine/vita/manual/`. Change the text there, run it, and commit both. The Vita's own bar covers the lowest 60 lines of a page, so the tool stops if a text reaches them.
+The Vita shows the pictures in `sce_sys/manual/` by itself. [`manual.py`](../../engine/tools/manual.py) draws them from the text in [`translations/`](../../translations), with the fonts Open Sans (Apache License 2.0) and, for Japanese, Noto Sans CJK JP (SIL Open Font License 1.1), into `engine/vita/manual/`. A language's pages lie in a folder named by the Vita's number for it, as `02` for French. The Vita opens those for its own language, and the English ones beside the folders for a language without any. Change the text, run [`translations.py`](../../engine/tools/translations.py), and commit both. The Vita's own bar covers the lowest 60 lines of a page, so the tool stops if a text reaches them.
 
 ## How a release holds no game data
 
@@ -118,12 +118,13 @@ A vpk made this way does hold game data. It is for the owner of that disc, and i
 3. Install the vpk made from *that* kit on a Vita, start it, play a little, and read the log.
 4. Push, then publish the kit.
 
-## French Vita build
+## Languages
 
-The Vita version uses the European disc's French text with the original voice tracks. Startup reports French to the Dreamcast code (system language 3). Reading a save returns the game's French text index (2), even if the save was created in another language. The game's text selector therefore does not switch this build to another language. Existing backup names are left as written.
+[Translating the port](translations.md) tells how to correct or add one. For the code:
 
-The panel still uses the default Vita PGF face. Static labels are measured against the English strings at the same scale. A longer translation scales down, and shorter text keeps its normal size. The loading line uses 17 cells of the original bitmap font. The eight LiveArea pages are generated with Open Sans by `python3 engine/tools/manual.py`.
+- **The port follows the language set on the Vita** ([`language.c`](../../engine/vita/language.c)), and is English where [`translations/`](../../translations) has no file for it. The game takes the same setting for the Dreamcast's own language, so a new save starts with its text, and Japanese with its voices too. A choice made in the game's Options is kept, as on the Dreamcast.
+- **The code holds the English:** `tr("Saves")`, or `TR("Saves")` in a table. A new text also goes into `translations/en.json`. Then [`translations.py`](../../engine/tools/translations.py) makes [`words_table.h`](../../engine/sa1/words_table.h) and the guide's pages, which are committed with it. `tests/test_words.py` finds a text without its line, and a table that is out of date. Logs stay English.
+- **The room:** the panel draws a translation no wider than its English text, and makes a longer one smaller, but for a short word, which has room.
+- **Backup names** the port makes stay English in the files, so that every language finds them. The list shows them translated.
 
-Use the EU disc and the Vita toolchain above. Before the first build, extract the `SONICAD/*.MLT` files from that same disc into `orig/SONICAD/` for the DSP generator. Clang 23.1.8 and VitaSDK GCC 15.2.0 were used for this translation. The development VPK contains disc data and is for personal use only.
-
-For a hardware check, start with an empty card, then with an existing English card. Check the French file selection and subtitle text, open Select, try each tab, and rename a backup with accented letters. Check the manual from LiveArea and confirm that the menu hints fit at both aspect ratios.
+To see a language without changing the Vita's setting, put `language=2` in `run.txt`: the Vita's number for it.

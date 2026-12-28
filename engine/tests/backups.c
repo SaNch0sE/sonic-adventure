@@ -1,4 +1,3 @@
-#define SA_TEST_FR 1
 /* backups DIR: a player's backups of the card in DIR, made, named, used and deleted, with a switch stopped at each of
  * its steps */
 #include "../native/card.c"
@@ -183,7 +182,7 @@ int main(int argc, char **argv)
     save(1), save(2);
     CHECK(make(NULL, 10, 0) && make("Before Chaos 4", 12, 0) && make(NULL, 11, 0));
     native_card_wait();
-    CHECK(!strcmp(names(), "*|Before Chaos 4|Copie 2|Copie 1|"));
+    CHECK(!strcmp(names(), "*|Before Chaos 4|Backup 2|Backup 1|"));
     CHECK(list[1].when.tm_mday == 12 && list[1].when.tm_hour == 20 && list[1].when.tm_mon == 11);
     CHECK(!strcmp(list[1].file, "2026-12-12_20-05-00 Before Chaos 4.bin"));
     CHECK(native_backup_whole(&list[0]) && native_backup_whole(&list[1]));
@@ -192,13 +191,13 @@ int main(int argc, char **argv)
     {
         uint8_t file[2 * BLOCK];
 
-        CHECK(native_backup_file(named("Copie 1"), "SAVE", file, sizeof file) == sizeof file && file[600] == 2);
-        CHECK(native_backup_file(named("Copie 1"), "NONE", file, sizeof file) == 0);
+        CHECK(native_backup_file(named("Backup 1"), "SAVE", file, sizeof file) == sizeof file && file[600] == 2);
+        CHECK(native_backup_file(named("Backup 1"), "NONE", file, sizeof file) == 0);
     }
 
     /* a new name keeps the place, and two may share a name and even a second */
-    CHECK(native_backup_rename(named("Copie 1"), "Zebra") && !strcmp(names(), "*|Before Chaos 4|Copie 2|Zebra|"));
-    CHECK(native_backup_rename(named("Zebra"), "Copie 2") && count("Copie 2") == 2);
+    CHECK(native_backup_rename(named("Backup 1"), "Zebra") && !strcmp(names(), "*|Before Chaos 4|Backup 2|Zebra|"));
+    CHECK(native_backup_rename(named("Zebra"), "Backup 2") && count("Backup 2") == 2);
     CHECK(make("Twin", 13, 0) && make("Twin", 13, 0) && count("Twin") + count("Twin 2") == 2);
     /* the same name again changes nothing, nor does one with nothing left of it */
     CHECK(native_backup_rename(named("Before Chaos 4"), "Before Chaos 4") && count("Before Chaos 4") == 1);

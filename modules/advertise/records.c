@@ -85,9 +85,6 @@ void record_set_voice_language(Sint8 language)
 
 int record_text_language(void)
 {
-#if defined(NONMATCHING) && defined(__arm__)
-    return TEXT_FRENCH;
-#else
     struct save *save = record_save();
     int language = (save->flags >> SAVE_TEXT_SHIFT) & SAVE_TEXT_MASK;
 
@@ -100,7 +97,6 @@ int record_text_language(void)
         return text_language;
     }
     return language - 1;
-#endif
 }
 
 void record_set_text_language(Sint8 language)

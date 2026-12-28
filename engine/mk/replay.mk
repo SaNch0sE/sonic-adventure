@@ -156,9 +156,9 @@ build/engine/tests/vita_pace: engine/tests/vita_pace.c engine/vita/pace.h $(REPL
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/vita_pace.c
 
 # the checks of a disc dump, on small dumps it makes
-build/engine/tests/vita_disc: engine/tests/vita_disc.c engine/vita/disc.c engine/vita/disc.h $(REPLAY_DEPS)
+build/engine/tests/vita_disc: engine/tests/vita_disc.c engine/vita/disc.c engine/vita/disc.h engine/sa1/words.c engine/sa1/words.h engine/sa1/words_table.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)/disc
-	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/vita_disc.c engine/vita/disc.c
+	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/vita_disc.c engine/vita/disc.c engine/sa1/words.c
 
 build/engine/tests/vita_stopped: engine/tests/vita_stopped.c engine/vita/stopped.c engine/vita/stopped.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)
@@ -186,9 +186,10 @@ build/engine/tests/controls: engine/tests/controls.c engine/sa1/controls.c engin
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/sa1 -o $@ engine/tests/controls.c engine/sa1/controls.c
 
 # the Saves tab, over backups of the test's own
-build/engine/tests/saves_tab: engine/tests/saves_tab.c engine/sa1/saves.c engine/sa1/saves.h engine/native/native.h $(REPLAY_DEPS)
+build/engine/tests/saves_tab: engine/tests/saves_tab.c engine/sa1/saves.c engine/sa1/saves.h engine/sa1/words.c engine/sa1/words.h engine/sa1/words_table.h \
+		engine/native/native.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/include -Iengine/native -Iengine/sa1 -o $@ engine/tests/saves_tab.c
+	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/include -Iengine/native -Iengine/sa1 -o $@ engine/tests/saves_tab.c engine/sa1/words.c
 
 # the Vita's pad, over a psp2/ctrl.h of the test's own
 build/engine/tests/vita_pad: engine/tests/vita_pad.c engine/vita/pad.c engine/sa1/controls.c engine/sa1/controls.h $(REPLAY_DEPS)

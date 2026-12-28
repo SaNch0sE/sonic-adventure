@@ -5,9 +5,10 @@
 
 #include "native.h"
 #include "saves.h"
+#include "words.h"
 
-#define NOTE SA_UI("A backup holds your last save, not your place in a level.", "Copie de la sauvegarde, sans la position en jeu.")
-#define YES_NO SA_UI("Cross: yes   Circle: no", "X : oui   O : non")
+#define NOTE TR("A backup holds your last save, not your place in a level.")
+#define YES_NO TR("Cross: yes   Circle: no")
 
 enum saves_state { LISTED, ASK_USE, ASK_DELETE, NAMING, SWITCHED };
 
@@ -66,47 +67,52 @@ static void read_one(void)
     known[at].saves = got == SAVES_FILE && saves_read(file, known[at].slot);
 }
 
+/* words are English: the log is, whatever the player reads */
 static void tell(const char *words, const char *name)
 {
+    char shown[NATIVE_BACKUP_FILE];
+
     snprintf(told, sizeof told, words, name);
     fprintf(stderr, "saves: %s\n", told);
+    snprintf(told, sizeof told, tr(words), words_backup(name, shown, sizeof shown));
 }
 
 static void date_of(const struct native_backup *backup, char *date, size_t date_size, char *time, size_t time_size)
 {
-    static const char *const months[] = {SA_UI("Jan", "jan"), SA_UI("Feb", "fév"), SA_UI("Mar", "mar"), SA_UI("Apr", "avr"), SA_UI("May", "mai"), SA_UI("Jun", "juin"),
-                                         SA_UI("Jul", "juil"), SA_UI("Aug", "août"), SA_UI("Sep", "sep"), SA_UI("Oct", "oct"), SA_UI("Nov", "nov"), SA_UI("Dec", "déc")};
+    static const char *const months[] = {TR("Jan"), TR("Feb"), TR("Mar"), TR("Apr"), TR("May"), TR("Jun"),
+                                         TR("Jul"), TR("Aug"), TR("Sep"), TR("Oct"), TR("Nov"), TR("Dec")};
     const struct tm *when = &backup->when;
 
-    snprintf(date, date_size, "%d %s %d", when->tm_mday, months[(unsigned)when->tm_mon % 12], when->tm_year + 1900);
+    snprintf(date, date_size, "%d %s %d", when->tm_mday, tr(months[(unsigned)when->tm_mon % 12]), when->tm_year + 1900);
     snprintf(time, time_size, "%02d:%02d", when->tm_hour, when->tm_min);
 }
 
 static void ask(enum saves_state what)
 {
     const struct native_backup *backup = &list[cursor - 1];
-    char date[16], time[8];
+    char date[16], time[8], shown[NATIVE_BACKUP_FILE];
 
     date_of(backup, date, sizeof date, time, sizeof time);
     snprintf(question, sizeof question,
-             what == ASK_USE ? SA_UI("Switch to this save?\n%.60s\n%s  %s\n\nYour current save will be kept in the list.\n", "Charger cette copie ?\n%.60s\n%s  %s\n\nLa partie actuelle restera dans la liste.\n")
-                               SA_UI("Anything since your last save will be lost.\nThe game will restart.", "Tout progrès non enregistré sera perdu.\nLe jeu redémarrera.")
-                             : SA_UI("Delete this backup?\n%.60s\n%s  %s\n\nIt can't be brought back.", "Effacer la copie ?\n%.60s\n%s  %s\n\nAction irréversible."),
-             backup->name, date, time);
+             what == ASK_USE ? tr("Switch to this save?\n%.60s\n%s  %s\n\nYour current save will be kept in the list.\n"
+                               "Anything since your last save will be lost.\nThe game will restart.")
+                             : tr("Delete this backup?\n%.60s\n%s  %s\n\nIt can't be brought back."),
+             words_backup(backup->name, shown, sizeof shown), date, time);
     state = what;
 }
 
 static void press_row(uint32_t press)
 {
     const struct native_backup *backup;
+    char shown[NATIVE_BACKUP_FILE];
     time_t now = time(NULL);
     struct tm local;
 
     if (!cursor) {
         if (press & SAVES_USE) {
             native_clock(&now, &local);
-            tell(native_backup_make(NULL, &local) ? SA_UI("Your last save is backed up.%s", "Sauvegarde copiée.%s")
-                                                  : SA_UI("The backup couldn't be made. Is the memory card full?%s", "Échec de la copie. Carte mémoire pleine ?%s"), "");
+            tell(native_backup_make(NULL, &local) ? TR("Your last save is backed up.%s")
+                                                  : TR("The backup couldn't be made. Is the memory card full?%s"), "");
             listed();
         }
         return;
@@ -114,19 +120,19 @@ static void press_row(uint32_t press)
     backup = &list[cursor - 1];
     if (press & SAVES_USE) {
         if (known[cursor - 1].state == DAMAGED) {
-            tell(SA_UI("This backup is damaged, and can't be used.%s", "Copie endommagée et inutilisable.%s"), "");
+            tell(TR("This backup is damaged, and can't be used.%s"), "");
         } else {
             ask(ASK_USE);
         }
     } else if ((press & (SAVES_DELETE | SAVES_NAME)) && backup->automatic) {
-        tell(SA_UI("The game keeps this one itself. It can only be used.%s", "Copie automatique en lecture seule.%s"), "");
+        tell(TR("The game keeps this one itself. It can only be used.%s"), "");
     } else if (press & SAVES_DELETE) {
         ask(ASK_DELETE);
     } else if ((press & SAVES_NAME) && sa1_name_ask && sa1_name_poll) {
-        if (sa1_name_ask(SA_UI("Name of the backup", "Nom de la copie"), backup->name)) {
+        if (sa1_name_ask(tr("Name of the backup"), words_backup(backup->name, shown, sizeof shown))) {
             state = NAMING;
         } else {
-            tell(SA_UI("The keyboard didn't open.%s", "Clavier indisponible.%s"), "");
+            tell(TR("The keyboard didn't open.%s"), "");
         }
     }
 }
@@ -141,16 +147,16 @@ static enum saves_act answer(uint32_t press)
         state = LISTED;
     } else if ((press & SAVES_USE) && state == ASK_DELETE) {
         state = LISTED;
-        tell(native_backup_delete(backup) ? SA_UI("Deleted: %.60s", "Effacé : %.60s") : SA_UI("Couldn't delete %.60s", "Échec : %.60s"), backup->name);
+        tell(native_backup_delete(backup) ? TR("Deleted: %.60s") : TR("Couldn't delete %.60s"), backup->name);
         listed();
     } else if (press & SAVES_USE) {
         native_clock(&now, &local);
         if (native_backup_use(backup, &local)) {
-            snprintf(question, sizeof question, SA_UI("The game restarts now...", "Redémarrage du jeu..."));
+            snprintf(question, sizeof question, "%s", tr("The game restarts now..."));
             state = SWITCHED;
         } else {
             state = LISTED;
-            tell(SA_UI("Nothing was switched. Is the memory card full?%s", "Échec. Carte mémoire pleine ?%s"), "");
+            tell(TR("Nothing was switched. Is the memory card full?%s"), "");
             listed();
         }
     }
@@ -168,7 +174,7 @@ static void name_typed(void)
     state = LISTED;
     if (typed > 0) {
         if (!native_backup_rename(&list[cursor - 1], name)) {
-            tell(SA_UI("The name stays: %.60s", "Nom conservé : %.60s"), list[cursor - 1].name);
+            tell(TR("The name stays: %.60s"), list[cursor - 1].name);
         }
         listed();
     }
@@ -208,16 +214,16 @@ static void describe(void)
     if (k->state == UNREAD) {
         detail[0] = 0;
     } else if (k->state == DAMAGED) {
-        snprintf(detail, sizeof detail, SA_UI("This backup is damaged.", "Copie endommagée."));
+        snprintf(detail, sizeof detail, "%s", tr("This backup is damaged."));
     } else if (!k->saves) {
-        snprintf(detail, sizeof detail, SA_UI("No saves of the game are in it.", "Aucune sauvegarde."));
+        snprintf(detail, sizeof detail, "%s", tr("No saves of the game are in it."));
     } else {
         for (int i = 0; i < SAVES_SLOTS; i++) {
             const struct saves_slot *slot = &k->slot[i];
 
-            length += slot->used ? snprintf(detail + length, sizeof detail - (size_t)length, SA_UI("%s%d: %d emblems, %d:%02d", "%s%d: %d embl., %d:%02d"),
+            length += slot->used ? snprintf(detail + length, sizeof detail - (size_t)length, tr("%s%d: %d emblems, %d:%02d"),
                                             i ? "     " : "", i + 1, slot->emblems, slot->minutes / 60, slot->minutes % 60)
-                                 : snprintf(detail + length, sizeof detail - (size_t)length, SA_UI("%s%d: empty", "%s%d: vide"),
+                                 : snprintf(detail + length, sizeof detail - (size_t)length, tr("%s%d: empty"),
                                             i ? "     " : "", i + 1);
         }
     }
@@ -226,6 +232,7 @@ static void describe(void)
 const struct saves_view *saves_view(void)
 {
     static struct saves_view view;
+    static char names[SAVES_ROWS][NATIVE_BACKUP_FILE];
     const int rows = count + 1;
 
     if (cursor < top) {
@@ -247,10 +254,10 @@ const struct saves_view *saves_view(void)
         const int at = top + i - 1;
 
         if (at < 0) {
-            row->name = SA_UI("Back up now", "Copier");
+            row->name = tr("Back up now");
             continue;
         }
-        row->name = list[at].name;
+        row->name = words_backup(list[at].name, names[i], sizeof names[i]);
         row->damaged = known[at].state == DAMAGED;
         date_of(&list[at], row->date, sizeof row->date, row->time, sizeof row->time);
     }
@@ -260,15 +267,15 @@ const struct saves_view *saves_view(void)
         describe();
         view.detail = detail;
     } else {
-        view.detail = NOTE;
+        view.detail = tr(NOTE);
     }
-    view.hint = !cursor                        ? SA_UI("L/R: tab   Up/Down: choose   Cross: back up   Circle/Select: close", "L/R : onglet   H/B : choix   X : copier   O/Select : fermer")
-                : list[cursor - 1].automatic   ? SA_UI("L/R: tab   Up/Down: choose   Cross: use   Circle/Select: close", "L/R : onglet   H/B : choix   X : charger   O/Select : fermer")
-                : sa1_name_ask ? SA_UI("Up/Down: choose   Cross: use   Triangle: rename   Square: delete   Circle: close", "H/B : choix   X : charger   Triangle : renommer   Carré : effacer   O : fermer")
-                               : SA_UI("Up/Down: choose   Cross: use   Square: delete   Circle: close", "H/B : choix   X : charger   Carré : effacer   O : fermer");
+    view.hint = tr(!cursor                      ? TR("L/R: tab   Up/Down: choose   Cross: back up   Circle/Select: close")
+                   : list[cursor - 1].automatic ? TR("L/R: tab   Up/Down: choose   Cross: use   Circle/Select: close")
+                   : sa1_name_ask               ? TR("Up/Down: choose   Cross: use   Triangle: rename   Square: delete   Circle: close")
+                                                : TR("Up/Down: choose   Cross: use   Square: delete   Circle: close"));
     if (state == ASK_USE || state == ASK_DELETE || state == SWITCHED) {
         view.ask = question;
-        view.ask_hint = state == SWITCHED ? "" : YES_NO;
+        view.ask_hint = state == SWITCHED ? "" : tr(YES_NO);
     }
     return &view;
 }
