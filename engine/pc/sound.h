@@ -234,7 +234,7 @@ private:
     int32_t sample(Voice &voice, uint32_t at);
     int32_t loop_first(Voice &voice);
     bool voice_frame(Voice &voice, float &out);
-    template <bool LFO, bool FILTER, bool MOVES>
+    template <bool LFO, bool FILTER, bool MOVES, bool SWEEPS>
     uint32_t voice_run(Voice &voice, float *out, uint32_t most, double rate,
                        double limit);
     uint32_t voice_frames(Voice &voice, float *out, uint32_t count);

@@ -1814,6 +1814,55 @@ int still_filter()
     return 0;
 }
 
+/* a filter whose envelope moves, as Knuckles' charge has it on each of 48
+ * voices, sounds to a step of the output as it did while each of its frames
+ * was taken alone, which gave the numbers here. it is mixed in runs: only the
+ * frames that change a phase are taken alone. program 4 goes from 0x1400 up
+ * to 0x1900, then down to 0x1000 */
+int moving_filter()
+{
+    static pc::Sound sound;
+    static const int16_t alone[] = {
+        4,    243, 219, 347,  617, -29, 597, 504, -1186, 303,
+        -963, -99, 295, -193, 419, 124, 73,  232, -18,   58,
+        42,   -70, -2,  -64,  -86, -64, -110, -99, -105, -121};
+    std::vector<uint8_t> bank = programs();
+    sa_audio_command set[] = {midi(0, 0xc0, 4, 0), midi(0, 0xb0, 7, 127),
+                              midi(0, 0xb0, 10, 64), midi(0, 0x90, 60, 127)};
+    int16_t out[2 * 300];
+
+    /* its samples alternate every 8, so what the filter passes tells */
+    for (uint32_t i = 0; i < 400; i++) {
+        put16(bank, 0x100 + 2 * i, i & 8 ? 0xc000 : 0x4000);
+    }
+    put16(bank, 0x6b8 + 22, 0x1400); /* FLV0 */
+    put16(bank, 0x6b8 + 24, 0x1900);
+    put16(bank, 0x6b8 + 26, 0x1000);
+    put16(bank, 0x6b8 + 32, 28 << 8 | 26); /* FAR, FD1R */
+    if (!sound.create() ||
+        place(sound, SA_BANK_PROGRAMS, 0, BANK, bank) != SA_OK) {
+        return 104;
+    }
+    sound.submit(set, 4);
+    sound.render(out, 300);
+    uint64_t taken = sound.frames_alone;
+
+    sound.destroy();
+    for (int i = 0; i < 30; i++) {
+        if (abs(out[20 * i] - alone[i]) > 1) {
+            fprintf(stderr, "sound: a moving filter gives %d, not %d, at %d\n",
+                    out[20 * i], alone[i], 10 * i);
+            return 105;
+        }
+    }
+    if (taken > 8) {
+        fprintf(stderr, "sound: a moving filter takes %u of 300 frames alone\n",
+                static_cast<unsigned>(taken));
+        return 106;
+    }
+    return 0;
+}
+
 /* a program of one echo: input 0 and gain times what the ring held delay
  * samples before go to the ring and to output 0 */
 static std::vector<uint8_t> echo_image(uint16_t delay, int gain)
@@ -1904,6 +1953,7 @@ int main()
     failed = failed ? failed : rests();
     failed = failed ? failed : lfo_runs_on();
     failed = failed ? failed : still_filter();
+    failed = failed ? failed : moving_filter();
 
     sound.destroy();
     if (failed) {

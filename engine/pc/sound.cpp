@@ -1167,6 +1167,24 @@ void Sound::lfo_frame(Voice &v, double &pitch, double &gain)
     }
 }
 
+/* 2 to the (e - 25), for a cutoff's exponent of 4 bits */
+constexpr double FILTER_SCALE[16] = {
+    0x1p-25, 0x1p-24, 0x1p-23, 0x1p-22, 0x1p-21, 0x1p-20, 0x1p-19, 0x1p-18,
+    0x1p-17, 0x1p-16, 0x1p-15, 0x1p-14, 0x1p-13, 0x1p-12, 0x1p-11, 0x1p-10};
+
+/* set the filter's numbers for the cutoff at, unless they are for it */
+inline void filter_tune(Voice &v, int at)
+{
+    if (at != v.filter_at) {
+        double f = (512 + (at & 511)) * FILTER_SCALE[at >> 9 & 15];
+
+        v.filter_gain = f * f;
+        v.filter_b1 = 2 - f * v.damping - f * f;
+        v.filter_b2 = 1 - f * v.damping;
+        v.filter_at = at;
+    }
+}
+
 /* the filter's envelope runs from FLV0 through FLV1 and FLV2 to FLV3, and to
  * FLV4 once released. the low-pass has two poles. f is the level read as a
  * float, 4 bits of exponent over 9 of mantissa. it is 0.99 at 0x1ff8 and
@@ -1186,16 +1204,7 @@ float Sound::filter_frame(Voice &v, float x)
     if (v.cutoff == target && phase < PHASE_DECAY2) {
         v.filter_phase++;
     }
-    int at = static_cast<int>(v.cutoff);
-
-    if (at != v.filter_at) {
-        double f = ldexp(512 + (at & 511), (at >> 9) - 25);
-
-        v.filter_gain = f * f;
-        v.filter_b1 = 2 - f * v.damping - f * f;
-        v.filter_b2 = 1 - f * v.damping;
-        v.filter_at = at;
-    }
+    filter_tune(v, static_cast<int>(v.cutoff));
     double y = v.filter_gain * x + v.filter_b1 * v.filter_y1 -
                v.filter_b2 * v.filter_y2;
 
@@ -1296,11 +1305,13 @@ inline float small_exp2(float x)
  * where the voice wraps or ends, or its envelope changes phase. with MOVES
  * its level moves by rate a frame, as voice_frame moves it, and the run
  * stops short of the frame that reaches limit. else the level stands, so
- * its gain is one number. its position and its LFO's are counted
+ * its gain is one number. with SWEEPS the filter's cutoff moves too, as
+ * filter_frame moves it, and the run stops short of the frame that takes it
+ * to its phase's end. its position and its LFO's are counted
  * in integers, and the samples around it are fetched only as they change.
  * what it gives is voice_frame's to within the float's last bits. it returns
  * the frames it gave */
-template <bool LFO, bool FILTER, bool MOVES>
+template <bool LFO, bool FILTER, bool MOVES, bool SWEEPS>
 uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most, double rate,
                           double limit)
 {
@@ -1321,7 +1332,13 @@ uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most, double rate,
     const float pitch_depth = static_cast<float>(v.pitch_depth / 1200.0);
     /* the level's depth in the envelope's levels, of 3/32 dB */
     const float level_depth = static_cast<float>(v.level_depth * 32.0 / 3.0);
-    const double b1 = v.filter_b1, b2 = v.filter_b2, g = v.filter_gain;
+    double b1 = v.filter_b1, b2 = v.filter_b2, g = v.filter_gain;
+    const int stage =
+        v.filter_phase > PHASE_RELEASE ? PHASE_RELEASE : v.filter_phase;
+    const double target = v.cutoffs[stage + 1];
+    const double sweep =
+        v.cutoff < target ? v.filter_rates[stage] : -v.filter_rates[stage];
+    double cutoff = v.cutoff;
     double y1 = v.filter_y1, y2 = v.filter_y2;
     uint32_t have = ~0U, n = 0;
     float a = 0, rise = 0;
@@ -1337,13 +1354,23 @@ uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most, double rate,
         if (at >= over) {
             break;
         }
-        if (MOVES) {
-            double next = level + rate;
+        const double fallen = level + rate, swept = cutoff + sweep;
 
-            if (rate > 0 ? next >= limit : next <= limit) {
-                break;
+        if ((MOVES && (rate > 0 ? fallen >= limit : fallen <= limit)) ||
+            (SWEEPS && (sweep > 0 ? swept >= target : swept <= target))) {
+            break;
+        }
+        if (MOVES) {
+            level = fallen;
+        }
+        if (SWEEPS) {
+            cutoff = swept;
+            if (static_cast<int>(cutoff) != v.filter_at) {
+                filter_tune(v, static_cast<int>(cutoff));
+                b1 = v.filter_b1;
+                b2 = v.filter_b2;
+                g = v.filter_gain;
             }
-            level = next;
         }
         if (at != have) {
             int32_t next = sample(v, at + 1);
@@ -1431,6 +1458,9 @@ uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most, double rate,
     if (LFO) {
         v.lfo = lfo / ONE;
     }
+    if (SWEEPS) {
+        v.cutoff = cutoff;
+    }
     if (FILTER) {
         v.filter_y1 = y1;
         v.filter_y2 = y2;
@@ -1453,6 +1483,7 @@ uint32_t Sound::voice_frames(Voice &v, float *out, uint32_t count)
             !v.filtered ||
             ((there ? phase >= PHASE_DECAY2 : v.filter_rates[phase] == 0) &&
              v.filter_at == static_cast<int>(v.cutoff));
+        bool sweeps = v.filtered && !there && v.filter_rates[phase] != 0;
         bool lfo = v.pitch_depth != 0 || v.level_depth != 0;
         /* the envelope's move a frame, and the level where its phase ends
          * or the voice does. a rate past 1024 is a phase of one frame */
@@ -1479,11 +1510,15 @@ uint32_t Sound::voice_frames(Voice &v, float *out, uint32_t count)
         bool stands = rate == 0 && v.phase == PHASE_DECAY2;
         bool moves = rate != 0 && rate < LEVELS;
 
-        if ((stands || moves) && v.level < LEVELS - 1 && filter_stands &&
+        if ((stands || moves) && v.level < LEVELS - 1 &&
+            (filter_stands || sweeps) &&
             v.loop_end != 0 && !(lfo && v.step >= 8)) {
             uint32_t ran;
 
-#define SA_RUN(a, b, c) voice_run<a, b, c>(v, out + done, count - done, rate, limit)
+#define SA_RUN(a, b, c)                                                         \
+    (b && sweeps                                                               \
+         ? voice_run<a, b, c, b>(v, out + done, count - done, rate, limit)     \
+         : voice_run<a, b, c, false>(v, out + done, count - done, rate, limit))
             if (moves) {
                 ran = v.filtered ? lfo ? SA_RUN(true, true, true)
                                        : SA_RUN(false, true, true)
