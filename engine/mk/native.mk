@@ -815,9 +815,11 @@ $(NATIVE)/sa1.elf: $(NATIVE_LINK_OBJ) $(NATIVE)/stubs.o $(NATIVE_LINKED) $(NATIV
 NATIVE_LIVEAREA ?= build/livearea
 NATIVE_LIVEAREA_FILES = $(if $(wildcard $(NATIVE_LIVEAREA)/template.xml),-a $(NATIVE_LIVEAREA)/icon0.png=sce_sys/icon0.png \
 	$(foreach f,bg0.png startup.png template.xml,-a $(NATIVE_LIVEAREA)/$(f)=sce_sys/livearea/contents/$(f)))
-# the guide the LiveArea page opens, drawn by engine/tools/manual.py and kept in the tree
-NATIVE_MANUAL_FILES = $(foreach f,$(sort $(wildcard engine/vita/manual/*.png)),-a $(f)=sce_sys/manual/$(notdir $(f)))
-$(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py $(wildcard $(NATIVE_LIVEAREA)/*) $(wildcard engine/vita/manual/*.png)
+# the guide the LiveArea page opens, drawn by engine/tools/manual.py and kept in the tree: English, and a folder for each
+# other language
+NATIVE_MANUAL = $(sort $(wildcard engine/vita/manual/*.png engine/vita/manual/*/*.png))
+NATIVE_MANUAL_FILES = $(foreach f,$(NATIVE_MANUAL),-a $(f)=sce_sys/$(f:engine/vita/%=%))
+$(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py $(wildcard $(NATIVE_LIVEAREA)/*) $(NATIVE_MANUAL)
 	@$(call status,pack,$@)
 	$(Q)$(python_cmd) engine/tools/vita.py names $< > $(NATIVE)/names.txt
 	@# an address one past the segment is in none, and is never moved: program_last (gamedata.c) keeps each bss short of it

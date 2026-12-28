@@ -107,11 +107,11 @@ def home_screen(disc, folder):
 def add_manual(z):
     """the guide the LiveArea page opens: the port's own pages, in engine/vita/manual, or beside a packed maker"""
     folder = HERE / 'manual' if hasattr(sys, '_MEIPASS') else HERE.parent.parent / 'engine' / 'vita' / 'manual'
-    pages = sorted(folder.glob('*.png'))
+    pages = [*sorted(folder.glob('*.png')), *sorted(folder.glob('*/*.png'))]  # English, then each language's folder
     if not pages:
         sys.exit(f'The guide\'s pages are missing from {folder}: get the whole source again')
     for page in pages:
-        z.write(page, f'sce_sys/manual/{page.name}')
+        z.write(page, f'sce_sys/manual/{page.relative_to(folder).as_posix()}')
 
 
 def main(argv):
