@@ -110,7 +110,9 @@ def names(elf):
 
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == 'names':
-        print('\n'.join(names(sys.argv[2])))
+        # The Vita reads names.txt in binary mode and splits only on LF.
+        # Windows text output would leave a trailing CR on every symbol.
+        sys.stdout.buffer.write(('\n'.join(names(sys.argv[2])) + '\n').encode('utf-8'))
         return
     if len(sys.argv) < 3 or sys.argv[1] != 'convert':
         sys.exit(__doc__)
