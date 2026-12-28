@@ -145,7 +145,7 @@ void sa1_debug_change(int row)
 
 void sa1_debug_row(int row, const char **label, const char **value)
 {
-    static const char *const labels[DEBUG_ROWS] = {"Save this spot", "Go to the spot", "Sonic is at", "Log position"};
+    static const char *const labels[DEBUG_ROWS] = {SA_UI("Save this spot", "Mémoriser"), SA_UI("Go to the spot", "Retour"), SA_UI("Sonic is at", "Position"), SA_UI("Log position", "Journal")};
     static char texts[DEBUG_ROWS][40];
     uint32_t game = native_fpu_host();
 
@@ -155,9 +155,9 @@ void sa1_debug_row(int row, const char **label, const char **value)
     case DEBUG_SAVE:
     case DEBUG_BACK:
         if (spot.act < 0) {
-            snprintf(texts[row], sizeof texts[row], "none yet");
+            snprintf(texts[row], sizeof texts[row], SA_UI("none yet", "aucun"));
         } else if (row == DEBUG_BACK && playing() && spot.act != act_now()) {
-            snprintf(texts[row], sizeof texts[row], "in stage %d act %d", spot.act >> 8, spot.act & 0xff);
+            snprintf(texts[row], sizeof texts[row], SA_UI("in stage %d act %d", "zone %d acte %d"), spot.act >> 8, spot.act & 0xff);
         } else {
             snprintf(texts[row], sizeof texts[row], "%.0f %.0f %.0f", (double)spot.x, (double)spot.y, (double)spot.z);
         }
@@ -167,11 +167,11 @@ void sa1_debug_row(int row, const char **label, const char **value)
             snprintf(texts[row], sizeof texts[row], "%.0f %.0f %.0f", (double)place()->x,
                      (double)place()->y, (double)place()->z);
         } else {
-            snprintf(texts[row], sizeof texts[row], "not in a level");
+            snprintf(texts[row], sizeof texts[row], SA_UI("not in a level", "hors niveau"));
         }
         break;
     default:
-        snprintf(texts[row], sizeof texts[row], "%s", logging ? "On" : "Off");
+        snprintf(texts[row], sizeof texts[row], "%s", logging ? SA_UI("On", "Oui") : SA_UI("Off", "Non"));
     }
     native_fpu_game(game);
 }

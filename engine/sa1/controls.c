@@ -1,4 +1,5 @@
 /* the Controls tab's mapping (controls.h) */
+#include "ui_language.h"
 #include "controls.h"
 
 #include <stddef.h>
@@ -100,7 +101,7 @@ const char *control_button_use(int button)
 {
     /* pad.c's pad_jump_buttons, pad_action_buttons and pad_grab_buttons,
      * and camera_step_manual's */
-    static const char *const uses[CONTROLS] = {"Jump", "Action", "Action", "Grab, zoom", "Camera left", "Camera right"};
+    static const char *const uses[CONTROLS] = {SA_UI("Jump", "Saut"), "Action", "Action", SA_UI("Grab, zoom", "Prise, zoom"), SA_UI("Camera left", "Caméra G"), SA_UI("Camera right", "Caméra D")};
 
     return uses[button];
 }

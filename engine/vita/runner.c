@@ -256,10 +256,10 @@ void native_report(const char *why)
 
 #define STOPPED DIRECTORY "/stopped.txt"
 /* what a player is told where the game stops by itself; a cause that is known has its own words */
-static const char *stop_words = "The game stopped because of an error.\n\nTo report it, send this file:\n" DIRECTORY
-                                "/log.txt\n\nCopy it before you start the game again.";
+static const char *stop_words = "Une erreur a arrêté le jeu.\n\nPour la signaler, envoyez :\n" DIRECTORY
+                                "/log.txt\n\nCopiez-le avant de relancer le jeu.";
 
-#define DISC_AGAIN "Copy your whole disc dump again to\n" DIRECTORY "/disk/\nIf it happens again, check the memory card."
+#define DISC_AGAIN "Recopiez le disque complet dans\n" DIRECTORY "/disk/\nSi besoin, vérifiez la carte mémoire."
 
 /* the app's next start tells a player the words. it comes at once, in place of this process, where the Vita lets it */
 static void restart_to_tell(void)
@@ -352,7 +352,7 @@ void syBtExit(void) __attribute__((noreturn));
 void syBtExit(void)
 {
     if (loader_error_flag) {
-        stop_words = "The game couldn't read its disc.\n\n" DISC_AGAIN;
+        stop_words = "Lecture du disque impossible.\n\n" DISC_AGAIN;
     }
     end_run(loader_error_flag ? "the game left at a disc error" : "the game left", loader_error_flag ? 2 : 0);
 }
@@ -363,7 +363,7 @@ void port_stop(const char *what, const char *name, uint32_t number)
 
     fprintf(stderr, "sa1: the game stopped: %s %s 0x%x\n", what, name ? name : "", (unsigned)number);
     /* loader.c's stops alone, each at a file the game can't go on without */
-    snprintf(words, sizeof words, "The game couldn't read a file from its disc:\n%.40s\n\n" DISC_AGAIN, name ? name : what);
+    snprintf(words, sizeof words, "Fichier illisible sur le disque :\n%.40s\n\n" DISC_AGAIN, name ? name : what);
     stop_words = words;
     end_run("the game stopped", 2);
 }
@@ -628,8 +628,8 @@ static void refuse(const char *words)
 /* the card is damaged, and so is the copy the game keeps: the player may have made a backup */
 static void offer_backup(void)
 {
-    static const char *const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                                         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    static const char *const months[] = {"jan", "fév", "mar", "avr", "mai", "juin",
+                                         "juil", "août", "sep", "oct", "nov", "déc"};
     struct native_backup backup;
     char words[512];
     time_t now = time(NULL);
@@ -638,8 +638,8 @@ static void offer_backup(void)
     if (!native_backup_newest(&backup)) {
         return;
     }
-    snprintf(words, sizeof words, "Your save is damaged, and so is the copy the game keeps.\n\nUse your newest backup?\n"
-             "%.60s\n%d %s %d  %02d:%02d\n\nThe damaged save is kept as card.bin.damaged.", backup.name,
+    snprintf(words, sizeof words, "Sauvegarde et copie automatique abîmées.\n\nCharger la dernière copie ?\n"
+             "%.60s\n%d %s %d  %02d:%02d\n\nFichier conservé sous card.bin.damaged.", backup.name,
              backup.when.tm_mday, months[(unsigned)backup.when.tm_mon % 12], backup.when.tm_year + 1900,
              backup.when.tm_hour, backup.when.tm_min);
     fprintf(stderr, "sa1: the player is asked: %s\n", words);
@@ -657,8 +657,8 @@ static void offer_backup(void)
 }
 
 /* the app's own files are cut short, missing or of two builds */
-#define BAD_PACKAGE "The game's own files are damaged or don't belong together.\n\nInstall the vpk again. If it stays, " \
-                    "make a new vpk with the maker, from one version's files."
+#define BAD_PACKAGE "Fichiers du jeu abîmés ou incompatibles.\n\nRéinstallez le VPK. Si besoin, " \
+                    "recréez-le\navec les fichiers d’une même version."
 #define COMPILER "ur0:data/libshacccg.suprx"
 /* whether the Vita gave the program this import: it writes a call into the kernel, whose second word is svc 0, over the
  * import's stub. an older kubridge has no such function, and a call of it ends the app */
@@ -676,23 +676,23 @@ static void check_needs(void)
 
     fprintf(stderr, "start: kubridge %s\n", kubridge ? "is running" : "isn't running");
     if (!kubridge) {
-        refuse("The kubridge plugin isn't running.\n\nCopy kubridge.skprx to ur0:tai/ and add this line under "
-               "*KERNEL in ur0:tai/config.txt:\nur0:tai/kubridge.skprx\n\nThen restart the Vita.");
+        refuse("Le module kubridge est inactif.\n\nCopiez kubridge.skprx dans ur0:tai/\net ajoutez cette ligne sous "
+               "*KERNEL\ndans ur0:tai/config.txt :\nur0:tai/kubridge.skprx\n\nRedémarrez la Vita.");
     }
     fprintf(stderr, "start: kubridge allocates %d, handles faults %d\n", imported(kuKernelAllocMemBlock),
             imported(kuKernelRegisterExceptionHandler));
     if (imported(kuKernelAllocMemBlock) && !imported(kuKernelRegisterExceptionHandler)) {
-        refuse("The kubridge plugin is too old.\n\nThe game needs v0.3 or later. Get it from\n"
-               "github.com/bythos14/kubridge/releases\nand put kubridge.skprx in place of the old file.\n\nThen restart the Vita.");
+        refuse("Version de kubridge trop ancienne.\n\nTéléchargez la version 0.3 ou plus sur\n"
+               "github.com/bythos14/kubridge/releases\net remplacez le fichier kubridge.skprx.\n\nRedémarrez la Vita.");
     }
     if (ram < 0) {
         fprintf(stderr, "sa1: main RAM isn't at its address: %#x\n", (unsigned)ram);
-        refuse("The game couldn't get its memory.\n\nRestart the Vita and try again. If it stays, update "
-               "kubridge.skprx to its latest version and turn off plugins you don't need.");
+        refuse("Mémoire insuffisante.\n\nRedémarrez la Vita. Si nécessaire,\nmettez à jour "
+               "kubridge.skprx et\ndésactivez les modules inutiles.");
     }
     if (draw > 1 && sceIoGetstat(COMPILER, &stat) < 0) {
-        refuse("Sony's shader compiler is missing.\n\nThe game needs " COMPILER ". The ShaRKBR33D app gets it "
-               "from your own Vita.");
+        refuse("Compilateur de shaders Sony absent.\n\nFichier requis :\n" COMPILER ".\nShaRKBR33D permet de l’extraire "
+               "de la Vita.");
     }
     if (playing) {
         found = disc_find(DIRECTORY "/disk", disc, sizeof disc, name, sizeof name);
@@ -994,12 +994,12 @@ static int run(SceSize size, void *unused)
             case NATIVE_CARD_FINE:
                 break;
             case NATIVE_CARD_RESTORED:
-                refuse("Your save was damaged or missing, so the game put back its backup copy.\n\nOnly what was "
-                       "saved last may be lost.\n\nStart the game again to play.");
+                refuse("Sauvegarde absente ou abîmée.\nCopie automatique restaurée.\n\nSeuls les derniers progrès "
+                       "peuvent\nêtre perdus.\n\nRelancez le jeu.");
             case NATIVE_CARD_DAMAGED:
                 offer_backup();
-                refuse("Your save is damaged, and there is no good backup copy of it.\n\nThe game left it as it is:\n"
-                       DIRECTORY "/card.bin\n\nTo start a new save, move that file away.");
+                refuse("Sauvegarde abîmée, sans copie valide.\n\nFichier conservé :\n"
+                       DIRECTORY "/card.bin\n\nDéplacez-le pour recommencer.");
             }
         }
     }
@@ -1007,8 +1007,8 @@ static int run(SceSize size, void *unused)
         native_records_plain = 1;
         native_picture_sink = draw > 1 && gxm_open() ? gxm_picture : drop_picture;
         if (playing && native_picture_sink == drop_picture) {
-            stop_words = "The game couldn't start its graphics.\n\nRestart the Vita and turn off plugins you don't "
-                         "need.\nIf it stays, get libshacccg.suprx again with the ShaRKBR33D app.";
+            stop_words = "Erreur d’affichage.\n\nRedémarrez la Vita et désactivez les\nmodules "
+                         "inutiles. Si besoin, réinstallez\nlibshacccg.suprx avec ShaRKBR33D.";
             end_run("no picture", 2);
         }
         if (native_picture_sink == gxm_picture) {
@@ -1017,9 +1017,6 @@ static int run(SceSize size, void *unused)
             sa1_name_ask = keyboard_ask;
             sa1_name_poll = keyboard_poll;
             sa1_restart = restart;
-#ifndef GAMEDATA_STAND_IN
-            sa1_debug_open(DIRECTORY "/debug-spot.txt");
-#endif
             filter_drawn = 1;
         }
         told_memory("with the picture");
@@ -1095,7 +1092,7 @@ int main(void)
             fprintf(log, "sa1: no thread for the game: %#x\nend: 2\n", thread);
             fclose(log);
         }
-        notice_show("The game couldn't get its memory.\n\nRestart the Vita and turn off plugins you don't need.");
+        notice_show("Mémoire insuffisante.\n\nRedémarrez la Vita et désactivez les\nmodules inutiles.");
         return 2;
     }
     sceKernelWaitThreadEnd(thread, NULL, NULL);

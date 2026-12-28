@@ -2,6 +2,7 @@
 #include "keyboard.h"
 
 #include <psp2/common_dialog.h>
+#include <psp2/system_param.h>
 #include <psp2/ime_dialog.h>
 #include <stdio.h>
 #include <string.h>
@@ -63,12 +64,13 @@ int keyboard_ask(const char *title, const char *now)
     }
     /* once a run is enough, and a second time says so */
     sceCommonDialogConfigParamInit(&config);
+    config.language = SCE_SYSTEM_PARAM_LANG_FRENCH;
     sceCommonDialogSetConfigParam(&config);
     widen(title, title_text, (int)(sizeof title_text / sizeof *title_text));
     widen(now, first, NATIVE_BACKUP_LETTERS + 1);
     memset(typed, 0, sizeof typed);
     sceImeDialogParamInit(&param);
-    param.supportedLanguages = SCE_IME_LANGUAGE_ENGLISH | SCE_IME_LANGUAGE_ENGLISH_GB;
+    param.supportedLanguages = SCE_IME_LANGUAGE_FRENCH;
     param.languagesForced = SCE_TRUE;
     param.type = SCE_IME_TYPE_DEFAULT;
     param.title = title_text;

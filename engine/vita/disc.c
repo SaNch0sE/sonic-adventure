@@ -147,39 +147,39 @@ enum disc_found disc_find(const char *folder, char *track, size_t track_size, ch
 void disc_tell(enum disc_found found, const char *name, char *words, size_t size)
 {
     /* the system's dialog holds 8 lines of about 45 letters */
-    static const char *const whole = "Copy your whole disc dump to\nux0:data/sonicadventure/disk/\n"
-                                     "(the .gdi and every track file).";
+    static const char *const whole = "Copiez le disque complet dans\nux0:data/sonicadventure/disk/\n"
+                                     "(le .gdi et toutes les pistes).";
 
     switch (found) {
     case DISC_READY:
         *words = 0;
         break;
     case DISC_NO_FOLDER:
-        snprintf(words, size, "The game disc is missing.\n\n%s", whole);
+        snprintf(words, size, "Disque introuvable.\n\n%s", whole);
         break;
     case DISC_NO_GDI:
-        snprintf(words, size, "The disc folder has no .gdi file in it.\n\n%s", whole);
+        snprintf(words, size, "Aucun fichier .gdi dans le dossier.\n\n%s", whole);
         break;
     case DISC_BAD_GDI:
-        snprintf(words, size, "%.80s doesn't list the game's data track.\n\n%s", name, whole);
+        snprintf(words, size, "%.80s ne liste pas la piste de données.\n\n%s", name, whole);
         break;
     case DISC_NO_TRACK:
-        snprintf(words, size, "A part of the game disc is missing:\n%.80s\n\n%s", name, whole);
+        snprintf(words, size, "Piste manquante :\n%.80s\n\n%s", name, whole);
         break;
     case DISC_CUT:
-        snprintf(words, size, "A part of the game disc isn't complete:\n%.80s\n\n%s", name,
+        snprintf(words, size, "Piste incomplète :\n%.80s\n\n%s", name,
                  whole);
         break;
     case DISC_UNREADABLE:
         snprintf(words, size,
-                 "The game disc can't be read:\n%.80s\n\nIt has to be a .gdi dump with\n2352-byte sectors, in\n"
+                 "Disque illisible :\n%.80s\n\nUtilisez un .gdi à secteurs\nde 2352 octets dans\n"
                  "ux0:data/sonicadventure/disk/",
                  name);
         break;
     case DISC_OTHER:
         snprintf(words, size,
-                 "This is another disc: %.40s.\n\nThe port needs the European Sonic Adventure,\n" PRODUCT " " VERSION
-                 ", in\nux0:data/sonicadventure/disk/",
+                 "Disque incorrect : %.40s.\n\nUtilisez Sonic Adventure Europe,\n" PRODUCT " " VERSION
+                 " dans\nux0:data/sonicadventure/disk/",
                  name);
         break;
     }

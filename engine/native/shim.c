@@ -242,11 +242,15 @@ int32_t syCfgSetSoundMode(int32_t mode)
  * shinobi.h's number, 0 for Japanese to 5 for Italian */
 int32_t syCfgGetLanguage(int32_t *language)
 {
+#ifdef __vita__
+    *language = 3; /* SYD_CFG_FRENCH */
+#else
     const char *named = getenv("SA_LANGUAGE");
 
     *language = named && named[0] >= '0' && named[0] <= '5' && !named[1]
                     ? named[0] - '0'
                     : 1;
+#endif
     return 0;
 }
 

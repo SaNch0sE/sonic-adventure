@@ -1,3 +1,4 @@
+#define SA_TEST_FR 1
 /* the Saves tab's rules (engine/sa1/saves.c), over a list of backups the test holds */
 #include "../sa1/saves.c"
 
@@ -127,10 +128,10 @@ int main(void)
     with(2);
     v = saves_view();
     CHECK(v->rows == 4 && v->cursor == 0 && !v->above && !v->below && !v->ask);
-    CHECK(!strcmp(v->row[0].name, "Back up now") && !v->row[0].date[0] && !strcmp(v->detail, NOTE));
-    CHECK(!strcmp(v->row[2].date, "24 Dec 2026") && !strcmp(v->row[2].time, "20:05"));
+    CHECK(!strcmp(v->row[0].name, "Copier") && !v->row[0].date[0] && !strcmp(v->detail, NOTE));
+    CHECK(!strcmp(v->row[2].date, "24 déc 2026") && !strcmp(v->row[2].time, "20:05"));
     go(2);
-    CHECK(!strcmp(saves_view()->detail, "1: 46 emblems, 4:56     2: empty     3: empty"));
+    CHECK(!strcmp(saves_view()->detail, "1: 46 embl., 4:56     2: vide     3: vide"));
     /* round the ends */
     go(2);
     CHECK(saves_view()->cursor == 0 && saves_step(SAVES_UP) == SAVES_IDLE && saves_view()->cursor == 3);
@@ -138,12 +139,12 @@ int main(void)
     /* back up, and the card full */
     with(1);
     CHECK(saves_step(SAVES_USE) == SAVES_IDLE && held == 3 && !strcmp(saves_view()->row[2].name, "Backup 9"));
-    CHECK(strstr(saves_view()->detail, "backed up"));
+    CHECK(strstr(saves_view()->detail, "copiée"));
     full = 1;
     saves_step(SAVES_USE);
-    CHECK(held == 3 && strstr(saves_view()->detail, "couldn't"));
+    CHECK(held == 3 && strstr(saves_view()->detail, "Échec"));
     go(1);
-    CHECK(!strstr(saves_view()->detail, "couldn't"));
+    CHECK(!strstr(saves_view()->detail, "Échec"));
 
     /* use: only after a yes, with the words drawn before the restart */
     with(2), go(2);
@@ -151,12 +152,12 @@ int main(void)
     CHECK(saves_step(SAVES_BACK) == SAVES_BUSY && used == -1 && saves_step(0) == SAVES_IDLE && !saves_view()->ask);
     saves_step(SAVES_USE);
     CHECK(saves_step(0) == SAVES_BUSY && saves_step(SAVES_DOWN | SAVES_DELETE | SAVES_NAME) == SAVES_BUSY && used == -1);
-    CHECK(saves_step(SAVES_USE) == SAVES_BUSY && used == 1 && strstr(saves_view()->ask, "restarts"));
+    CHECK(saves_step(SAVES_USE) == SAVES_BUSY && used == 1 && strstr(saves_view()->ask, "Redémarrage"));
     CHECK(saves_step(0) == SAVES_RESTART);
     /* a switch that failed says so and goes on */
     with(2), go(2), full = 1;
     saves_step(SAVES_USE);
-    CHECK(saves_step(SAVES_USE) == SAVES_BUSY && saves_step(0) == SAVES_IDLE && strstr(saves_view()->detail, "Nothing"));
+    CHECK(saves_step(SAVES_USE) == SAVES_BUSY && saves_step(0) == SAVES_IDLE && strstr(saves_view()->detail, "Échec"));
 
     /* a damaged one can only be deleted. every row is read, not the cursor's alone */
     with(3), damaged_at = 3, saves_open();
@@ -165,7 +166,7 @@ int main(void)
     }
     CHECK(saves_view()->row[4].damaged && !saves_view()->row[3].damaged);
     go(4);
-    CHECK(saves_step(SAVES_USE) == SAVES_IDLE && !saves_view()->ask && strstr(saves_view()->detail, "damaged"));
+    CHECK(saves_step(SAVES_USE) == SAVES_IDLE && !saves_view()->ask && strstr(saves_view()->detail, "endommagée"));
     CHECK(saves_step(SAVES_DELETE) == SAVES_BUSY && held == 4);
     damaged_at = -1;
     CHECK(saves_step(SAVES_USE) == SAVES_BUSY && held == 3 && saves_step(0) == SAVES_IDLE);
@@ -185,9 +186,9 @@ int main(void)
     saves_step(SAVES_NAME), typed = -1, strcpy(given, "Not this"), saves_step(0);
     CHECK(!strcmp(here()->name, "Before Chaos 4"));
     saves_step(SAVES_NAME), typed = 1, given[0] = 0, saves_step(0);
-    CHECK(!strcmp(here()->name, "Before Chaos 4") && strstr(saves_view()->detail, "stays"));
+    CHECK(!strcmp(here()->name, "Before Chaos 4") && strstr(saves_view()->detail, "conservé"));
     sa1_name_ask = NULL;
-    CHECK(saves_step(SAVES_NAME) == SAVES_IDLE && !strstr(saves_view()->hint, "rename"));
+    CHECK(saves_step(SAVES_NAME) == SAVES_IDLE && !strstr(saves_view()->hint, "Triangle"));
 
     /* a list longer than the screen follows the cursor both ways */
     with(20);

@@ -117,3 +117,13 @@ A vpk made this way does hold game data. It is for the owner of that disc, and i
 2. Search the kit for private paths and names.
 3. Install the vpk made from *that* kit on a Vita, start it, play a little, and read the log.
 4. Push, then publish the kit.
+
+## French Vita build
+
+The Vita version uses the European disc's French text with the original voice tracks. Startup reports French to the Dreamcast code (system language 3). Reading a save returns the game's French text index (2), even if the save was created in another language. The game's text selector therefore does not switch this build to another language. Existing backup names are left as written.
+
+The panel still uses the default Vita PGF face. Static labels are measured against the English strings at the same scale. A longer translation scales down, and shorter text keeps its normal size. The loading line uses 17 cells of the original bitmap font. The eight LiveArea pages are generated with Open Sans by `python3 engine/tools/manual.py`.
+
+Use the EU disc and the Vita toolchain above. Before the first build, extract the `SONICAD/*.MLT` files from that same disc into `orig/SONICAD/` for the DSP generator. Clang 23.1.8 and VitaSDK GCC 15.2.0 were used for this translation. The development VPK contains disc data and is for personal use only.
+
+For a hardware check, start with an empty card, then with an existing English card. Check the French file selection and subtitle text, open Select, try each tab, and rename a backup with accented letters. Check the manual from LiveArea and confirm that the menu hints fit at both aspect ratios.

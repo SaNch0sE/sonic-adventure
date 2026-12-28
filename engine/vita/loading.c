@@ -31,6 +31,8 @@ static const struct glyph {
     char c;
     uint8_t rows[7];
 } glyphs[] = {
+    {'C', {14,17,16,16,16,17,14}}, {'H', {17,17,17,31,17,17,17}},
+    {'R', {30,17,17,30,20,18,17}}, {'U', {17,17,17,17,17,17,14}}, {'J', {7,2,2,2,2,18,12}},
     {'A', {0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11}}, {'D', {0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e}},
     {'E', {0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f}}, {'G', {0x0e, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0f}},
     {'I', {0x0e, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0e}}, {'L', {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f}},
@@ -84,7 +86,7 @@ void loading_open(void)
         return;
     }
     box(0, 0, WIDTH, HEIGHT, BACK);
-    text("LOADING GAME DATA", 220, FRAME);
+    text("CHARGEMENT DU JEU", 220, FRAME);
     box(BAR_X - 4, BAR_Y - 4, BAR_W + 8, BAR_H + 8, FRAME);
     box(BAR_X, BAR_Y, BAR_W, BAR_H, EMPTY);
     frame.base = pixels;

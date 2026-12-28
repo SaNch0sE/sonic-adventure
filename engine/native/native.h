@@ -3,6 +3,7 @@
  * prelude.h gives the game */
 #ifndef NATIVE_H
 #define NATIVE_H
+#include "../sa1/ui_language.h"
 #include <time.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -371,7 +372,7 @@ void native_card_wait(void);
 #define NATIVE_BACKUP_LETTERS 24
 #define NATIVE_BACKUP_FILE 256
 /* the name of the copies that native_backup_use makes */
-#define NATIVE_BACKUP_SWITCH "Before switching"
+#define NATIVE_BACKUP_SWITCH SA_UI("Before switching", "Avant chargement")
 /* the card's file, or null where the run has none */
 const char *native_card_path(void);
 struct native_backup {

@@ -24,15 +24,13 @@ static int notice(const char *words, int buttons)
         return 0;
     }
     sceCommonDialogConfigParamInit(&config);
-    /* the player's language, and which of Cross and Circle confirms */
+    /* French buttons with the player's Cross/Circle preference */
     memset(&init, 0, sizeof init);
     memset(&boot, 0, sizeof boot);
     if ((result = sceAppUtilInit(&init, &boot)) < 0) {
         fprintf(stderr, "notice: no system settings: %#x\n", (unsigned)result);
     }
-    if (sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_LANG, &value) >= 0) {
-        config.language = value;
-    }
+    config.language = SCE_SYSTEM_PARAM_LANG_FRENCH;
     if (sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_ENTER_BUTTON, &value) >= 0) {
         config.enterButtonAssign = value;
     }

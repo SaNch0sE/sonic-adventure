@@ -40,7 +40,7 @@ enum { ROW_FILTER = -1, ROW_RESET = -2 };
 
 static const char *const aspects[] = {"4:3 (original)", "16:9"};
 #define ASPECTS (int)(sizeof aspects / sizeof aspects[0])
-static const char *const rates[] = {"30 fps (original)", "60 fps (experimental)"};
+static const char *const rates[] = {SA_UI("30 fps (original)", "30 i/s (origine)"), SA_UI("60 fps (experimental)", "60 i/s (essai)")};
 
 int (*native_panel_draw)(const struct panel_view *view);
 int native_panel_graphics;
@@ -64,15 +64,15 @@ static char numbers[PANEL_ROWS][8];
 static int watch;
 static uint32_t watched;
 static struct panel_view shown = {
-    .title = "Settings",
+    .title = SA_UI("Settings", "Options"),
     .tabs = 1,
     .page = PAGE_DISPLAY,
     .rows = DISPLAY_ROWS,
-    .label = {"Aspect ratio", "Frame rate"},
+    .label = {SA_UI("Aspect ratio", "Format"), SA_UI("Frame rate", "Cadence")},
     .bar = {-1, -1, -1, -1, -1, -1, -1, -1},
     .graphics = &work,
     .controls = &mapping,
-    .hint = "Left/Right: change   Circle/Select: close",
+    .hint = SA_UI("Left/Right: change   Circle/Select: close", "G/D : régler   O/Select : fermer"),
 };
 
 /* the title and the menus after it, where the panel opens at once. a movie
@@ -122,15 +122,15 @@ static void lay_out(void)
         shown.cursor = shown.rows - 1;
     }
     if (shown.page == PAGE_DEBUG) {
-        shown.hint = "L/R: tab   Up/Down: choose   Cross: do it   Circle/Select: close";
+        shown.hint = SA_UI("L/R: tab   Up/Down: choose   Cross: do it   Circle/Select: close", "L/R : onglet   H/B : choix   X : OK   O/Select : fermer");
     } else if (shown.page == PAGE_CONTROLS) {
-        shown.hint = "L/R: tab   D-pad: choose   Cross: set or clear   Circle/Select: close";
+        shown.hint = SA_UI("L/R: tab   D-pad: choose   Cross: set or clear   Circle/Select: close", "L/R : onglet   Flèches : choix   X : modifier   O/Select : fermer");
     } else if (shown.tabs == 1) {
-        shown.hint = "Left/Right: change   Circle/Select: close";
+        shown.hint = SA_UI("Left/Right: change   Circle/Select: close", "G/D : régler   O/Select : fermer");
     } else if (shown.page == PAGE_GRAPHICS) {
-        shown.hint = "L/R: tab   Left/Right: change   Cross: reset   Circle/Select: close";
+        shown.hint = SA_UI("L/R: tab   Left/Right: change   Cross: reset   Circle/Select: close", "L/R : onglet   G/D : régler   X : rétablir   O/Select : fermer");
     } else {
-        shown.hint = "L/R: tab   Left/Right: change   Circle/Select: close";
+        shown.hint = SA_UI("L/R: tab   Left/Right: change   Circle/Select: close", "L/R : onglet   G/D : régler   O/Select : fermer");
     }
 }
 
@@ -163,18 +163,18 @@ static void open_panel(void)
     mapping = port_controls;
     shown.tabs = 0;
     if (sa1_debug_on) {
-        shown.tab_name[shown.tabs] = "Debug";
+        shown.tab_name[shown.tabs] = SA_UI("Debug", "Test");
         pages[shown.tabs++] = PAGE_DEBUG;
     }
-    shown.tab_name[shown.tabs] = "Display";
+    shown.tab_name[shown.tabs] = SA_UI("Display", "Écran");
     pages[shown.tabs++] = PAGE_DISPLAY;
     if (native_panel_graphics) {
-        shown.tab_name[shown.tabs] = "Graphics";
+        shown.tab_name[shown.tabs] = SA_UI("Graphics", "Filtres");
         pages[shown.tabs++] = PAGE_GRAPHICS;
-        shown.tab_name[shown.tabs] = "Controls";
+        shown.tab_name[shown.tabs] = SA_UI("Controls", "Touches");
         pages[shown.tabs++] = PAGE_CONTROLS;
         if (native_card_path()) {
-            shown.tab_name[shown.tabs] = "Saves";
+            shown.tab_name[shown.tabs] = SA_UI("Saves", "Copies");
             pages[shown.tabs++] = PAGE_SAVES;
         }
     }
@@ -487,10 +487,10 @@ static void graphics_view(void)
 
         shown.bar[i] = -1;
         if (row == ROW_FILTER) {
-            shown.label[i] = "Screen filter";
+            shown.label[i] = SA_UI("Screen filter", "Filtre");
             shown.value[i] = filter_label(work.filter);
         } else if (row == ROW_RESET) {
-            shown.label[i] = "Reset to default";
+            shown.label[i] = SA_UI("Reset to default", "Réinitialiser");
             shown.value[i] = NULL;
         } else {
             int value = work.tune[work.filter][row];
@@ -526,15 +526,15 @@ const struct panel_view *sa1_panel_view(void)
     }
     if (shown.page == PAGE_CONTROLS) {
         for (int i = 0; i < CONTROLS_ROWS; i++) {
-            shown.label[i] = i == ROW_CONTROLS_RESET ? "Reset to default" : control_button_use(i);
+            shown.label[i] = i == ROW_CONTROLS_RESET ? SA_UI("Reset to default", "Réinitialiser") : control_button_use(i);
             shown.value[i] = NULL;
             shown.bar[i] = -1;
         }
         return &shown;
     }
-    shown.label[ROW_ASPECT] = "Aspect ratio";
+    shown.label[ROW_ASPECT] = SA_UI("Aspect ratio", "Format");
     shown.value[ROW_ASPECT] = aspects[aspect];
-    shown.label[ROW_RATE] = "Frame rate";
+    shown.label[ROW_RATE] = SA_UI("Frame rate", "Cadence");
     shown.value[ROW_RATE] = rates[fast];
     shown.bar[ROW_ASPECT] = shown.bar[ROW_RATE] = -1;
     shown.fixed[ROW_ASPECT] = shown.fixed[ROW_RATE] = 0;
