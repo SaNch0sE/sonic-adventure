@@ -429,12 +429,10 @@ struct talk {
     int loops;
     /* a long file streams through the engine's ring (SA_STREAM_WINDOW): its
      * file, open while it feeds, the bytes of a block of all channels, where
-     * the blocks start, the loop's blocks first to last and its samples, the
-     * file's offset of the next byte to send and the end of what is sent,
-     * and the bytes sent in the order they play */
+     * the blocks start, the loop's first block, the file's offset of the next
+     * byte to send and the end of what is sent */
     FILE *feed;
-    uint32_t group, offset, first_block, last_block, loop_start, loop_end;
-    uint32_t at, end, sent;
+    uint32_t group, offset, first_block, at, end;
 };
 static struct talk talks[STREAMS];
 static uint8_t *bytes;
@@ -569,13 +567,11 @@ static uint32_t played(const struct talk *talk)
 
 /* a file longer than this streams through the engine's ring. its first part
  * is FEED_FIRST bytes, and each frame sends at most FEED_PIECES parts of
- * FEED_PIECE more, keeping FEED_SLACK of the ring's room unsent: time the
- * engine's output runs behind the vsyncs played counts */
+ * FEED_PIECE more */
 #define FEED_LONG (SA_STREAM_RING / 2)
 #define FEED_FIRST (256 * 1024)
 #define FEED_PIECE (16 * 1024)
 #define FEED_PIECES 2
-#define FEED_SLACK (256 * 1024)
 static uint8_t feed_piece[FEED_PIECE];
 
 static void feed_close(struct talk *talk)
@@ -586,39 +582,22 @@ static void feed_close(struct talk *talk)
     }
 }
 
-/* the bytes the engine has decoded by now, at the least, in the order they
- * play: the header, each block to the loop's last, then the loop's blocks
- * over and over */
-static uint32_t feed_played(const struct talk *talk)
-{
-    uint64_t p = played(talk), blocks;
-
-    if (!talk->loops || p < talk->loop_end) {
-        blocks = p / ADX_BLOCK_SAMPLES;
-    } else {
-        uint64_t length = talk->loop_end - talk->loop_start;
-        uint64_t passes = (p - talk->loop_end) / length;
-        uint64_t into = talk->loop_start + (p - talk->loop_end) % length;
-
-        blocks = talk->last_block + 1 +
-                 passes * (talk->last_block - talk->first_block + 1) +
-                 into / ADX_BLOCK_SAMPLES - talk->first_block;
-    }
-    return (uint32_t)(talk->offset + blocks * talk->group);
-}
-
 /* send what the ring has room for: from the file's next byte to the end of
  * what is sent, and after the loop's last block, from its first again. a
- * file without a loop closes once its last block is sent */
+ * file without a loop closes once its last block is sent. the engine tells
+ * the room by what it has decoded. the vsyncs can't: a mixer that can't keep
+ * up falls behind them, and a piece the ring refuses tears the song */
 static void feed(struct talk *talk)
 {
-    uint32_t room = SA_STREAM_RING - FEED_SLACK;
+    uint32_t room;
 
     for (int i = 0; i < FEED_PIECES && talk->feed; i++) {
-        uint32_t ahead = talk->sent - feed_played(talk);
         uint32_t size = talk->end - talk->at;
 
-        if (ahead + FEED_PIECE > room) {
+        if (!native_sound_engine ||
+            sa_audio_stream_room(native_sound_engine, (uint32_t)talk->stream,
+                                 &room) != SA_OK ||
+            room < FEED_PIECE) {
             return;
         }
         if (size == 0) {
@@ -644,7 +623,6 @@ static void feed(struct talk *talk)
         }
         sa1_adx_more(talk, feed_piece, size);
         talk->at += size;
-        talk->sent += size;
     }
 }
 
@@ -685,11 +663,10 @@ static int feed_start(struct talk *talk, const char *name)
     talk->loops = loops(got);
     talk->samples = big32(bytes + ADX_SAMPLES);
     if (talk->loops) {
-        talk->loop_start = big32(bytes + ADX_LOOP_START);
-        talk->loop_end = big32(bytes + ADX_LOOP_END);
-        talk->first_block = talk->loop_start / ADX_BLOCK_SAMPLES;
-        talk->last_block = (talk->loop_end - 1) / ADX_BLOCK_SAMPLES;
-        talk->end = talk->offset + (talk->last_block + 1) * talk->group;
+        uint32_t last = (big32(bytes + ADX_LOOP_END) - 1) / ADX_BLOCK_SAMPLES;
+
+        talk->first_block = big32(bytes + ADX_LOOP_START) / ADX_BLOCK_SAMPLES;
+        talk->end = talk->offset + (last + 1) * talk->group;
     } else {
         talk->end = talk->offset + (talk->samples + ADX_BLOCK_SAMPLES - 1) /
                                        ADX_BLOCK_SAMPLES * talk->group;
@@ -699,7 +676,7 @@ static int feed_start(struct talk *talk, const char *name)
     }
     got = got < talk->end ? got : talk->end;
     talk->feed = file;
-    talk->at = talk->sent = (uint32_t)got;
+    talk->at = (uint32_t)got;
     start_part(talk, got, SA_STREAM_WINDOW, READ_AHEAD_MS);
     return 1;
 }

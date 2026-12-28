@@ -811,6 +811,18 @@ sa_result sa_audio_stream_more(sa_engine *engine, uint32_t stream,
                         : SA_ERR_UNSUPPORTED;
 }
 
+sa_result sa_audio_stream_room(sa_engine *engine, uint32_t stream,
+                               uint32_t *room)
+{
+    if (engine == nullptr || room == nullptr) {
+        return SA_ERR_INVALID;
+    }
+    Backend &b = backend(*engine);
+
+    return b.sound_made ? b.sound.stream_room(stream, *room)
+                        : SA_ERR_UNSUPPORTED;
+}
+
 sa_result sa_pc_audio_render(sa_engine *engine, int16_t *out, uint32_t frames)
 {
     if (engine == nullptr || (out == nullptr && frames != 0)) {

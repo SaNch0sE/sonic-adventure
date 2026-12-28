@@ -666,6 +666,35 @@ int check(pc::Sound &sound)
         fprintf(stderr, "sound: a ring starved %u ring_frames\n", sound.stats().starved - starved_before);
         return 98;
     }
+    /* the ring's room counts a start and its bytes as soon as they are sent,
+     * and those decoded once a render has. a stream with no ring has no room to tell */
+    {
+        const std::vector<uint8_t> first(order.begin(), order.begin() + ring_first);
+        uint32_t room = 0, before = 0;
+
+        if (sound.stream_room(0, before) != SA_OK || before <= SA_STREAM_RING - 20 * group ||
+            sound.stream(0, first.data(), ring_first, SA_STREAM_WINDOW) != SA_OK ||
+            sound.stream_room(0, room) != SA_OK || room != SA_STREAM_RING - ring_first) {
+            fprintf(stderr, "sound: a ring's room is %u, then %u\n", before, room);
+            return 100;
+        }
+        sound.stream_more(0, order.data() + ring_first, group);
+        sound.stream_room(0, room);
+        if (room != SA_STREAM_RING - ring_first - group) {
+            return 101;
+        }
+        sound.render(rung.data(), 64);
+        sound.stream_room(0, room);
+        /* 64 frames and the sample past them lie in 3 blocks */
+        if (room != SA_STREAM_RING - 4 * group) {
+            fprintf(stderr, "sound: a ring's room is %u played\n", room);
+            return 102;
+        }
+        sound.stream(0, ring_file.data(), static_cast<uint32_t>(ring_file.size()));
+        if (sound.stream_room(0, room) != SA_ERR_INVALID) {
+            return 103;
+        }
+    }
     sound.submit(&stop, 1);
     }
 

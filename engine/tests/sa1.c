@@ -213,7 +213,12 @@ static struct {
     sa_audio_bank bank;
     /* the last part's bytes and its file's, and the bytes added since */
     uint32_t part_bytes, part_total, more_bytes;
+    /* a long file's ring: the bytes it has played, those it was sent past
+     * its room, and whether each piece was the file's next as it plays */
+    uint32_t ring_played, ring_over;
+    int ring_strays;
 } heard;
+static uint32_t ring_byte(uint32_t at);
 sa_result sa_audio_submit(sa_engine *engine, const sa_audio_command *commands,
                           uint32_t count)
 {
@@ -250,8 +255,26 @@ sa_result sa_audio_stream_part(sa_engine *engine, uint32_t stream,
 sa_result sa_audio_stream_more(sa_engine *engine, uint32_t stream,
                                const void *data, uint32_t bytes)
 {
-    (void)engine, (void)stream, (void)data;
+    uint32_t held = heard.part_bytes + heard.more_bytes - heard.ring_played;
+
+    (void)engine, (void)stream;
+    if (heard.part_total == SA_STREAM_WINDOW) {
+        if (held + bytes > SA_STREAM_RING) {
+            heard.ring_over += bytes;
+        }
+        heard.ring_strays +=
+            *(const uint8_t *)data !=
+            ring_byte(heard.part_bytes + heard.more_bytes);
+    }
     heard.more_bytes += bytes;
+    return SA_OK;
+}
+sa_result sa_audio_stream_room(sa_engine *engine, uint32_t stream,
+                               uint32_t *room)
+{
+    (void)engine, (void)stream;
+    *room = SA_STREAM_RING -
+            (heard.part_bytes + heard.more_bytes - heard.ring_played);
     return SA_OK;
 }
 /* any name opens the bytes a test gave, or no file where it gave none */
@@ -2796,6 +2819,74 @@ static void stream_in_parts(void)
     native_sound_engine = NULL;
 }
 
+/* a long song's file, whose bytes past its header tell their place. it holds
+ * two channels' LONG_BLOCKS blocks, and loops from block LONG_FIRST */
+enum { LONG_HEAD = 0x30, LONG_GROUP = 36, LONG_BLOCKS = 40000,
+       LONG_FIRST = 1000 };
+static uint8_t long_byte(uint32_t at)
+{
+    return (uint8_t)(at * 2654435761U >> 24);
+}
+
+/* the byte at in the order the song plays: to its end, then its loop over
+ * and over */
+static uint32_t ring_byte(uint32_t at)
+{
+    const uint32_t end = LONG_HEAD + LONG_BLOCKS * LONG_GROUP;
+    const uint32_t again = LONG_HEAD + LONG_FIRST * LONG_GROUP;
+
+    return long_byte(at < end ? at : again + (at - end) % (end - again));
+}
+
+/* a long song is sent as its ring has room, not as time passes. a mixer that
+ * falls behind the vsyncs, 40 % of the time here for a minute, is sent
+ * nothing past its room. once it keeps up again the song still comes in
+ * order, and in time */
+static void stream_keeps_room(void)
+{
+    static uint8_t song[LONG_HEAD + LONG_BLOCKS * LONG_GROUP];
+    static char name[] = "MUSIC.ADX";
+    static const uint8_t head[LONG_HEAD] = {
+        [0] = 0x80,  [3] = LONG_HEAD - 4, [7] = 2, [10] = 0xac, [11] = 0x44,
+        [0x12] = 3,  [0x17] = 1};
+    unsigned long vsyncs = native_vsyncs;
+    double played = LONG_HEAD;
+    int dry = 0;
+    ADXT music;
+
+    for (uint32_t i = 0; i < sizeof song; i++) {
+        song[i] = i < LONG_HEAD ? head[i] : long_byte(i);
+    }
+    for (int i = 0; i < 4; i++) {
+        const int down = 8 * (3 - i);
+
+        song[12 + i] = (uint8_t)(LONG_BLOCKS * 32 >> down);
+        song[0x1c + i] = (uint8_t)(LONG_FIRST * 32 >> down);
+        song[0x24 + i] = (uint8_t)(LONG_BLOCKS * 32 >> down);
+    }
+    native_sound_engine = (struct sa_engine *)&heard;
+    memset(&heard, 0, sizeof heard);
+    disc_bytes = song;
+    disc_size = sizeof song;
+    CHECK((music = ADXT_Create(2, NULL, 0)) != NULL);
+    ADXT_StartFname(music, name);
+    CHECK(heard.part_total == SA_STREAM_WINDOW);
+    for (int frame = 0; frame < 2 * 3600; frame++) {
+        /* a frame's blocks of 32 samples, of LONG_GROUP bytes each */
+        played += (frame < 3600 ? 0.6 : 1) * 44100 / 59.94 / 32 * LONG_GROUP;
+        heard.ring_played = (uint32_t)played;
+        dry += heard.ring_played > heard.part_bytes + heard.more_bytes;
+        native_vsyncs++;
+        ADXT_ExecServer();
+    }
+    CHECK(heard.ring_over == 0);
+    CHECK(heard.ring_strays == 0 && dry == 0);
+    ADXT_Destroy(music);
+    disc_bytes = NULL;
+    native_vsyncs = vsyncs;
+    native_sound_engine = NULL;
+}
+
 /* a multi unit's download gives each bank its place in sound memory, then its
  * bytes. it sends the bytes through a block it takes and lets go. with no
  * block free, each bank takes its place and none its bytes */
@@ -2927,6 +3018,7 @@ int main(int argc, char **argv)
     stream_refused();
     stream_from_memory();
     stream_in_parts();
+    stream_keeps_room();
     multi_unit();
     readout_band();
     names_at_the_bound();

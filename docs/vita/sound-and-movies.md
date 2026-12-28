@@ -36,7 +36,7 @@ When something sounds wrong, first ask whether each voice took the fast path. Ic
 
 Music is **ADX**, a simple compressed format of CRI's. The port decodes it on the sound thread.
 
-Songs run up to 15 MB. Loading one whole needs a single free block of that size, which can be missing after hours of play. Then the music would silently not start. So files over 512 KB stream from the disc through a 1 MB ring, two 16 KB pieces a frame at most ([`sound.c`](../../engine/sa1/sound.c)). A looping song sends its loop again and again, so the sound thread just plays what is next.
+Songs run up to 15 MB. Loading one whole needs a single free block of that size, which can be missing after hours of play. Then the music would silently not start. So files over 512 KB stream from the disc through a 1 MB ring, two 16 KB pieces a frame at most ([`sound.c`](../../engine/sa1/sound.c)). A looping song sends its loop again and again, so the sound thread just plays what is next. The mixer says how much room its ring has. The game once worked that out from the time instead, and where the mixer fell some five seconds behind, the ring turned a piece away and the song ended.
 
 ## Movies
 

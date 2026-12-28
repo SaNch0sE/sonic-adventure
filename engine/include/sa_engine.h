@@ -668,12 +668,18 @@ sa_result sa_audio_stream_part(sa_engine *engine, uint32_t stream,
  * sa_audio_stream_more adds come in the order they play, the header and the
  * blocks to the loop's end, then the loop's blocks over and over, and the
  * stream holds none of the file whole. the sender keeps what it has sent
- * past what has played within the ring. where it sends more, the engine
- * keeps none of it and counts it refused */
+ * past what has played within the ring, as sa_audio_stream_room says. where
+ * it sends more, the engine keeps none of it and counts it refused */
 #define SA_STREAM_WINDOW 0xffffffffu
 #define SA_STREAM_RING (1u << 20)
 sa_result sa_audio_stream_more(sa_engine *engine, uint32_t stream,
                                const void *data, uint32_t bytes);
+/* the bytes the ring of the stream last started on stream has room for,
+ * counting all sent so far as in it but those the engine has decoded. a mixer
+ * behind the game's time so takes no more than it has played.
+ * SA_ERR_INVALID where that stream has no ring */
+sa_result sa_audio_stream_room(sa_engine *engine, uint32_t stream,
+                               uint32_t *room);
 
 /* what a resource's bytes hold. each is a layout of the engine's own and no
  * file's, but SA_FORMAT_PVR holds a file's bytes */

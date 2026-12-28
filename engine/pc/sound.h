@@ -172,6 +172,7 @@ struct Entry {
     uint32_t stream;
     uint8_t *stream_data; /* a stream's own copy, which start_stream takes */
     uint32_t stream_bytes, stream_total; /* the bytes come, of its file's */
+    uint32_t stream_start; /* its number among the stream's starts */
     uint64_t at, end; /* its bytes in the ring, unwrapped. end is 0 for none */
 };
 
@@ -189,6 +190,8 @@ public:
     sa_result stream(uint32_t index, const void *data, uint32_t bytes,
                      uint32_t total = 0);
     sa_result stream_more(uint32_t index, const void *data, uint32_t bytes);
+    /* the bytes stream_more may add to index's ring now */
+    sa_result stream_room(uint32_t index, uint32_t &room) const;
     /* the render's thread: carry out the queue, then render frames of two
      * int16_t */
     void render(int16_t *out, uint32_t frames);
@@ -271,6 +274,15 @@ private:
     Channel channels_[PORTS][CHANNELS] = {};
     Stream streams_[STREAMS] = {};
     uint8_t *rings_[STREAMS] = {}; /* each stream's SA_STREAM_RING bytes */
+    /* the game's thread's: each stream's starts, whether the last has a ring,
+     * and the bytes sent it. the render tells the bytes decoded of a start,
+     * whose number is the upper half */
+    struct {
+        uint32_t starts, sent;
+        bool window;
+    } sent_[STREAMS] = {};
+    uint32_t started_[STREAMS] = {}; /* the render's */
+    std::atomic<uint64_t> decoded_[STREAMS] = {};
     /* the DSP, the fx programs and outputs banks, and each output's level,
      * pan and gain each side */
     Dsp dsp_;

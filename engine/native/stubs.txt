@@ -155,3 +155,4 @@ sa_audio_load                        engine       *        a sound bank, as the 
 sa_audio_stream                      engine       *        a voice's bytes, as the adapter streams them
 sa_audio_stream_part                 engine       *        a movie's sound's first bytes, as the adapter starts it
 sa_audio_stream_more                 engine       *        a movie's sound's next bytes, as they come off the disc
+sa_audio_stream_room                 engine       *        the bytes a long song's ring has room for, as the adapter feeds it

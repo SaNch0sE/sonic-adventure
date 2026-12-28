@@ -804,7 +804,7 @@ $(NATIVE)/sa1.elf: $(NATIVE_LINK_OBJ) $(NATIVE)/stubs.o $(NATIVE_LINKED) $(NATIV
 	@$(call status,link,$@)
 	$(Q)arm-vita-eabi-gcc -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb -Wl,-q -Wl,--no-warn-mismatch \
 		-Wl,--no-enum-size-warning -Wl,-Map=$(NATIVE)/sa1.map -Wl,--wrap=_init_vita_heap $(NATIVE_WRAPS:%=-Wl$(comma)--wrap=%) \
-		$(patsubst %,-Wl$(comma)--wrap=%,sa_present_mode sa_audio_submit sa_audio_load sa_audio_stream sa_audio_stream_part sa_audio_stream_more) \
+		$(patsubst %,-Wl$(comma)--wrap=%,sa_present_mode sa_audio_submit sa_audio_load sa_audio_stream sa_audio_stream_part sa_audio_stream_more sa_audio_stream_room) \
 		$$(awk '{ printf " -Wl,--defsym,%s=%s", $$1, $$2 }' $(NATIVE)/aliases.txt) -o $@ $(filter %.o,$^) \
 		$(if $(NATIVE_RECORDS),$(NATIVE_PROFILE_RUNTIME)) -Wl,--defsym=__sce_headroom=0x1000 -lvita2d -lvitashark -lSceShaccCgExt -ltaihen_stub -lSceShaccCg_stub -lSceGxm_stub \
 		-lSceDisplay_stub -lScePgf_stub -lSceCommonDialog_stub -lSceSysmodule_stub -lSceAppMgr_stub -lkubridge_stub -lSceVshBridge_stub -lSceAppUtil_stub -lScePower_stub -lSceAudio_stub -lSceCtrl_stub -lm

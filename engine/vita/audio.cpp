@@ -207,3 +207,8 @@ extern "C" sa_result __wrap_sa_audio_stream_more(sa_engine *, uint32_t stream, c
 {
     return sound.stream_more(stream, data, bytes);
 }
+
+extern "C" sa_result __wrap_sa_audio_stream_room(sa_engine *, uint32_t stream, uint32_t *room)
+{
+    return sound.stream_room(stream, *room);
+}

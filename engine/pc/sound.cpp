@@ -490,10 +490,12 @@ sa_result Sound::stream(uint32_t index, const void *data, uint32_t bytes,
         return SA_ERR_FULL;
     }
     memcpy(entry.stream_data, data, bytes);
+    entry.stream_start = sent_[index].starts + 1;
     if (!push(entry, nullptr, 0)) {
         free(entry.stream_data);
         return SA_ERR_FULL;
     }
+    sent_[index] = {entry.stream_start, bytes, window};
     return SA_OK;
 }
 
@@ -507,7 +509,26 @@ sa_result Sound::stream_more(uint32_t index, const void *data, uint32_t bytes)
     }
     entry.what = ENTRY_STREAM_MORE;
     entry.stream = index;
-    return bytes == 0 || push(entry, data, bytes) ? SA_OK : SA_ERR_FULL;
+    if (bytes != 0 && !push(entry, data, bytes)) {
+        return SA_ERR_FULL;
+    }
+    sent_[index].sent += bytes;
+    return SA_OK;
+}
+
+/* until the render takes the stream up, it has decoded none of it */
+sa_result Sound::stream_room(uint32_t index, uint32_t &room) const
+{
+    if (index >= STREAMS || !sent_[index].window) {
+        return SA_ERR_INVALID;
+    }
+    uint64_t told = decoded_[index].load(std::memory_order_relaxed);
+    uint32_t decoded = told >> 32 == sent_[index].starts
+                           ? static_cast<uint32_t>(told) : 0;
+    uint32_t held = sent_[index].sent - decoded;
+
+    room = held < SA_STREAM_RING ? SA_STREAM_RING - held : 0;
+    return SA_OK;
 }
 
 sa_pc_sound_stats Sound::stats() const
@@ -561,6 +582,7 @@ void Sound::drain()
                 fx_outputs_ = Place{e.bank.address, bytes};
             }
         } else if (e.what == ENTRY_STREAM) {
+            started_[e.stream] = e.stream_start;
             start_stream(e.stream, e.stream_data, e.stream_bytes,
                          e.stream_total);
             e.stream_data = nullptr;
@@ -1543,6 +1565,7 @@ void Sound::start_stream(uint32_t index, uint8_t *data, uint32_t bytes,
         free(data);
         data = rings_[index];
         s.written = bytes;
+        s.read = 0;
         total = bytes;
     }
     s.data = data;
@@ -2009,6 +2032,13 @@ void Sound::render(int16_t *out, uint32_t frames)
         }
         out += 2 * count;
         frames -= count;
+    }
+    for (uint32_t i = 0; i < STREAMS; i++) {
+        if (streams_[i].window) {
+            decoded_[i].store(static_cast<uint64_t>(started_[i]) << 32 |
+                                  streams_[i].read,
+                              std::memory_order_relaxed);
+        }
     }
 }
 
