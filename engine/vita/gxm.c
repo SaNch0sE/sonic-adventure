@@ -69,6 +69,9 @@ static const char vertex_source[] =
     "  out float4 pos : POSITION, out float3 vt : TEXCOORD0, out float4 vc : TEXCOORD1, out float4 vo : TEXCOORD2) {\n"
     "#if MANY\n"
     "  int o = int(point.y) * 4;\n"
+    "  float finer = floor(point.x / 4096.0f);\n" /* CUT_FINER_AT */
+    "  point.x -= finer * 4096.0f;\n"
+    "  uv *= exp2(-finer);\n"
     "  float4 rx = sets[o], ry = sets[o + 1], rz = sets[o + 2], nx = sets[o + 3], ny = sets[o + 4];\n"
     "  float4 light = sets[o + 5], amb = sets[o + 6], rows = sets[o + 7], pal_mul = sets[o + 8];\n"
     "  float4 pal_add = sets[o + 9], lit = sets[o + 10], ofs_mul = sets[o + 11];\n"
@@ -966,6 +969,8 @@ static const void *uniforms_put(const float u[UNIFORMS][4])
     return uniforms_last;
 }
 
+_Static_assert(CUT_FINER_AT == 12, "vertex_source divides by 4096");
+
 /* room for count points, or null */
 static struct loose_vertex *points_room(uint32_t count)
 {
@@ -1372,6 +1377,7 @@ static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corne
     static struct cut_piece pieces[CUT_PIECES];
     static struct placed_box at_box[CUT_POINTS];
     const float32x4_t to_even = vdupq_n_f32(12582912.0F); /* 1.5 * 2^23: a small float added to it ends in its nearest integer */
+    const uint32_t finer = cut_finer(corner);
     float at[3][3];
     uint32_t count, used, first;
     struct scene_vertex *to;
@@ -1403,8 +1409,8 @@ static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corne
     for (uint32_t i = 0; i < used; i++) {
         const struct cut_point *p = &points[i];
         const float32x4_t row0 = vld1q_f32(p->at), row1 = vld1q_f32(p->normal), row2 = vld1q_f32(p->uv);
-        const int16x4_t uv = vreinterpret_s16_s32(vget_low_s32(vreinterpretq_s32_f32(vaddq_f32(row2, to_even))));
-        const uint16x4_t names = vset_lane_u16((uint16_t)own, vdup_n_u16((uint16_t)p->point), 1);
+        const int16x4_t uv = vreinterpret_s16_s32(vget_low_s32(vreinterpretq_s32_f32(vmlaq_n_f32(to_even, row2, (float)(1U << finer)))));
+        const uint16x4_t names = vset_lane_u16((uint16_t)own, vdup_n_u16((uint16_t)(p->point | finer << CUT_FINER_AT)), 1);
         const float32x2_t z = vget_high_f32(row2), xy = vext_f32(vget_high_f32(row0), vget_high_f32(row0), 1);
         const float32x2_t both = vset_lane_f32(vgetq_lane_f32(row1, 3), xy, 1);
         const float32x2_t deep = vdup_lane_f32(z, 0);

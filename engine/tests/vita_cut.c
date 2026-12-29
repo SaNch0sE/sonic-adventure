@@ -116,6 +116,30 @@ static uint32_t under_wrong(uint32_t *own)
     return wrong;
 }
 
+/* cut_finer: a triangle's uvs still fit 16 bits once made finer, and would not at twice that, or it is the most. it returns
+ * the wrong answers */
+static uint32_t finer_wrong(uint32_t tries)
+{
+    uint32_t wrong = 0;
+
+    for (uint32_t n = 0; n < tries; n++) {
+        const float reach = 32767.0F / (float)(1 << rand() % 12);
+        struct scene_vertex t[3] = {0};
+        long most = 0;
+        uint32_t finer;
+
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 2; j++) {
+                t[i].uv[j] = (int16_t)some(-reach, reach);
+                most = labs(t[i].uv[j]) > most ? labs(t[i].uv[j]) : most;
+            }
+        }
+        finer = cut_finer(t);
+        wrong += finer > CUT_FINEST || most << finer > INT16_MAX || (finer < CUT_FINEST && most << (finer + 1) <= INT16_MAX);
+    }
+    return wrong;
+}
+
 /* a sheet's plane: which sets make one and which go through it, by a sea and a strip of foam of Station Square's shore,
  * the models turned, moved and scaled at random. it returns the wrong answers of 11 a try and 3 more */
 static uint32_t sheets_wrong(uint32_t tries)
@@ -236,6 +260,8 @@ int main(void)
            "%u past the edges, %u points twice of %u\n",
            cut, pieces, most, turn, thick, place, uv, area, edge, twice, corners);
     printf("%u of them through a sheet, %u pieces still are\n", crossing, crossed);
+    uint32_t finer = finer_wrong(100000);
+    printf("cut_finer: %u wrong of 100000\n", finer);
     uint32_t sheets = sheets_wrong(20000);
     printf("cut_sheet_add, cut_sheet_through: %u wrong of 220003\n", sheets);
     uint32_t hides = hides_wrong();
@@ -243,5 +269,5 @@ int main(void)
     uint32_t drawn_over, under = under_wrong(&drawn_over);
     printf("cut_under: %u wrong of 80000, %u of 20000 floors nearer than their shadow by the triangle's own depth\n", under,
            drawn_over);
-    return crossed || !crossing || sheets || under || !drawn_over || hides || turn || thick || place || uv || area || edge || twice;
+    return crossed || !crossing || sheets || finer || under || !drawn_over || hides || turn || thick || place || uv || area || edge || twice;
 }

@@ -32,6 +32,28 @@ struct cut_piece {
  * goes through plane, a sheet's over corner's own places (cut_sheet_through), where there is one */
 uint32_t cut_triangle(const struct scene_vertex corner[3], const float at[3][3], const float *plane,
                       struct cut_point points[CUT_POINTS], uint32_t *point_count, struct cut_piece pieces[CUT_PIECES]);
+/* a vertex holds its uv in 255ths of a texture. a cut's corner lies between two, and rounded to those it moves the texture: a
+ * leafy wall of the Mystic Ruins jungle has one texture over 177 units, and jumped by up to 0.4 pixels as the camera crept.
+ * so its uv is in 255ths doubled this often, as fine as 16 bits hold for all three corners, and the vertex says how often
+ * above its point's place */
+#define CUT_FINEST 7
+#define CUT_FINER_AT 12 /* the bit of scene_vertex's point it starts at. a model has at most 2048 points */
+static inline uint32_t cut_finer(const struct scene_vertex corner[3])
+{
+    int most = 0;
+    uint32_t finer = 0;
+
+    for (int i = 0; i < 3; i++) {
+        const int u = corner[i].uv[0], v = corner[i].uv[1];
+
+        most = u > most ? u : -u > most ? -u : most;
+        most = v > most ? v : -v > most ? -v : most;
+    }
+    while (finer < CUT_FINEST && most << (finer + 1) <= INT16_MAX) {
+        finer++;
+    }
+    return finer;
+}
 /* a large flat see-through set: the sea, a pool. what is see-through itself and goes through it, foam on a beach, lies
  * before it on one side and behind it on the other, so no order of whole triangles is right: it is cut at the plane.
  * plane is a * x + b * y + c * z + d in the world, a unit of it a unit away, and low and high its box */
