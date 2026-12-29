@@ -777,6 +777,8 @@ static void on_picture(const sa_cap_picture *p)
                         (unsigned)((SCREEN_W + width) / 2) - 1, SCREEN_H - 1);
     sceGxmSetFrontStencilFunc(c, SCE_GXM_STENCIL_FUNC_ALWAYS, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP,
                               SCE_GXM_STENCIL_OP_KEEP, 0, 0);
+    sceGxmSetBackStencilFunc(c, SCE_GXM_STENCIL_FUNC_ALWAYS, SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_KEEP,
+                             SCE_GXM_STENCIL_OP_KEEP, 0, 0);
     sceGxmSetFragmentTexture(c, 1, &fog_texture);
     sceGxmSetVertexUniformBuffer(c, 2, frame_memory[frame % FRAMES]);
     background(p->clear);
@@ -900,14 +902,21 @@ static void put(const struct look *look, const void *stream, const void *uniform
         }
         if (!last || last->lying != look->lying) {
             /* nearer by what its own slope makes of one pixel. the GPU rounds corners to a part of a pixel, and on a wall seen
-             * aslant that is worth more depth than a sign's 0.01 before the wall */
-            sceGxmSetFrontDepthBias(c, look->lying, 0);
+             * aslant that is worth more depth than a sign's 0.01 before the wall. only the side it shows is moved: seen from
+             * behind, it lies past the surface it is on, and would come through that. the side the game shows runs against
+             * the clock, and GXM calls that one the back */
+            sceGxmSetBackDepthBias(c, look->lying, 0);
+            sceGxmSetTwoSidedEnable(c, look->lying ? SCE_GXM_TWO_SIDED_ENABLED : SCE_GXM_TWO_SIDED_DISABLED);
         }
         if (!last || last->depth != look->depth) {
             sceGxmSetFrontDepthFunc(c, (SceGxmDepthFunc)look->depth);
+            sceGxmSetBackDepthFunc(c, (SceGxmDepthFunc)look->depth);
         }
         if (!last || last->write != look->write) {
-            sceGxmSetFrontDepthWriteEnable(c, look->write ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED);
+            const SceGxmDepthWriteMode write = look->write ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED;
+
+            sceGxmSetFrontDepthWriteEnable(c, write);
+            sceGxmSetBackDepthWriteEnable(c, write);
         }
         now.look = look;
     }
@@ -1751,6 +1760,8 @@ static void on_end(const sa_cap_end *e)
     before = sceKernelGetSystemTimeWide();
     told.drawing_ms += before - began;
     the_rest();
+    /* what follows, the filter and the panel, sets the front's state alone */
+    sceGxmSetTwoSidedEnable(vita2d_get_context(), SCE_GXM_TWO_SIDED_DISABLED);
     told.resting += sceKernelGetSystemTimeWide() - before;
     before = sceKernelGetSystemTimeWide();
     vita2d_end_drawing();

@@ -117,6 +117,16 @@ Here too the plane settles it. The game draws every such shadow with one model, 
 
 This is close to the Dreamcast's result, not equal to it. Two see-through triangles that pass through each other can still blend in the wrong order.
 
+### Signs on walls
+
+The game hangs its signs 0.01 units in front of their walls. The PowerVR tells such a gap apart at any distance. The Vita's GPU rounds a triangle's corners to a part of a pixel, and on a wall seen at a flat angle that shifts the depth by more than the gap. So the wall showed through its signs, in other places as the camera moved.
+
+Such a piece is now drawn nearer by what its own slope makes of one pixel. The rest is finding the pieces, since one that lies *behind* a wall has to stay hidden:
+
+- As an act's ground loads, [`lying.c`](../../engine/sa1/lying.c) looks for pieces that lie close before another one that faces the same way. On the Vita this adds up to 0.6 seconds to the loading.
+- A small flat see-through object counts too, as Sky Deck's arrows and the shadows of things that move.
+- Only the side that a piece shows is moved. From behind, the piece lies past its wall, and moving it would bring it through. Big's ledge in Ice Cap looked like ice at one end until this was so.
+
 ## 60 fps
 
 Off unless you ask for it: **Frame rate** in the settings menu's Display tab, or `fps = 60` in `settings.ini`. It is the decompilation's own mode ([`present.c`](../../src/system/present.c)), and it works in stages and fields. Menus, scenes and mini-games keep their own rate.
