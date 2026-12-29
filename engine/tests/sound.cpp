@@ -1923,6 +1923,97 @@ int kept_loop()
     return 0;
 }
 
+/* the voices of one ADPCM sample read it decoded once. a voice sounds the
+ * same whether it shares its sample or decodes its own, as one does where
+ * eight other samples sound: through its loop's passes, and past new bytes
+ * loaded over the sample while it plays */
+int shared_samples()
+{
+    static pc::Sound sounds[3];
+    constexpr uint32_t FRAMES = 3000;
+    auto bank = [](uint32_t seed) {
+        std::vector<uint8_t> b = programs();
+
+        for (uint32_t i = 0; i < 800; i++) {
+            seed = seed * 1103515245U + 12345U;
+            b[0x100 + i] = static_cast<uint8_t>(seed >> 16);
+        }
+        /* eight programs, each of a sample of its own, which loops */
+        for (uint32_t k = 0; k < 8; k++) {
+            uint32_t at = 0x800 + 0x50 * k;
+
+            memset(b.data() + at, 0, 0x50);
+            put32(b, 0x5e0 + 4 * k, at);
+            put32(b, at, at + 0x10);
+            put32(b, at + 0x10, 1);
+            put32(b, at + 0x14, at + 0x18);
+            memcpy(b.data() + at + 0x18, b.data() + 0x68, 0x30);
+            put16(b, at + 0x18, 1 << 9 | 2 << 7);
+            put16(b, at + 0x18 + 2, 0x100 + 4 * k);
+            put16(b, at + 0x18 + 4, 100);
+            put16(b, at + 0x18 + 6, 1500);
+        }
+        return b;
+    };
+    const std::vector<uint8_t> first = bank(1), then = bank(2);
+    std::vector<int16_t> out[3];
+    auto strike = [](pc::Sound &sound, uint32_t number, uint32_t program,
+                     uint32_t channel, uint32_t key, uint32_t pan) {
+        sa_audio_command set[] = {midi(0, 0xb0 | channel, 32, number),
+                                  midi(0, 0xc0 | channel, program, 0),
+                                  midi(0, 0xb0 | channel, 7, 127),
+                                  midi(0, 0xb0 | channel, 10, pan),
+                                  midi(0, 0x90 | channel, key, 127)};
+
+        sound.submit(set, 5);
+    };
+
+    for (int i = 0; i < 3; i++) {
+        if (!sounds[i].create() ||
+            place(sounds[i], SA_BANK_PROGRAMS, 0, BANK, first) != SA_OK ||
+            place(sounds[i], SA_BANK_PROGRAMS, 1, BANK + 0x4000, first) !=
+                SA_OK) {
+            return 110;
+        }
+        out[i].resize(2 * FRAMES);
+    }
+    /* the first has the note alone. the second has eight others before it,
+     * heard on the right alone */
+    for (uint32_t k = 0; k < 8; k++) {
+        strike(sounds[1], 0, k, k, 60, 127);
+    }
+    for (int i = 0; i < 2; i++) {
+        strike(sounds[i], 1, 3, 9, 67, 64);
+        sounds[i].render(out[i].data(), 1700);
+        place(sounds[i], SA_BANK_PROGRAMS, 1, BANK + 0x4000, then);
+        sounds[i].render(out[i].data() + 2 * 1700, FRAMES - 1700);
+    }
+    for (uint32_t i = 0; i < FRAMES; i++) {
+        if (out[0][2 * i] != out[1][2 * i]) {
+            fprintf(stderr, "sound: a shared sample gives %d, its own %d, at %u\n",
+                    out[0][2 * i], out[1][2 * i], i);
+            return 111;
+        }
+    }
+    /* 48 voices of one sample, at 48 places in it */
+    for (uint32_t i = 0; i < 48; i++) {
+        strike(sounds[2], 0, 0, i % 16, 67, 64);
+        sounds[2].render(out[2].data(), 10);
+    }
+    sounds[2].render(out[2].data(), 2000);
+    uint64_t decoded = sounds[2].codes_decoded;
+
+    for (auto &sound : sounds) {
+        sound.destroy();
+    }
+    if (decoded > 1600) {
+        fprintf(stderr, "sound: 48 voices of a sample of 1500 decode %u\n",
+                static_cast<unsigned>(decoded));
+        return 112;
+    }
+    return 0;
+}
+
 /* a program of one echo: input 0 and gain times what the ring held delay
  * samples before go to the ring and to output 0 */
 static std::vector<uint8_t> echo_image(uint16_t delay, int gain)
@@ -2015,6 +2106,7 @@ int main()
     failed = failed ? failed : still_filter();
     failed = failed ? failed : moving_filter();
     failed = failed ? failed : kept_loop();
+    failed = failed ? failed : shared_samples();
 
     sound.destroy();
     if (failed) {

@@ -45,6 +45,21 @@ constexpr uint32_t HELD = 32;
 /* a filter's levels, FLV0 to FLV4 */
 constexpr uint32_t FILTER_LEVELS = 5;
 
+/* the ADPCM samples kept decoded, and the most samples one may have */
+constexpr uint32_t SAMPLES = 8;
+constexpr uint32_t SAMPLE_MOST = 1U << 15;
+
+/* an ADPCM sample decoded from its start, for all the voices that play it.
+ * what a sample decodes to is the same in each and on each pass of its loop,
+ * as the loop starts from the decoder's state there */
+struct Sample {
+    int16_t *pcm; /* SAMPLE_MOST of them, or null */
+    uint32_t start; /* in sound memory */
+    uint32_t count; /* those decoded so far. 0 is of no sample yet */
+    int32_t value, quant; /* the decoder's state past them */
+    uint64_t used; /* the age of the last note that took it */
+};
+
 /* one layer of a note, played as the AICA plays a channel */
 struct Voice {
     bool on;
@@ -75,6 +90,9 @@ struct Voice {
     int32_t value, quant, previous;
     int32_t loop_value, loop_quant;
     bool loop_saved;
+    /* the sample it reads in place of its own decoder, or null. decoded and
+     * previous then stand as its own would leave them */
+    Sample *shared;
     /* the envelope. its level is an attenuation from 0, the loudest, to
      * 1023, in steps of 3/32 dB. its rates are levels a frame */
     int phase;
@@ -211,6 +229,8 @@ public:
     /* the voices' frames voice_frame took one at a time, which costs several
      * times one of a run */
     uint64_t frames_alone = 0;
+    /* the ADPCM codes decoded */
+    uint64_t codes_decoded = 0;
 
 private:
     bool push(const Entry &entry, const void *data, uint32_t bytes);
@@ -233,6 +253,9 @@ private:
     void start_stream(uint32_t index, uint8_t *data, uint32_t bytes,
                       uint32_t total);
     bool stream_starved(const Stream &stream) const;
+    void share(Voice &voice);
+    void unshare(uint32_t address, uint32_t bytes);
+    void decode_to(Sample &sample, uint32_t count);
     int32_t sample(Voice &voice, uint32_t at);
     int32_t loop_first(Voice &voice);
     bool voice_frame(Voice &voice, float &out);
@@ -259,6 +282,7 @@ private:
     uint32_t mixed_ = 0, at_ = 0;
 
     uint8_t *memory_ = nullptr;
+    Sample samples_[SAMPLES] = {};
     uint8_t *bytes_ = nullptr;
     Entry *queue_ = nullptr;
     /* submit and push move the tails, and drain moves the heads */

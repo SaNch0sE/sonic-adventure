@@ -323,6 +323,11 @@ bool Sound::create()
         ring = static_cast<uint8_t *>(malloc(SA_STREAM_RING));
         rings = rings && ring;
     }
+    /* a voice whose sample finds no room decodes its own */
+    for (Sample &s : samples_) {
+        s = Sample{};
+        s.pcm = static_cast<int16_t *>(malloc(SAMPLE_MOST * sizeof s.pcm[0]));
+    }
     for (Stream &s : streams_) {
         s.gain = 1;
     }
@@ -348,6 +353,10 @@ void Sound::destroy()
         for (uint32_t i = head_.load(); i != tail_.load(); i++) {
             free(queue_[i % QUEUE].stream_data);
         }
+    }
+    for (Sample &s : samples_) {
+        free(s.pcm);
+        s = Sample{};
     }
     free(memory_);
     free(bytes_);
@@ -559,6 +568,7 @@ void Sound::drain()
 
         if (e.what == ENTRY_BANK) {
             if (e.end) {
+                unshare(e.bank.address, bytes);
                 memcpy(memory_ + e.bank.address, data, bytes);
             }
             if (e.bank.kind == SA_BANK_PROGRAMS && e.bank.number < BANKS) {
@@ -1012,6 +1022,7 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
             v.loops = (r00 >> 9 & 1) != 0;
             v.loop_start = read16(split + 4);
             v.loop_end = read16(split + 6);
+            share(v);
             v.base = split[38];
             v.fine = static_cast<int8_t>(split[39]);
             v.bend_range = head[12] ? head[12] : 2;
@@ -1094,6 +1105,87 @@ void Sound::note_off(uint32_t port, uint32_t channel, uint32_t key)
     }
 }
 
+/* have a voice that starts read its ADPCM sample decoded, where it isn't
+ * too long and one of samples_ holds it or is free. a voice alone does too,
+ * and spares the next to play that sample its decoding */
+void Sound::share(Voice &v)
+{
+    if (v.format != FORMAT_ADPCM || v.loop_end == 0 ||
+        v.loop_end > SAMPLE_MOST || v.start + v.loop_end / 2 >= SOUND_MEMORY) {
+        return;
+    }
+    Sample *best = nullptr;
+
+    for (Sample &s : samples_) {
+        if (s.count != 0 && s.start == v.start) {
+            best = &s;
+            break;
+        }
+        bool busy = !s.pcm;
+
+        for (const Voice &other : voices_) {
+            busy = busy || (other.on && other.shared == &s);
+        }
+        if (!busy && (!best || s.used < best->used)) {
+            best = &s;
+        }
+    }
+    if (!best) {
+        return;
+    }
+    if (best->count == 0 || best->start != v.start) {
+        *best = Sample{best->pcm, v.start, 0, 0, ADPCM_LEAST, 0};
+    }
+    best->used = v.age;
+    v.shared = best;
+}
+
+/* before bytes come to address, let go each sample they change. a voice that
+ * plays one goes on with a decoder of its own, which catches up with where it
+ * stands, and so takes the new bytes only from there */
+void Sound::unshare(uint32_t address, uint32_t bytes)
+{
+    for (Sample &s : samples_) {
+        if (s.count == 0 || s.start >= address + bytes ||
+            s.start + (s.count + 1) / 2 <= address) {
+            continue;
+        }
+        for (Voice &v : voices_) {
+            if (v.on && v.shared == &s) {
+                const uint32_t stood = v.decoded;
+
+                v.shared = nullptr;
+                v.decoded = 0;
+                if (stood != 0) {
+                    sample(v, stood - 1);
+                }
+            }
+        }
+        s.count = 0;
+    }
+}
+
+/* have sample hold count decoded, and some past them to spare calls */
+void Sound::decode_to(Sample &s, uint32_t count)
+{
+    if (s.count >= count) {
+        return;
+    }
+    uint32_t n = s.count, end = (count + 63) & ~63U;
+    int32_t value = s.value, quant = s.quant;
+
+    /* a voice's own samples lie in sound memory. those past may not */
+    for (; n < end && s.start + n / 2 < SOUND_MEMORY; n++) {
+        adpcm_decode(memory_[s.start + n / 2] >> (n & 1 ? 4 : 0) & 15, value,
+                     quant);
+        s.pcm[n] = static_cast<int16_t>(value);
+    }
+    codes_decoded += n - s.count;
+    s.count = n;
+    s.value = value;
+    s.quant = quant;
+}
+
 /* a voice's sample at, in 16 bits. ADPCM decodes in order. it saves its
  * state on first reaching the loop's start. each pass of the loop starts
  * from that state */
@@ -1113,6 +1205,12 @@ int32_t Sound::sample(Voice &v, uint32_t at)
     default:
         break;
     }
+    if (v.shared) {
+        decode_to(*v.shared, at + 1);
+        v.decoded = at + 1;
+        v.previous = at ? v.shared->pcm[at - 1] : 0;
+        return v.shared->pcm[at];
+    }
     while (v.decoded <= at) {
         uint32_t n = v.decoded;
 
@@ -1129,6 +1227,7 @@ int32_t Sound::sample(Voice &v, uint32_t at)
         v.previous = v.value;
         adpcm_decode(code, v.value, v.quant);
         v.decoded++;
+        codes_decoded++;
     }
     return at + 1 == v.decoded ? v.value : v.previous;
 }
@@ -1142,6 +1241,9 @@ int32_t Sound::loop_first(Voice &v)
 
     if (v.format != FORMAT_ADPCM) {
         return sample(v, n);
+    }
+    if (v.shared) {
+        return v.shared->pcm[n];
     }
     if (!v.loop_saved || v.start + n / 2 >= SOUND_MEMORY) {
         return 0;
