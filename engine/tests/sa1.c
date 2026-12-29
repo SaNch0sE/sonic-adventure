@@ -777,6 +777,38 @@ static void shadow_marked(void)
     shadow_object->model = NULL;
 }
 
+/* a small flat model's blended material lies on what is behind it, as Sky
+ * Deck's signs do. its opaque one doesn't, and nor does a bent model's or a
+ * large one's */
+static void sheets_lie(void)
+{
+    static NJS_POINT3 bent[4] = {
+        {-1, -1, 0}, {1, -1, 0}, {-1, 1, 0}, {1, 1, 0.5F}};
+    static NJS_MODEL folded, large;
+    int before = 0;
+
+    __wrap_frame_wait();
+    read_file();
+    while (record(SA_REC_DRAW, before)) {
+        before++;
+    }
+    reset();
+    folded = large = model;
+    folded.points = bent;
+    large.r = 500;
+    draw_model(&model);
+    draw_model(&folded);
+    draw_model(&large);
+    __wrap_frame_wait();
+    read_file();
+    for (int i = 0; i < 3; i++) {
+        sa_draw draw = draw_of(before + i);
+
+        CHECK(!(material_of(&draw, 0).flags & SA_MAT_LYING));
+        CHECK(!(material_of(&draw, 1).flags & SA_MAT_LYING) == (i != 0));
+    }
+}
+
 /* njDrawPolygon's strip, as the adapter records it. its depth is the one 1/z
  * stands for, or 1 where 1/z is 0 */
 static void screen_strip(void)
@@ -2991,6 +3023,7 @@ int main(int argc, char **argv)
     state_left_behind();
     what_the_call_sent();
     shadow_marked();
+    sheets_lie();
     borrowed_data();
     names_forgotten();
     textures_of_files();

@@ -566,6 +566,7 @@ struct still {
     uint64_t hash;   /* model_hash's */
     uint64_t sample; /* model_sample's */
     uint32_t materials; /* materials_named's */
+    int sheet;          /* is_sheet's */
     uint32_t draws; /* since the bytes last changed */
 };
 static struct still stills[STILL_SLOTS];
@@ -612,6 +613,59 @@ static uint64_t model_sample(const NJS_MODEL *model)
     return hash;
 }
 
+/* whether model is a small flat sheet. the game lays such objects on the land,
+ * as Sky Deck's signs and arrows, and the shadows of what moves. where one is
+ * see-through it is SA_MAT_LYING, as lying.c has it for the land's own. a
+ * large one may be a floor or a lake, with things of its own on it, and a
+ * solid one a door */
+#define SHEET_POINTS 32
+#define SHEET_REACH 100.0F /* the most from its middle to its edge */
+#define SHEET_THICK 0.01F
+static int is_sheet(const NJS_MODEL *model)
+{
+    const Float *at = &model->points->x;
+    uint32_t points = (uint32_t)model->nbPoint;
+    float best[3] = {0, 0, 0}, most = 0;
+
+    if (points < 3 || points > SHEET_POINTS || model->r > SHEET_REACH) {
+        return 0;
+    }
+    /* the plane of the widest triangle that has the first point */
+    for (uint32_t i = 1; i < points; i++) {
+        for (uint32_t k = i + 1; k < points; k++) {
+            float a[3], b[3], n[3], size = 0;
+
+            for (int j = 0; j < 3; j++) {
+                a[j] = at[3 * i + (uint32_t)j] - at[j];
+                b[j] = at[3 * k + (uint32_t)j] - at[j];
+            }
+            for (int j = 0; j < 3; j++) {
+                n[j] = a[(j + 1) % 3] * b[(j + 2) % 3] -
+                       a[(j + 2) % 3] * b[(j + 1) % 3];
+                size += n[j] * n[j];
+            }
+            if (size > most) {
+                most = size;
+                memcpy(best, n, sizeof best);
+            }
+        }
+    }
+    if (most < 1e-6F) {
+        return 0;
+    }
+    for (uint32_t i = 1; i < points; i++) {
+        float off = 0;
+
+        for (int j = 0; j < 3; j++) {
+            off += best[j] * (at[3 * i + (uint32_t)j] - at[j]);
+        }
+        if (off * off > SHEET_THICK * SHEET_THICK * most) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /* the most materials a list holds: as many ids as follow an
  * sa_cap_materials in its record */
 #define LIST_MOST ((SA_CAP_RECORD_MOST - sizeof(sa_cap_materials)) / 4)
@@ -619,8 +673,8 @@ static uint64_t model_sample(const NJS_MODEL *model)
 /* model's mesh, or SA_CAP_NONE for a model too large for one record, or whose
  * list of materials is. such a model is counted, and takes no name. a name
  * with no record would leave its later draws naming a mesh no reader has.
- * count takes materials_named's */
-static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count)
+ * count takes materials_named's, and sheet is_sheet's */
+static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count, int *sheet)
 {
     static struct set_size sizes[MESH_SETS];
     struct still *still =
@@ -638,11 +692,13 @@ static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count)
                 meshes.named = still->hash;
                 meshes.used[slot] = picture_number;
                 *count = still->materials;
+                *sheet = still->sheet;
                 return meshes.ids[slot];
             }
         }
     }
     *count = materials_named(model);
+    *sheet = 0;
     if (model->nbMeshset > MESH_SETS || *count > LIST_MOST) {
         records_refused++;
         return SA_CAP_NONE;
@@ -668,6 +724,7 @@ static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count)
     still->sample = sample;
     still->hash = meshes.named;
     still->materials = *count;
+    still->sheet = *sheet = is_sheet(model);
     return id;
 }
 
@@ -1808,14 +1865,17 @@ static struct {
 
 /* what the list of count materials of model is made from */
 static uint64_t list_from(const NJS_MODEL *model, uint32_t count, uint8_t mode,
-                          const struct draw_state *state, uint64_t lying)
+                          const struct draw_state *state, uint64_t lying,
+                          int sheet)
 {
     struct {
         uint64_t lying;
         uint32_t mode, count, first, constant, flags, and_bits, or_bits, forms;
+        uint32_t sheet, none;
         NJS_ARGB material;
         float tint[4];
     } with = {.lying = lying,
+              .sheet = (uint32_t)sheet,
               .mode = mode,
               .count = count,
               .first = model->meshsets->type_matId & MATERIAL_ID,
@@ -1866,13 +1926,14 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
     const NJS_ARGB *c = &state->material;
     const float *v = _nj_view_matrix_;
     uint64_t lying = lying_of(model);
+    int sheet;
 
-    mesh = mesh_of(model, &count);
+    mesh = mesh_of(model, &count, &sheet);
     if (mesh == SA_CAP_NONE) {
         return 0;
     }
     reads->mesh = meshes.named;
-    from = list_from(model, count, mode, state, lying);
+    from = list_from(model, count, mode, state, lying, sheet);
     slot = (uint32_t)(from >> 32) % LISTS_KEPT;
     if (lists_kept[slot].from == from &&
         lists_kept[slot].epoch == textures_epoch &&
@@ -1893,7 +1954,8 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
             sa_cap_material material =
                 material_as_drawn(&model->mats[i], mode, state, specular);
 
-            if (i < 64 && lying >> i & 1) {
+            if ((i < 64 && lying >> i & 1) ||
+                (sheet && material.flags & SA_MAT_BLEND)) {
                 material.flags |= SA_MAT_LYING;
             }
             ids[i] = material_of(material);
