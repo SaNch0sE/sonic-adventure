@@ -4336,7 +4336,7 @@ class Textures(unittest.TestCase):
         cls.tool = built / 'textures'
         subprocess.run([compiler, '-std=gnu17', '-O1', '-fms-extensions', f'-DRECORDS={cls.records}',
                         f'-I{ROOT / "engine/native"}', f'-I{ROOT / "engine/numeric"}', '-o', cls.tool,
-                        built / 'driver.c', shim], check=True)
+                        built / 'driver.c', shim, ROOT / 'engine/sa1/words.c'], check=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -4486,7 +4486,8 @@ class Shinobi(unittest.TestCase):
         compiler = os.environ.get('CC') or shutil.which('clang') or 'cc'
         cls.tool = built / 'shinobi'
         subprocess.run([compiler, '-std=gnu17', '-O1', '-fms-extensions', f'-I{ROOT / "engine/native"}',
-                        f'-I{ROOT / "engine/numeric"}', '-o', cls.tool, built / 'driver.c', shim], check=True)
+                        f'-I{ROOT / "engine/numeric"}', '-o', cls.tool, built / 'driver.c', shim,
+                        ROOT / 'engine/sa1/words.c'], check=True)
 
     @classmethod
     def tearDownClass(cls):

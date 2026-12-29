@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "../sa1/words.h"
 #include "loading.h"
 
 #define WIDTH 960
@@ -31,6 +32,12 @@ static const struct glyph {
     char c;
     uint8_t rows[7];
 } glyphs[] = {
+    {'C', {14,17,16,16,16,17,14}}, {'H', {17,17,17,31,17,17,17}},
+    {'R', {30,17,17,30,20,18,17}}, {'U', {17,17,17,17,17,17,14}}, {'J', {7,2,2,2,2,18,12}},
+    {'P', {30,17,17,30,16,16,16}}, {'S', {15,16,16,14,1,1,30}}, {'B', {30,17,17,30,17,17,30}},
+    {'F', {31,16,16,30,16,16,16}}, {'K', {17,18,20,24,20,18,17}}, {'Q', {14,17,17,17,21,18,13}},
+    {'V', {17,17,17,17,17,10,4}}, {'W', {17,17,17,21,21,21,10}}, {'X', {17,17,10,4,10,17,17}},
+    {'Y', {17,17,17,10,4,4,4}}, {'Z', {31,1,2,4,8,16,31}},
     {'A', {0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11}}, {'D', {0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e}},
     {'E', {0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f}}, {'G', {0x0e, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0f}},
     {'I', {0x0e, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0e}}, {'L', {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f}},
@@ -51,6 +58,24 @@ static void box(int x, int y, int w, int h, uint32_t colour)
             pixels[row * WIDTH + col] = colour;
         }
     }
+}
+
+/* the text in the player's language, or in English where a letter has no glyph */
+static const char *drawable(const char *english)
+{
+    const char *words = tr(english);
+
+    for (const char *s = words; *s; s++) {
+        size_t g = 0;
+
+        while (g < sizeof glyphs / sizeof *glyphs && glyphs[g].c != *s) {
+            g++;
+        }
+        if (*s != ' ' && g == sizeof glyphs / sizeof *glyphs) {
+            return english;
+        }
+    }
+    return words;
 }
 
 /* text, centred on the screen's width, its top at y; a character with no glyph is a space */
@@ -84,7 +109,7 @@ void loading_open(void)
         return;
     }
     box(0, 0, WIDTH, HEIGHT, BACK);
-    text("LOADING GAME DATA", 220, FRAME);
+    text(drawable(TR("LOADING GAME DATA")), 220, FRAME);
     box(BAR_X - 4, BAR_Y - 4, BAR_W + 8, BAR_H + 8, FRAME);
     box(BAR_X, BAR_Y, BAR_W, BAR_H, EMPTY);
     frame.base = pixels;

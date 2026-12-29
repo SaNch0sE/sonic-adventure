@@ -21,6 +21,8 @@
  *   math=1         first count the results that differ from play math's library
  *   wide=1         16:9, over what settings gives
  *   settings=PATH  the settings.ini 16:9 starts from; a played game has DIRECTORY/settings.ini
+ *   language=N     the player's language in place of the Vita's, by its number: 0 Japanese, 1 English, 2 French,
+ *                  3 Spanish, 4 German (each file of translations/ gives its own, "vita")
  *   pad=1          the Vita's own pad, as a played game reads it, where no keys are given
  *   movie=N        story movie list N, 1 to 8, once in the opening's place
  *   dolphin=V      from vsync V, the dolphin trigger's sound every 2 vsyncs, as Sonic standing in it asks
@@ -60,6 +62,7 @@
 #include "gxm.h"
 #include "image.h"
 #include "keyboard.h"
+#include "language.h"
 #include "notice.h"
 #include "saves.h"
 #include "stopped.h"
@@ -70,6 +73,7 @@
 #include "../sa1/debug.h"
 #include "../sa1/panel.h"
 #include "../sa1/settings_ini.h"
+#include "../sa1/words.h"
 #include "native.h"
 #include "play_math.h"
 
@@ -256,8 +260,8 @@ void native_report(const char *why)
 
 #define STOPPED DIRECTORY "/stopped.txt"
 /* what a player is told where the game stops by itself; a cause that is known has its own words */
-static const char *stop_words = "The game stopped because of an error.\n\nTo report it, send this file:\n" DIRECTORY
-                                "/log.txt\n\nCopy it before you start the game again.";
+static const char *stop_words = TR("The game stopped because of an error.\n\nTo report it, send this file:\n" DIRECTORY
+                                "/log.txt\n\nCopy it before you start the game again.");
 
 #define DISC_AGAIN "Copy your whole disc dump again to\n" DIRECTORY "/disk/\nIf it happens again, check the memory card."
 
@@ -286,7 +290,7 @@ static void end_run(const char *why, int status)
             restart_to_tell();
             sceKernelExitProcess(status);
         }
-        stopped_keep(STOPPED, stop_words);
+        stopped_keep(STOPPED, tr(stop_words));
     }
     /* a stop cuts a save short with a whole card left; an end needn't */
     if (status == 0) {
@@ -352,7 +356,7 @@ void syBtExit(void) __attribute__((noreturn));
 void syBtExit(void)
 {
     if (loader_error_flag) {
-        stop_words = "The game couldn't read its disc.\n\n" DISC_AGAIN;
+        stop_words = TR("The game couldn't read its disc.\n\n" DISC_AGAIN);
     }
     end_run(loader_error_flag ? "the game left at a disc error" : "the game left", loader_error_flag ? 2 : 0);
 }
@@ -363,7 +367,7 @@ void port_stop(const char *what, const char *name, uint32_t number)
 
     fprintf(stderr, "sa1: the game stopped: %s %s 0x%x\n", what, name ? name : "", (unsigned)number);
     /* loader.c's stops alone, each at a file the game can't go on without */
-    snprintf(words, sizeof words, "The game couldn't read a file from its disc:\n%.40s\n\n" DISC_AGAIN, name ? name : what);
+    snprintf(words, sizeof words, tr("The game couldn't read a file from its disc:\n%.40s\n\n" DISC_AGAIN), name ? name : what);
     stop_words = words;
     end_run("the game stopped", 2);
 }
@@ -611,11 +615,12 @@ char *native_symbol(const char *name)
 /* the game can't start: a player is told on the screen, a test run in the log. nothing of the game has run, so there is
  * no more to end than the log */
 static void refuse(const char *words) __attribute__((noreturn));
+/* the log keeps the words as they come: English, but for disc_tell's, whose files the log lists in English */
 static void refuse(const char *words)
 {
     fprintf(stderr, "sa1: can't start: %s\n", words);
     if (playing) {
-        notice_show(words);
+        notice_show(tr(words));
     }
     fprintf(stderr, "end: 2\n");
     fflush(stderr);
@@ -628,19 +633,20 @@ static void refuse(const char *words)
 /* the card is damaged, and so is the copy the game keeps: the player may have made a backup */
 static void offer_backup(void)
 {
-    static const char *const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                                         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    static const char *const months[] = {TR("Jan"), TR("Feb"), TR("Mar"), TR("Apr"), TR("May"), TR("Jun"),
+                                         TR("Jul"), TR("Aug"), TR("Sep"), TR("Oct"), TR("Nov"), TR("Dec")};
     struct native_backup backup;
-    char words[512];
+    char words[512], shown[NATIVE_BACKUP_FILE];
     time_t now = time(NULL);
     struct tm local;
 
     if (!native_backup_newest(&backup)) {
         return;
     }
-    snprintf(words, sizeof words, "Your save is damaged, and so is the copy the game keeps.\n\nUse your newest backup?\n"
-             "%.60s\n%d %s %d  %02d:%02d\n\nThe damaged save is kept as card.bin.damaged.", backup.name,
-             backup.when.tm_mday, months[(unsigned)backup.when.tm_mon % 12], backup.when.tm_year + 1900,
+    snprintf(words, sizeof words, tr("Your save is damaged, and so is the copy the game keeps.\n\nUse your newest backup?\n"
+             "%.60s\n%d %s %d  %02d:%02d\n\nThe damaged save is kept as card.bin.damaged."),
+             words_backup(backup.name, shown, sizeof shown),
+             backup.when.tm_mday, tr(months[(unsigned)backup.when.tm_mon % 12]), backup.when.tm_year + 1900,
              backup.when.tm_hour, backup.when.tm_min);
     fprintf(stderr, "sa1: the player is asked: %s\n", words);
     if (!notice_ask(words)) {
@@ -657,8 +663,8 @@ static void offer_backup(void)
 }
 
 /* the app's own files are cut short, missing or of two builds */
-#define BAD_PACKAGE "The game's own files are damaged or don't belong together.\n\nInstall the vpk again. If it stays, " \
-                    "make a new vpk with the maker, from one version's files."
+#define BAD_PACKAGE TR("The game's own files are damaged or don't belong together.\n\nInstall the vpk again. If it stays, " \
+                    "make a new vpk with the maker, from one version's files.")
 #define COMPILER "ur0:data/libshacccg.suprx"
 /* whether the Vita gave the program this import: it writes a call into the kernel, whose second word is svc 0, over the
  * import's stub. an older kubridge has no such function, and a call of it ends the app */
@@ -676,23 +682,23 @@ static void check_needs(void)
 
     fprintf(stderr, "start: kubridge %s\n", kubridge ? "is running" : "isn't running");
     if (!kubridge) {
-        refuse("The kubridge plugin isn't running.\n\nCopy kubridge.skprx to ur0:tai/ and add this line under "
-               "*KERNEL in ur0:tai/config.txt:\nur0:tai/kubridge.skprx\n\nThen restart the Vita.");
+        refuse(TR("The kubridge plugin isn't running.\n\nCopy kubridge.skprx to ur0:tai/ and add this line under "
+               "*KERNEL in ur0:tai/config.txt:\nur0:tai/kubridge.skprx\n\nThen restart the Vita."));
     }
     fprintf(stderr, "start: kubridge allocates %d, handles faults %d\n", imported(kuKernelAllocMemBlock),
             imported(kuKernelRegisterExceptionHandler));
     if (imported(kuKernelAllocMemBlock) && !imported(kuKernelRegisterExceptionHandler)) {
-        refuse("The kubridge plugin is too old.\n\nThe game needs v0.3 or later. Get it from\n"
-               "github.com/bythos14/kubridge/releases\nand put kubridge.skprx in place of the old file.\n\nThen restart the Vita.");
+        refuse(TR("The kubridge plugin is too old.\n\nThe game needs v0.3 or later. Get it from\n"
+               "github.com/bythos14/kubridge/releases\nand put kubridge.skprx in place of the old file.\n\nThen restart the Vita."));
     }
     if (ram < 0) {
         fprintf(stderr, "sa1: main RAM isn't at its address: %#x\n", (unsigned)ram);
-        refuse("The game couldn't get its memory.\n\nRestart the Vita and try again. If it stays, update "
-               "kubridge.skprx to its latest version and turn off plugins you don't need.");
+        refuse(TR("The game couldn't get its memory.\n\nRestart the Vita and try again. If it stays, update "
+               "kubridge.skprx to its latest version and turn off plugins you don't need."));
     }
     if (draw > 1 && sceIoGetstat(COMPILER, &stat) < 0) {
-        refuse("Sony's shader compiler is missing.\n\nThe game needs " COMPILER ". The ShaRKBR33D app gets it "
-               "from your own Vita.");
+        refuse(TR("Sony's shader compiler is missing.\n\nThe game needs " COMPILER ". The ShaRKBR33D app gets it "
+               "from your own Vita."));
     }
     if (playing) {
         found = disc_find(DIRECTORY "/disk", disc, sizeof disc, name, sizeof name);
@@ -749,6 +755,7 @@ static void settings(void)
         else if (!strcmp(line, "wide")) wide = atoi(value), wide_given = 1;
         else if (!strcmp(line, "fast")) fast = atoi(value), fast_given = 1;
         else if (!strcmp(line, "settings")) snprintf(settings_file, sizeof settings_file, "%s", value);
+        else if (!strcmp(line, "language")) words_use(atoi(value));
         else if (!strcmp(line, "pad")) live_pad = atoi(value);
         else if (!strcmp(line, "soundlog")) sound_log = atoi(value);
         else if (!strcmp(line, "movie")) native_movie_list = atoi(value);
@@ -994,12 +1001,12 @@ static int run(SceSize size, void *unused)
             case NATIVE_CARD_FINE:
                 break;
             case NATIVE_CARD_RESTORED:
-                refuse("Your save was damaged or missing, so the game put back its backup copy.\n\nOnly what was "
-                       "saved last may be lost.\n\nStart the game again to play.");
+                refuse(TR("Your save was damaged or missing, so the game put back its backup copy.\n\nOnly what was "
+                       "saved last may be lost.\n\nStart the game again to play."));
             case NATIVE_CARD_DAMAGED:
                 offer_backup();
-                refuse("Your save is damaged, and there is no good backup copy of it.\n\nThe game left it as it is:\n"
-                       DIRECTORY "/card.bin\n\nTo start a new save, move that file away.");
+                refuse(TR("Your save is damaged, and there is no good backup copy of it.\n\nThe game left it as it is:\n"
+                       DIRECTORY "/card.bin\n\nTo start a new save, move that file away."));
             }
         }
     }
@@ -1007,8 +1014,8 @@ static int run(SceSize size, void *unused)
         native_records_plain = 1;
         native_picture_sink = draw > 1 && gxm_open() ? gxm_picture : drop_picture;
         if (playing && native_picture_sink == drop_picture) {
-            stop_words = "The game couldn't start its graphics.\n\nRestart the Vita and turn off plugins you don't "
-                         "need.\nIf it stays, get libshacccg.suprx again with the ShaRKBR33D app.";
+            stop_words = TR("The game couldn't start its graphics.\n\nRestart the Vita and turn off plugins you don't "
+                         "need.\nIf it stays, get libshacccg.suprx again with the ShaRKBR33D app.");
             end_run("no picture", 2);
         }
         if (native_picture_sink == gxm_picture) {
@@ -1065,7 +1072,7 @@ static int run(SceSize size, void *unused)
     }
     native_count_past = count_past;
     sa1_fast_set(fast);
-    fprintf(stderr, "settings: %s fps\n", fast ? "60" : "30");
+    fprintf(stderr, "settings: %s fps, language %s\n", fast ? "60" : "30", words_name());
     native_threads_reserve();
     if ((lacking = sa1_statics_find())) {
         fprintf(stderr, "sa1: no name %s\n", lacking);
@@ -1085,9 +1092,10 @@ static int run(SceSize size, void *unused)
 
 int main(void)
 {
-    int thread = sceKernelCreateThread("game", run, 0x10000100, THREADS_STACKS + GAME_STACK + RUNNER_STACK, 0, 0x10000,
-                                       NULL);
+    int thread;
 
+    language_start(); /* before any message */
+    thread = sceKernelCreateThread("game", run, 0x10000100, THREADS_STACKS + GAME_STACK + RUNNER_STACK, 0, 0x10000, NULL);
     if (thread < 0 || sceKernelStartThread(thread, 0, NULL) < 0) {
         FILE *log = fopen(DIRECTORY "/log.txt", "w");
 
@@ -1095,7 +1103,7 @@ int main(void)
             fprintf(log, "sa1: no thread for the game: %#x\nend: 2\n", thread);
             fclose(log);
         }
-        notice_show("The game couldn't get its memory.\n\nRestart the Vita and turn off plugins you don't need.");
+        notice_show(tr("The game couldn't get its memory.\n\nRestart the Vita and turn off plugins you don't need."));
         return 2;
     }
     sceKernelWaitThreadEnd(thread, NULL, NULL);

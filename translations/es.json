@@ -1,0 +1,476 @@
+{
+  "language": "Español",
+  "by": "AI (Claude), not checked by a native speaker yet",
+  "vita": [3],
+  "game": 4,
+  "menus": [
+    {"en": "Settings", "to": "Ajustes"},
+    {"en": "Display", "to": "Imagen"},
+    {"en": "Graphics", "to": "Filtros"},
+    {"en": "Controls", "to": "Botones"},
+    {"en": "Saves", "to": "Copias"},
+    {"en": "Aspect ratio", "to": "Formato"},
+    {"en": "Frame rate", "to": "Fluidez"},
+    {"en": "4:3 (original)", "to": "4:3 (original)"},
+    {"en": "30 fps (original)", "to": "30 fps (original)"},
+    {"en": "60 fps (experimental)", "to": "60 fps (prueba)"},
+    {"en": "Screen filter", "to": "Filtro"},
+    {"en": "Reset to default", "to": "Restablecer"},
+    {"en": "Off", "to": "No"},
+    {"en": "Trinitron", "to": "Trinitron"},
+    {"en": "Slot mask", "to": "Ranuras"},
+    {"en": "Shadow mask", "to": "Máscara"},
+    {"en": "Sharp", "to": "Nítido"},
+    {"en": "Scanlines", "to": "Barrido"},
+    {"en": "Mask", "to": "Trama"},
+    {"en": "Curve", "to": "Curva"},
+    {"en": "Brightness", "to": "Brillo"},
+    {"en": "Line count", "to": "Líneas"},
+    {"en": "Jump", "to": "Salto"},
+    {"en": "Action", "to": "Acción"},
+    {"en": "Grab, zoom", "to": "Agarrar, zoom"},
+    {"en": "Camera left", "to": "Cámara izq."},
+    {"en": "Camera right", "to": "Cámara der."},
+    {"en": "Left/Right: change   Circle/Select: close", "to": "Izq./Der.: cambiar   Círculo/Select: cerrar"},
+    {
+      "en": "L/R: tab   D-pad: choose   Cross: set or clear   Circle/Select: close",
+      "to": "L/R: pestaña   Cruceta: elegir   X: poner o quitar   O/Select: cerrar"
+    },
+    {
+      "en": "L/R: tab   Left/Right: change   Cross: reset   Circle/Select: close",
+      "to": "L/R: pestaña   Izq./Der.: cambiar   X: restablecer   O/Select: cerrar"
+    },
+    {
+      "en": "L/R: tab   Left/Right: change   Circle/Select: close",
+      "to": "L/R: pestaña   Izq./Der.: cambiar   O/Select: cerrar"
+    },
+    {
+      "en": "L/R: tab   Up/Down: choose   Cross: back up   Circle/Select: close",
+      "to": "L/R: pestaña   Arr./Ab.: elegir   X: copiar   O/Select: cerrar"
+    },
+    {
+      "en": "L/R: tab   Up/Down: choose   Cross: use   Circle/Select: close",
+      "to": "L/R: pestaña   Arr./Ab.: elegir   X: cargar   O/Select: cerrar"
+    },
+    {
+      "en": "Up/Down: choose   Cross: use   Triangle: rename   Square: delete   Circle: close",
+      "to": "Arr./Ab.: elegir   X: cargar   Triángulo: renombrar   Cuadrado: borrar   O: cerrar"
+    },
+    {
+      "en": "Up/Down: choose   Cross: use   Square: delete   Circle: close",
+      "to": "Arr./Ab.: elegir   X: cargar   Cuadrado: borrar   O: cerrar"
+    },
+    {"en": "Back up now", "to": "Copiar ahora"},
+    {"en": "damaged", "to": "dañada"},
+    {
+      "en": "A backup holds your last save, not your place in a level.",
+      "to": "Una copia guarda la partida, no el punto del nivel."
+    },
+    {"en": "Cross: yes   Circle: no", "to": "X: sí   Círculo: no"},
+    {
+      "en": [
+        "Switch to this save?",
+        "%.60s",
+        "%s  %s",
+        "",
+        "Your current save will be kept in the list.",
+        "Anything since your last save will be lost.",
+        "The game will restart."
+      ],
+      "to": [
+        "¿Cargar esta copia?",
+        "%.60s",
+        "%s  %s",
+        "",
+        "La partida actual quedará en la lista.",
+        "Lo que no esté guardado se perderá.",
+        "El juego se reiniciará."
+      ]
+    },
+    {
+      "en": ["Delete this backup?", "%.60s", "%s  %s", "", "It can't be brought back."],
+      "to": ["¿Borrar esta copia?", "%.60s", "%s  %s", "", "No se puede recuperar."]
+    },
+    {"en": "Your last save is backed up.%s", "to": "Partida copiada.%s"},
+    {
+      "en": "The backup couldn't be made. Is the memory card full?%s",
+      "to": "No se pudo copiar. ¿Está llena la tarjeta?%s"
+    },
+    {"en": "This backup is damaged, and can't be used.%s", "to": "Esta copia está dañada y no sirve.%s"},
+    {
+      "en": "The game keeps this one itself. It can only be used.%s",
+      "to": "Copia automática: solo se puede cargar.%s"
+    },
+    {"en": "Name of the backup", "to": "Nombre de la copia"},
+    {"en": "The keyboard didn't open.%s", "to": "No se abrió el teclado.%s"},
+    {"en": "Deleted: %.60s", "to": "Borrada: %.60s"},
+    {"en": "Couldn't delete %.60s", "to": "No se pudo borrar %.60s"},
+    {"en": "The game restarts now...", "to": "El juego se reinicia..."},
+    {"en": "Nothing was switched. Is the memory card full?%s", "to": "No se cargó nada. ¿Está llena la tarjeta?%s"},
+    {"en": "The name stays: %.60s", "to": "El nombre no cambia: %.60s"},
+    {"en": "This backup is damaged.", "to": "Esta copia está dañada."},
+    {"en": "No saves of the game are in it.", "to": "No contiene partidas."},
+    {"en": "%s%d: %d emblems, %d:%02d", "to": "%s%d: %d emblemas, %d:%02d"},
+    {"en": "%s%d: empty", "to": "%s%d: vacía"},
+    {"en": "Automatic: previous save", "to": "Auto: partida anterior"},
+    {"en": "Before switching", "to": "Antes de cargar"},
+    {"en": "Backup %d", "to": "Copia %d"},
+    {"en": "Jan", "to": "ene"},
+    {"en": "Feb", "to": "feb"},
+    {"en": "Mar", "to": "mar"},
+    {"en": "Apr", "to": "abr"},
+    {"en": "May", "to": "may"},
+    {"en": "Jun", "to": "jun"},
+    {"en": "Jul", "to": "jul"},
+    {"en": "Aug", "to": "ago"},
+    {"en": "Sep", "to": "sep"},
+    {"en": "Oct", "to": "oct"},
+    {"en": "Nov", "to": "nov"},
+    {"en": "Dec", "to": "dic"},
+    {"en": "LOADING GAME DATA", "to": "CARGANDO EL JUEGO"},
+    {
+      "en": ["Copy your whole disc dump to", "ux0:data/sonicadventure/disk/", "(the .gdi and every track file)."],
+      "to": ["Copia el volcado completo del disco en", "ux0:data/sonicadventure/disk/", "(el .gdi y todas las pistas)."]
+    },
+    {"en": ["The game disc is missing.", "", "%s"], "to": ["Falta el disco del juego.", "", "%s"]},
+    {
+      "en": ["The disc folder has no .gdi file in it.", "", "%s"],
+      "to": ["No hay ningún archivo .gdi en la carpeta.", "", "%s"]
+    },
+    {
+      "en": ["%.80s doesn't list the game's data track.", "", "%s"],
+      "to": ["%.80s no incluye la pista de datos.", "", "%s"]
+    },
+    {
+      "en": ["A part of the game disc is missing:", "%.80s", "", "%s"],
+      "to": ["Falta una parte del disco:", "%.80s", "", "%s"]
+    },
+    {
+      "en": ["A part of the game disc isn't complete:", "%.80s", "", "%s"],
+      "to": ["Una parte del disco está incompleta:", "%.80s", "", "%s"]
+    },
+    {
+      "en": [
+        "The game disc can't be read:",
+        "%.80s",
+        "",
+        "It has to be a .gdi dump with",
+        "2352-byte sectors, in",
+        "ux0:data/sonicadventure/disk/"
+      ],
+      "to": [
+        "No se puede leer el disco:",
+        "%.80s",
+        "",
+        "Debe ser un .gdi con sectores",
+        "de 2352 bytes, en",
+        "ux0:data/sonicadventure/disk/"
+      ]
+    },
+    {
+      "en": [
+        "This is another disc: %.40s.",
+        "",
+        "The port needs the European Sonic Adventure,",
+        "MK-5100050 V1.003, in",
+        "ux0:data/sonicadventure/disk/"
+      ],
+      "to": [
+        "Es otro disco: %.40s.",
+        "",
+        "Hace falta el Sonic Adventure europeo,",
+        "MK-5100050 V1.003, en",
+        "ux0:data/sonicadventure/disk/"
+      ]
+    },
+    {
+      "en": [
+        "The game stopped because of an error.",
+        "",
+        "To report it, send this file:",
+        "ux0:data/sonicadventure/log.txt",
+        "",
+        "Copy it before you start the game again."
+      ],
+      "to": [
+        "El juego se detuvo por un error.",
+        "",
+        "Para avisar, envía este archivo:",
+        "ux0:data/sonicadventure/log.txt",
+        "",
+        "Cópialo antes de volver a iniciar el juego."
+      ]
+    },
+    {
+      "en": [
+        "The game couldn't read its disc.",
+        "",
+        "Copy your whole disc dump again to",
+        "ux0:data/sonicadventure/disk/",
+        "If it happens again, check the memory card."
+      ],
+      "to": [
+        "El juego no pudo leer el disco.",
+        "",
+        "Copia de nuevo el volcado completo en",
+        "ux0:data/sonicadventure/disk/",
+        "Si se repite, revisa la tarjeta de memoria."
+      ]
+    },
+    {
+      "en": [
+        "The game couldn't read a file from its disc:",
+        "%.40s",
+        "",
+        "Copy your whole disc dump again to",
+        "ux0:data/sonicadventure/disk/",
+        "If it happens again, check the memory card."
+      ],
+      "to": [
+        "No se pudo leer un archivo del disco:",
+        "%.40s",
+        "",
+        "Copia de nuevo el volcado completo en",
+        "ux0:data/sonicadventure/disk/",
+        "Si se repite, revisa la tarjeta de memoria."
+      ]
+    },
+    {
+      "en": [
+        "Your save is damaged, and so is the copy the game keeps.",
+        "",
+        "Use your newest backup?",
+        "%.60s",
+        "%d %s %d  %02d:%02d",
+        "",
+        "The damaged save is kept as card.bin.damaged."
+      ],
+      "to": [
+        "La partida y su copia automática están dañadas.",
+        "",
+        "¿Cargar tu copia más reciente?",
+        "%.60s",
+        "%d %s %d  %02d:%02d",
+        "",
+        "El archivo dañado queda como card.bin.damaged."
+      ]
+    },
+    {
+      "en": [
+        "The game's own files are damaged or don't belong together.",
+        "",
+        "Install the vpk again. If it stays, make a new vpk with the maker, from one version's files."
+      ],
+      "to": [
+        "Los archivos del juego están dañados o no son de la misma versión.",
+        "",
+        "Reinstala el VPK. Si sigue igual, créalo de nuevo con los archivos de una sola versión."
+      ]
+    },
+    {
+      "en": [
+        "The kubridge plugin isn't running.",
+        "",
+        "Copy kubridge.skprx to ur0:tai/ and add this line under *KERNEL in ur0:tai/config.txt:",
+        "ur0:tai/kubridge.skprx",
+        "",
+        "Then restart the Vita."
+      ],
+      "to": [
+        "El plugin kubridge no está activo.",
+        "",
+        "Copia kubridge.skprx en ur0:tai/ y añade esta línea bajo *KERNEL en ur0:tai/config.txt:",
+        "ur0:tai/kubridge.skprx",
+        "",
+        "Después reinicia la Vita."
+      ]
+    },
+    {
+      "en": [
+        "The kubridge plugin is too old.",
+        "",
+        "The game needs v0.3 or later. Get it from",
+        "github.com/bythos14/kubridge/releases",
+        "and put kubridge.skprx in place of the old file.",
+        "",
+        "Then restart the Vita."
+      ],
+      "to": [
+        "El plugin kubridge es demasiado antiguo.",
+        "",
+        "Hace falta la v0.3 o posterior, en",
+        "github.com/bythos14/kubridge/releases",
+        "Sustituye con ella el kubridge.skprx antiguo.",
+        "",
+        "Después reinicia la Vita."
+      ]
+    },
+    {
+      "en": [
+        "The game couldn't get its memory.",
+        "",
+        "Restart the Vita and try again. If it stays, update kubridge.skprx to its latest version and turn off plugins you don't need."
+      ],
+      "to": [
+        "El juego no obtuvo la memoria que necesita.",
+        "",
+        "Reinicia la Vita. Si sigue igual, actualiza kubridge.skprx y desactiva los plugins que no necesites."
+      ]
+    },
+    {
+      "en": [
+        "Sony's shader compiler is missing.",
+        "",
+        "The game needs ur0:data/libshacccg.suprx. The ShaRKBR33D app gets it from your own Vita."
+      ],
+      "to": [
+        "Falta el compilador de shaders de Sony.",
+        "",
+        "Hace falta ur0:data/libshacccg.suprx. La app ShaRKBR33D lo obtiene de tu propia Vita."
+      ]
+    },
+    {
+      "en": [
+        "Your save was damaged or missing, so the game put back its backup copy.",
+        "",
+        "Only what was saved last may be lost.",
+        "",
+        "Start the game again to play."
+      ],
+      "to": [
+        "La partida estaba dañada o faltaba. El juego ha recuperado su copia.",
+        "",
+        "Solo puede faltar lo último que guardaste.",
+        "",
+        "Vuelve a iniciar el juego."
+      ]
+    },
+    {
+      "en": [
+        "Your save is damaged, and there is no good backup copy of it.",
+        "",
+        "The game left it as it is:",
+        "ux0:data/sonicadventure/card.bin",
+        "",
+        "To start a new save, move that file away."
+      ],
+      "to": [
+        "La partida está dañada y no hay ninguna copia válida.",
+        "",
+        "El archivo sigue intacto:",
+        "ux0:data/sonicadventure/card.bin",
+        "",
+        "Para empezar de nuevo, muévelo a otro sitio."
+      ]
+    },
+    {
+      "en": [
+        "The game couldn't start its graphics.",
+        "",
+        "Restart the Vita and turn off plugins you don't need.",
+        "If it stays, get libshacccg.suprx again with the ShaRKBR33D app."
+      ],
+      "to": [
+        "No se pudieron iniciar los gráficos.",
+        "",
+        "Reinicia la Vita y desactiva los plugins que no necesites.",
+        "Si sigue igual, obtén de nuevo libshacccg.suprx con la app ShaRKBR33D."
+      ]
+    },
+    {
+      "en": ["The game couldn't get its memory.", "", "Restart the Vita and turn off plugins you don't need."],
+      "to": [
+        "El juego no obtuvo la memoria que necesita.",
+        "",
+        "Reinicia la Vita y desactiva los plugins que no necesites."
+      ]
+    }
+  ],
+  "guide": {
+    "titles": [
+      "Sonic Adventure para PS Vita",
+      "Controles",
+      "Ajustes",
+      "Imagen",
+      "Cambiar los botones",
+      "Partidas y copias",
+      "Si una partida se daña",
+      "Problemas"
+    ],
+    "welcome": ["Versión no oficial para Vita del juego de Dreamcast,", "hecha a partir de tu propio disco."],
+    "since": "Desde la versión 0.1.8",
+    "jump": "Salto",
+    "action": "Acción",
+    "grab": "Agarrar, zoom",
+    "camera left": "Cámara izq.",
+    "camera right": "Cámara der.",
+    "d-pad": "Cruceta",
+    "menus": "Menús",
+    "left stick": "Stick izq.",
+    "move": "Moverse",
+    "right stick": "Stick der.",
+    "camera": "Cámara",
+    "pause": "Pausa",
+    "settings": "Ajustes",
+    "change them": "Puedes cambiarlos en Ajustes (página 5).",
+    "select opens": "abre los ajustes: en el título, en los menús y al jugar.",
+    "l r": "cambian de pestaña.",
+    "tabs": [
+      ["Imagen", "Formato y fluidez"],
+      ["Filtros", "Filtros con aspecto de televisor antiguo"],
+      ["Botones", "Qué hace cada botón"],
+      ["Copias", "Copias de tu partida"]
+    ],
+    "settings notes": ["Los cambios se aplican al cerrar los ajustes.", "No se abren en las escenas ni en los vídeos."],
+    "picture": [
+      ["Formato", "4:3 es el original. 16:9 llena la pantalla al jugar.", "Los menús y los vídeos siguen en 4:3."],
+      [
+        "Fluidez",
+        "30 fps es el original. 60 fps es más fluido, a prueba.",
+        "En zonas exigentes vuelve a 30 por un momento."
+      ],
+      [
+        "Filtro",
+        "Trinitron, Ranuras y Máscara imitan televisores antiguos.",
+        "Nítido marca las líneas. Cada filtro tiene sus ajustes."
+      ]
+    ],
+    "table": "Cada fila es un botón de Dreamcast; cada columna, de Vita.",
+    "changing": [["Cruceta", "Ir a un botón"], ["Equis", "Ponerlo o quitarlo"], ["Restablecer", "Dejarlo todo como al principio"]],
+    "changing note": "Cada acción conserva al menos un botón.",
+    "list": [["Copiar ahora", "", ""], ["Antes de Chaos 4", "24 dic 2026", "20:15"], ["Copia 1", "23 dic 2026", "18:40"]],
+    "use": "Cargar",
+    "rename": "Renombrar",
+    "delete": "Borrar",
+    "saves": [
+      "Una copia guarda la partida, no el punto del nivel.",
+      "Incluye las tres partidas y tus Chao.",
+      "Al cargarla, el juego se reinicia. La partida anterior",
+      "queda en la lista como «Antes de cargar»."
+    ],
+    "damaged": [
+      [
+        "El juego la repara solo",
+        "Guarda una copia de la partida anterior. Si la tuya",
+        "se daña, recupera esa copia y te avisa."
+      ],
+      ["Si la copia también está dañada", "El juego ofrece tu copia más reciente y pregunta antes."]
+    ],
+    "files": "Dónde están los archivos",
+    "file rows": ["Tu partida", "La copia de la partida anterior", "La carpeta de tus copias"],
+    "problems": [
+      [
+        "El juego no arranca",
+        "Necesita el plugin kubridge, v0.3 o posterior, y el",
+        "compilador de shaders de Sony. Un mensaje dice cuál falta."
+      ],
+      ["No puede leer el disco", "Copia de nuevo el volcado completo en", "{folder}disk/"],
+      [
+        "Se detiene por un error",
+        "No lo inicies otra vez: cada inicio borra el registro.",
+        "Envía {folder}log.txt a",
+        "github.com/SaNch0sE/sonic-adventure/issues"
+      ]
+    ]
+  }
+}

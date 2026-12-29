@@ -202,6 +202,30 @@ int main(void)
     go(1);
     CHECK(saves_view()->cursor == 0 && !saves_view()->above);
 
+    /* in French, over the same list. the port's own names stay English in the files, and are read in French */
+    words_use(2);
+    sa1_name_ask = name_ask;
+    with(3);
+    strcpy(have[0].name, "Automatic: previous save"), strcpy(have[1].name, "Before switching");
+    strcpy(have[2].name, "Backup 12"), strcpy(have[3].name, "Backup 12b"), saves_open();
+    v = saves_view();
+    CHECK(!strcmp(v->row[0].name, "Copier") && !strcmp(v->row[1].name, "Auto : partie précédente"));
+    CHECK(!strcmp(v->row[2].name, "Avant chargement") && !strcmp(v->row[3].name, "Copie 12"));
+    CHECK(!strcmp(v->row[4].name, "Backup 12b") && !strcmp(v->row[2].date, "24 déc 2026"));
+    CHECK(tr_english(v->hint) && !strcmp(tr_english(v->row[0].name), "Back up now") && !tr_english(v->row[4].name));
+    go(3);
+    CHECK(!strcmp(saves_view()->detail, "1: 46 embl., 4:56     2: vide     3: vide"));
+    CHECK(saves_step(SAVES_USE) == SAVES_BUSY && strstr(saves_view()->ask, "Charger cette copie ?\nCopie 12\n24 déc 2026"));
+    CHECK(!strcmp(have[2].name, "Backup 12"));
+    saves_step(SAVES_BACK), saves_step(0), full = 1, go(2), saves_step(SAVES_USE);
+    CHECK(strstr(saves_view()->detail, "Échec de la copie"));
+    /* a language with no words of its own is English, and one with no file */
+    words_use(0), full = 0, saves_open();
+    CHECK(!strcmp(saves_view()->row[0].name, "Back up now") && !strcmp(saves_view()->row[3].name, "Backup 12"));
+    CHECK(!strcmp(words_name(), "ja") && words_game() == 0);
+    words_use(8);
+    CHECK(!strcmp(words_name(), "en") && words_game() == 1 && !strcmp(tr("Saves"), "Saves"));
+
     printf("saves_tab: %d bad\n", bad);
     return bad != 0;
 }

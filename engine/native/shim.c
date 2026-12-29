@@ -13,6 +13,7 @@
 
 #include "native.h"
 #include "play_math.h"
+#include "../sa1/words.h"
 
 #define NJD_TEXATTR_TYPE_MEMORY 0x40000000
 #define NJD_TEXATTR_GLOBALINDEX 0x00800000
@@ -238,7 +239,7 @@ int32_t syCfgSetSoundMode(int32_t mode)
 }
 
 /* the language the console is set to, which the releases after Japan's start
- * their texts in: SYD_CFG_ENGLISH, or the one SA_LANGUAGE names by
+ * their texts in: the port's (words.h), or the one SA_LANGUAGE names by
  * shinobi.h's number, 0 for Japanese to 5 for Italian */
 int32_t syCfgGetLanguage(int32_t *language)
 {
@@ -246,7 +247,7 @@ int32_t syCfgGetLanguage(int32_t *language)
 
     *language = named && named[0] >= '0' && named[0] <= '5' && !named[1]
                     ? named[0] - '0'
-                    : 1;
+                    : words_game();
     return 0;
 }
 

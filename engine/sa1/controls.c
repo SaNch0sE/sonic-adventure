@@ -1,5 +1,6 @@
 /* the Controls tab's mapping (controls.h) */
 #include "controls.h"
+#include "words.h"
 
 #include <stddef.h>
 
@@ -100,7 +101,8 @@ const char *control_button_use(int button)
 {
     /* pad.c's pad_jump_buttons, pad_action_buttons and pad_grab_buttons,
      * and camera_step_manual's */
-    static const char *const uses[CONTROLS] = {"Jump", "Action", "Action", "Grab, zoom", "Camera left", "Camera right"};
+    static const char *const uses[CONTROLS] = {TR("Jump"), TR("Action"), TR("Action"), TR("Grab, zoom"),
+                                               TR("Camera left"), TR("Camera right")};
 
     return uses[button];
 }

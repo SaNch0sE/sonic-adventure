@@ -26,6 +26,7 @@
 #include "stage/stage.h"
 #include "system/pad.h"
 #include "system/port.h"
+#include "words.h"
 
 enum panel_state { PANEL_CLOSED, PANEL_PAUSING, PANEL_OPEN };
 
@@ -38,9 +39,9 @@ enum { ROW_FILTER = -1, ROW_RESET = -2 };
 /* the vsyncs after a close over the game's pause that its report waits */
 #define WATCH_VSYNCS 10
 
-static const char *const aspects[] = {"4:3 (original)", "16:9"};
+static const char *const aspects[] = {TR("4:3 (original)"), "16:9"};
 #define ASPECTS (int)(sizeof aspects / sizeof aspects[0])
-static const char *const rates[] = {"30 fps (original)", "60 fps (experimental)"};
+static const char *const rates[] = {TR("30 fps (original)"), TR("60 fps (experimental)")};
 
 int (*native_panel_draw)(const struct panel_view *view);
 int native_panel_graphics;
@@ -124,13 +125,13 @@ static void lay_out(void)
     if (shown.page == PAGE_DEBUG) {
         shown.hint = "L/R: tab   Up/Down: choose   Cross: do it   Circle/Select: close";
     } else if (shown.page == PAGE_CONTROLS) {
-        shown.hint = "L/R: tab   D-pad: choose   Cross: set or clear   Circle/Select: close";
+        shown.hint = tr("L/R: tab   D-pad: choose   Cross: set or clear   Circle/Select: close");
     } else if (shown.tabs == 1) {
-        shown.hint = "Left/Right: change   Circle/Select: close";
+        shown.hint = tr("Left/Right: change   Circle/Select: close");
     } else if (shown.page == PAGE_GRAPHICS) {
-        shown.hint = "L/R: tab   Left/Right: change   Cross: reset   Circle/Select: close";
+        shown.hint = tr("L/R: tab   Left/Right: change   Cross: reset   Circle/Select: close");
     } else {
-        shown.hint = "L/R: tab   Left/Right: change   Circle/Select: close";
+        shown.hint = tr("L/R: tab   Left/Right: change   Circle/Select: close");
     }
 }
 
@@ -161,20 +162,21 @@ static void open_panel(void)
     fast = fast_at_open = port_toggles[TOGGLE_FAST] ? 1 : 0;
     work = port_filter;
     mapping = port_controls;
+    shown.title = tr("Settings");
     shown.tabs = 0;
     if (sa1_debug_on) {
         shown.tab_name[shown.tabs] = "Debug";
         pages[shown.tabs++] = PAGE_DEBUG;
     }
-    shown.tab_name[shown.tabs] = "Display";
+    shown.tab_name[shown.tabs] = tr("Display");
     pages[shown.tabs++] = PAGE_DISPLAY;
     if (native_panel_graphics) {
-        shown.tab_name[shown.tabs] = "Graphics";
+        shown.tab_name[shown.tabs] = tr("Graphics");
         pages[shown.tabs++] = PAGE_GRAPHICS;
-        shown.tab_name[shown.tabs] = "Controls";
+        shown.tab_name[shown.tabs] = tr("Controls");
         pages[shown.tabs++] = PAGE_CONTROLS;
         if (native_card_path()) {
-            shown.tab_name[shown.tabs] = "Saves";
+            shown.tab_name[shown.tabs] = tr("Saves");
             pages[shown.tabs++] = PAGE_SAVES;
         }
     }
@@ -487,15 +489,15 @@ static void graphics_view(void)
 
         shown.bar[i] = -1;
         if (row == ROW_FILTER) {
-            shown.label[i] = "Screen filter";
-            shown.value[i] = filter_label(work.filter);
+            shown.label[i] = tr("Screen filter");
+            shown.value[i] = tr(filter_label(work.filter));
         } else if (row == ROW_RESET) {
-            shown.label[i] = "Reset to default";
+            shown.label[i] = tr("Reset to default");
             shown.value[i] = NULL;
         } else {
             int value = work.tune[work.filter][row];
 
-            shown.label[i] = filter_tune_label(row);
+            shown.label[i] = tr(filter_tune_label(row));
             snprintf(numbers[i], sizeof numbers[i], row == TUNE_LINES ? "%d" : "%d%%", value);
             shown.value[i] = numbers[i];
             if (row != TUNE_LINES) {
@@ -526,16 +528,16 @@ const struct panel_view *sa1_panel_view(void)
     }
     if (shown.page == PAGE_CONTROLS) {
         for (int i = 0; i < CONTROLS_ROWS; i++) {
-            shown.label[i] = i == ROW_CONTROLS_RESET ? "Reset to default" : control_button_use(i);
+            shown.label[i] = tr(i == ROW_CONTROLS_RESET ? TR("Reset to default") : control_button_use(i));
             shown.value[i] = NULL;
             shown.bar[i] = -1;
         }
         return &shown;
     }
-    shown.label[ROW_ASPECT] = "Aspect ratio";
-    shown.value[ROW_ASPECT] = aspects[aspect];
-    shown.label[ROW_RATE] = "Frame rate";
-    shown.value[ROW_RATE] = rates[fast];
+    shown.label[ROW_ASPECT] = tr("Aspect ratio");
+    shown.value[ROW_ASPECT] = tr(aspects[aspect]);
+    shown.label[ROW_RATE] = tr("Frame rate");
+    shown.value[ROW_RATE] = tr(rates[fast]);
     shown.bar[ROW_ASPECT] = shown.bar[ROW_RATE] = -1;
     shown.fixed[ROW_ASPECT] = shown.fixed[ROW_RATE] = 0;
     return &shown;

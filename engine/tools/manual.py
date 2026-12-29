@@ -1,16 +1,20 @@
-"""The guide the Vita opens from the game's LiveArea page: eight pictures, drawn here from the text below. They hold
-nothing of the disc or of the publisher's art, so they are kept in the tree (engine/vita/manual) and go into the kit.
+"""The guide the Vita opens from the game's LiveArea page: eight pictures in each language, drawn here from the text in
+translations/ (translations.py). They hold nothing of the disc or of the publisher's art, so they are kept in the tree
+(engine/vita/manual) and go into the kit.
 
     manual.py [OUT]
 
-The Vita takes sce_sys/manual/001.png, 002.png and on, with no gap: 960x544, as 8-bit palette PNGs. The font is Open
-Sans (Apache License 2.0), found with fontconfig. Its files are not kept here, only the drawn letters.
+The Vita takes sce_sys/manual/001.png, 002.png and on, with no gap: 960x544, as 8-bit palette PNGs. A language's own lie
+in a folder beside them, named by its number. The fonts are Open Sans (Apache License 2.0) and, for Japanese, Noto Sans
+CJK JP (SIL Open Font License 1.1), found with fontconfig. Their files are not kept here, only the drawn letters.
 """
 import subprocess
 import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
+
+import translations
 
 SIZE = (960, 544)
 SCALE = 2  # drawn this much larger, then made smaller, for smooth edges
@@ -22,20 +26,31 @@ CROSS, CIRCLE, SQUARE, TRIANGLE = (130, 170, 255), (255, 120, 120), (255, 150, 2
 FOLDER = 'ux0:data/sonicadventure/'
 
 
-def font_file(style):
-    found = subprocess.run(['fc-match', '-f', '%{family}|%{file}', f'Open Sans:style={style}'],
+def font_file(style, family='Open Sans'):
+    """the font's file, and which of the fonts in it"""
+    found = subprocess.run(['fc-match', '-f', '%{family}|%{file}|%{index}', f'{family}:style={style}'],
                            capture_output=True, text=True, check=True).stdout
-    family, path = found.split('|')
-    if 'Open Sans' not in family:
-        raise SystemExit('manual: the Open Sans font is not installed')
-    return path
+    name, path, index = found.split('|')
+    if family not in name:
+        raise SystemExit(f'manual: the {family} font is not installed')
+    return path, int(index) & 0xffff  # above it is the style's number in a variable font
+
+
+def font_of(family, bold, size):
+    style = 'Bold' if bold else 'Regular'
+    path, index = font_file(style, family)
+    font = ImageFont.truetype(path, size, index)
+    if '-VF' in path:
+        font.set_variation_by_name(style)
+    return font
 
 
 class Page:
-    def __init__(self, number, title):
+    def __init__(self, number, words, family='Open Sans'):
+        title = words['titles'][number - 1]
         self.im = Image.new('RGB', (SIZE[0] * SCALE, SIZE[1] * SCALE), BACK)
         self.draw = ImageDraw.Draw(self.im)
-        self.number, self.title, self.y = number, title, TOP
+        self.number, self.words, self.family, self.y = number, words, family, TOP
         self.up = 0  # how much higher a drawing is put than its numbers say
         self.text(LEFT, 18, title, TITLE, WHITE, True)
         self.box((LEFT, 70, LEFT + 72, 74), ACCENT, radius=2)
@@ -43,9 +58,9 @@ class Page:
     fonts = {}
 
     def font(self, size, bold):
-        key = size, bold
+        key = self.family, size, bold
         if key not in self.fonts:
-            self.fonts[key] = ImageFont.truetype(font_file('Bold' if bold else 'Regular'), size * SCALE)
+            self.fonts[key] = font_of(self.family, bold, size * SCALE)
         return self.fonts[key]
 
     def text(self, x, y, words, size=TEXT, colour=WHITE, bold=False, anchor='la'):
@@ -100,6 +115,13 @@ class Page:
             self.text(LEFT, self.y, row, TEXT, colour)
             self.y += gap
 
+    def parts(self, name, gap=12):
+        """a heading and its lines, one after another"""
+        for i, (head, *rows) in enumerate(self.words[name]):
+            self.y += gap if i else 0
+            self.head(head)
+            self.lines(*(row.format(folder=FOLDER) for row in rows))
+
     def rows(self, rows, column=250, gap=46):
         """a name and what it is, line by line"""
         for name, words in rows:
@@ -120,16 +142,17 @@ class Page:
 
 
 def welcome(p):
-    p.lines('This is an unofficial Vita port of the Dreamcast game,', 'made from your own disc.')
+    p.lines(*p.words['welcome'])
     p.y += 10
-    for i, title in enumerate(TITLES[1:], 2):
+    for i, title in enumerate(p.words['titles'][1:], 2):
         y = p.y + (i - 2) * 37
         p.text(LEFT + 24, y, str(i), TEXT, ACCENT, True, 'ma')
         p.text(LEFT + 60, y, title)
-    p.text(LEFT, 446, 'For version 0.1.8 and later', SMALL, SOFT)
+    p.text(LEFT, 446, p.words['since'], SMALL, SOFT)
 
 
 def controls(p):
+    w = p.words
     p.up = 38
     # the console
     p.box((270, 178, 690, 372), BOX, LINE, 92, 3)
@@ -152,54 +175,44 @@ def controls(p):
         x = 744 if right else 216
         for i, (word, colour) in enumerate(words):
             p.text(x, y + i * 24, word, SMALL, colour, not i, 'lm' if right else 'rm')
-    label(146, (('L', ACCENT), ('Camera left', WHITE)), ((224, 146), (336, 146), (336, 164)), False)
-    label(240, (('D-pad', ACCENT), ('Menus', WHITE)), ((224, 252), (290, 252)), False)
-    label(300, (('Left stick', ACCENT), ('Move', WHITE)), ((224, 312), (299, 312)), False)
-    label(146, (('R', ACCENT), ('Camera right', WHITE)), ((736, 146), (624, 146), (624, 164)), True)
-    label(312, (('Right stick', ACCENT), ('Camera', WHITE)), ((736, 312), (661, 312)), True)
-    label(384, (('Start', ACCENT), ('Pause', WHITE)), ((736, 384), (644, 384), (644, 348)), True)
-    label(384, (('Select', ACCENT), ('Settings', WHITE)), ((224, 384), (618, 384), (618, 348)), False)
-    for x, name, words in ((LEFT, 'cross', 'Jump'), (210, 'circle', 'Action'), (376, 'square', 'Action'),
-                           (542, 'triangle', 'Grab, zoom')):
+    label(146, (('L', ACCENT), (w['camera left'], WHITE)), ((224, 146), (336, 146), (336, 164)), False)
+    label(240, ((w['d-pad'], ACCENT), (w['menus'], WHITE)), ((224, 252), (290, 252)), False)
+    label(300, ((w['left stick'], ACCENT), (w['move'], WHITE)), ((224, 312), (299, 312)), False)
+    label(146, (('R', ACCENT), (w['camera right'], WHITE)), ((736, 146), (624, 146), (624, 164)), True)
+    label(312, ((w['right stick'], ACCENT), (w['camera'], WHITE)), ((736, 312), (661, 312)), True)
+    label(384, (('Start', ACCENT), (w['pause'], WHITE)), ((736, 384), (644, 384), (644, 348)), True)
+    label(384, (('Select', ACCENT), (w['settings'], WHITE)), ((224, 384), (618, 384), (618, 348)), False)
+    for x, name, words in ((LEFT, 'cross', w['jump']), (210, 'circle', w['action']), (376, 'square', w['action']),
+                           (542, 'triangle', w['grab'])):
         p.button(x + 15, 452, name)
         p.text(x + 42, 452, words, TEXT, anchor='lm')
-    p.text(LEFT, 488, 'You can change these in Settings (page 5).', SMALL, SOFT)
+    p.text(LEFT, 488, w['change them'], SMALL, SOFT)
 
 
 def settings(p):
     x = p.key(LEFT, p.y + 16, 'Select')
-    p.text(x + 14, p.y, 'opens the settings: on the title, in menus and in play.')
+    p.text(x + 14, p.y, p.words['select opens'])
     p.y += 50
     x = p.key(LEFT, p.y + 16, 'L')
     x = p.key(x + 8, p.y + 16, 'R')
-    p.text(x + 14, p.y, 'go from tab to tab.')
+    p.text(x + 14, p.y, p.words['l r'])
     p.y += 62
-    p.rows((('Display', 'Screen shape and frame rate'), ('Graphics', 'Screen filters, for the look of an old TV'),
-            ('Controls', 'What each button does'), ('Saves', 'Backups of your save')), 170)
+    p.rows(p.words['tabs'], 170)
     p.y += 14
-    p.lines('Changes work as soon as you close the settings.', 'Settings don\'t open in cutscenes and movies.',
-            colour=SOFT)
+    p.lines(*p.words['settings notes'], colour=SOFT)
 
 
 def picture(p):
-    p.head('Aspect ratio')
-    p.lines('4:3 is the original. 16:9 fills the Vita\'s screen in play.', 'Menus and movies stay 4:3.')
-    p.y += 12
-    p.head('Frame rate')
-    p.lines('30 fps is the original. 60 fps is smoother, and experimental.',
-            'In heavy places it goes back to 30 for a while.')
-    p.y += 12
-    p.head('Screen filter')
-    p.lines('Trinitron, Slot mask and Shadow mask look like old TVs.',
-            'Sharp adds clean lines. Each one has its own settings.')
+    p.parts('picture')
 
 
 def changing(p):
-    p.lines('Each line is a Dreamcast button. Each column is a Vita one.')
+    w = p.words
+    p.lines(w['table'])
     p.y += 12
     names = ('cross', 'circle', 'square', 'triangle')
     p.box((LEFT, p.y, RIGHT, p.y + 158), BOX, LINE)
-    for row, (words, mine) in enumerate((('Jump', 0), ('Action', 1), ('Grab, zoom', 3))):
+    for row, (words, mine) in enumerate(((w['jump'], 0), (w['action'], 1), (w['grab'], 3))):
         y = p.y + 34 + row * 45
         p.text(LEFT + 24, y, words, TEXT, ACCENT if not row else WHITE, not row, 'lm')
         for i, name in enumerate(names):
@@ -208,70 +221,50 @@ def changing(p):
                 p.box((x - 24, y - 20, x + 24, y + 20), LINE, ACCENT if not row else None, 6)
             p.button(x, y, name)
     p.y += 180
-    p.rows((('D-pad', 'Go to a button'), ('Cross', 'Set it, or clear it'),
-            ('Reset to default', 'Put everything back')), 220, 38)
+    p.rows(w['changing'], 220, 38)
     p.y += 8
-    p.lines('One action can have several buttons, but always has one.', colour=SOFT)
+    p.lines(w['changing note'], colour=SOFT)
 
 
 def saves(p):
+    w = p.words
     p.box((LEFT, p.y, RIGHT, p.y + 164), BOX, LINE)
-    for i, (name, date, time) in enumerate((('Back up now', '', ''), ('Before Chaos 4', '24 Dec 2026', '20:15'),
-                                            ('Backup 1', '23 Dec 2026', '18:40'))):
+    for i, (name, date, time) in enumerate(w['list']):
         y = p.y + 34 + i * 48
         p.text(LEFT + 24, y, name, TEXT, ACCENT if i == 1 else WHITE, i == 1, 'lm')
         p.text(560, y, date, anchor='lm')
         p.text(RIGHT - 24, y, time, anchor='rm')
     p.y += 180
-    for x, name, words in ((LEFT, 'cross', 'Use'), (260, 'triangle', 'Rename'), (510, 'square', 'Delete')):
+    for x, name, words in ((LEFT, 'cross', w['use']), (260, 'triangle', w['rename']), (510, 'square', w['delete'])):
         p.button(x + 15, p.y + 14, name)
         p.text(x + 42, p.y + 14, words, anchor='lm')
     p.y += 44
-    p.lines('A backup holds your last save, not your place in a level.',
-            'It holds all three save files and your Chao.',
-            'Using one restarts the game. The save you had stays in', 'the list as "Before switching".', gap=32)
+    p.lines(*w['saves'], gap=32)
 
 
 def damaged(p):
-    p.head('The game repairs it by itself')
-    p.lines('It keeps a copy of your previous save. If your save is', 'damaged, it puts that copy back and tells you.')
+    p.parts('damaged')
     p.y += 12
-    p.head('If the copy is damaged too')
-    p.lines('The game offers your newest backup, and asks you first.')
-    p.y += 12
-    p.head('Where the files are')
+    p.head(p.words['files'])
     p.lines(FOLDER, colour=SOFT)
-    p.rows((('card.bin', 'Your save'), ('card.bin.old', 'The copy of your previous save'),
-            ('saves', 'The folder of your backups')), 200, 35)
+    p.rows(tuple(zip(('card.bin', 'card.bin.old', 'saves'), p.words['file rows'])), 200, 35)
 
 
 def problems(p):
-    p.head('The game doesn\'t start')
-    p.lines('It needs the kubridge plugin, v0.3 or later, and Sony\'s', 'shader compiler. A message says which one, and what to do.')
-    p.y += 10
-    p.head('It can\'t read its disc')
-    p.lines('Copy your whole disc dump again to', FOLDER + 'disk/')
-    p.y += 10
-    p.head('It stops with an error')
-    p.lines('Don\'t start it again yet: each start writes a new log.', 'Send ' + FOLDER + 'log.txt to',
-            'github.com/SaNch0sE/sonic-adventure/issues')
+    p.parts('problems', 10)
 
 
-TITLES = ('Sonic Adventure for PS Vita', 'Controls', 'Settings', 'Picture', 'Changing the controls',
-          'Saves and backups', 'If a save is damaged', 'Problems')
 DRAWN = (welcome, controls, settings, picture, changing, saves, damaged, problems)
 
 
 def make(out):
-    out = Path(out)
-    out.mkdir(parents=True, exist_ok=True)
-    pages = []
-    for number, (title, draw) in enumerate(zip(TITLES, DRAWN), 1):
-        page = Page(number, title)
-        draw(page)
-        page.save(out)
-        pages.append(page)
-    return pages
+    """each language's pages into its folder of out"""
+    for folder, language in translations.folders(translations.load()):
+        (Path(out) / folder).mkdir(parents=True, exist_ok=True)
+        for number, draw in enumerate(DRAWN, 1):
+            page = Page(number, language['guide'], language.get('font', 'Open Sans'))
+            draw(page)
+            page.save(Path(out) / folder)
 
 
 if __name__ == '__main__':

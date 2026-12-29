@@ -219,7 +219,7 @@ ifneq ($(and $(or $(REGIONAL),$(filter accept,$(MAKECMDGOALS))),$(HELD),$(filter
 $(error build/ holds $(HELD)'s files, and this make builds $(REGION)'s; run make clean first, or build $(REGION) in another checkout)
 endif
 # The goals that build, each of which needs the C compiler and sha256sum
-BUILDING   := $(filter all check progress relink shift offsets dc dc-disc dc-pictures dc-check dc-stubs dc-order pc,$(or $(MAKECMDGOALS),all))
+BUILDING   := $(filter all check progress relink shift offsets dc dc-disc dc-pictures dc-check dc-stubs dc-order pc vita,$(or $(MAKECMDGOALS),all))
 # The stub pass and the disc build use different initializers for the
 # same object. A single run must choose one set of include paths.
 ifneq ($(and $(filter dc-stubs,$(MAKECMDGOALS)),$(filter-out dc-stubs,$(MAKECMDGOALS))),)
@@ -234,12 +234,12 @@ DC_MK_GOALS := $(strip $(DC_GOALS) $(filter tools/sh-elf/% tools/sh4zam/%,$(MAKE
 # The goals for which make reads engine/engine.mk, the engine's rules:
 # native, play, a goal named engine-*, engine-test among them, or a
 # file under build/engine/, none of which writes build/gen/. No other goal
-# reads a make file under engine/, but pc, which writes build/gen/ first, as
+# reads a make file under engine/, except pc and vita, which write build/gen/ first, as
 # DC_GOALS do
-ENGINE_GOALS := $(filter native play vita vita-% engine-% build/engine/%,$(MAKECMDGOALS))
+ENGINE_GOALS := $(filter native play vita-% engine-% build/engine/%,$(MAKECMDGOALS))
 # The PC and native engine ports are of Japan's and Europe's games: their
 # goals stop for another region. Dreamcast GCC builds (DC_GOALS) support Japan, US and Europe
-ENGINE_PORT_GOALS := $(strip $(ENGINE_GOALS) $(filter pc,$(MAKECMDGOALS)))
+ENGINE_PORT_GOALS := $(strip $(ENGINE_GOALS) $(filter pc vita,$(MAKECMDGOALS)))
 ifneq ($(and $(ENGINE_PORT_GOALS),$(filter-out jp eu,$(REGION))),)
 $(error make $(firstword $(ENGINE_PORT_GOALS)): the ports build Japan's and Europe's games, and REGION is $(REGION))
 endif
@@ -257,11 +257,11 @@ COMPILING  := $(filter-out accept clean format help lint review test $(ENGINE_GO
 # The goals of COMPILING that may write build/gen/ from the disc: those that
 # build the images, the matching build's or GCC's, and a file under build/.
 # For these alone make keeps the records of the commands that write it
-FROM_DISC  := $(filter all relink shift dc dc-disc dc-pictures dc-order pc build/%,$(COMPILING))
+FROM_DISC  := $(filter all relink shift dc dc-disc dc-pictures dc-order pc vita build/%,$(COMPILING))
 # Only goals that can run SHC refresh wibo and compiler stamps. The
 # host check for those builds also requires timeout and the tools that
 # fetch any missing releases.
-SHC_GOALS  := $(if $(RUNS_SHC),$(filter-out dc dc-disc dc-pictures dc-check dc-stubs dc-order pc build/dc/%,$(COMPILING)))
+SHC_GOALS  := $(if $(RUNS_SHC),$(filter-out dc dc-disc dc-pictures dc-check dc-stubs dc-order pc vita build/dc/%,$(COMPILING)))
 
 include $(COMPILERS_MK)
 # A source of GAME_ASMCODE_C's takes that route alone, whatever ASMCODE finds
@@ -1094,7 +1094,7 @@ MEMORY_TOOLS := tools/memory.py $(C_TOOLS) $(CONFIG_TOOLS)
 ifneq ($(DC_MK_GOALS),)
 include dc.mk
 endif
-ifneq ($(ENGINE_GOALS)$(filter pc,$(MAKECMDGOALS)),)
+ifneq ($(ENGINE_GOALS)$(filter pc vita,$(MAKECMDGOALS)),)
 include engine/engine.mk
 endif
 
@@ -1534,7 +1534,7 @@ $(MISSING):
 # Building the images or GCC's objects, say what orig/ lacks before any
 # compile, not after the images whose files it holds, and before dc.mk
 # builds the toolchain or fetches a file of SH4ZAM's, where it does either
-ifneq ($(filter all relink shift dc dc-disc dc-pictures dc-order pc,$(or $(MAKECMDGOALS),all)),)
+ifneq ($(filter all relink shift dc dc-disc dc-pictures dc-order pc vita,$(or $(MAKECMDGOALS),all)),)
 $(C_OBJ) $(ASM_OBJ) $(DC_OBJ) $(PINNED_GCC) $(SH4ZAM): | $(MISSING)
 endif
 else ifneq ($(FOUND),1)
@@ -1548,7 +1548,7 @@ else
 # wrong .gdi fails first. Building GCC's objects, it does the same, and
 # extracts before dc.mk builds the toolchain or fetches a file of SH4ZAM's
 $(MISSING): unpack
-ifneq ($(filter all relink shift dc dc-disc dc-pictures dc-order pc,$(or $(MAKECMDGOALS),all)),)
+ifneq ($(filter all relink shift dc dc-disc dc-pictures dc-order pc vita,$(or $(MAKECMDGOALS),all)),)
 $(C_OBJ) $(ASM_OBJ) $(DC_OBJ) $(PINNED_GCC) $(SH4ZAM): | unpack
 endif
 unpack: build/gdi
