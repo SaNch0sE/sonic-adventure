@@ -9,6 +9,9 @@
 #include "draw/tree.h"
 #include "effect/bomb.h"
 #include "object/models.h"
+#ifdef NONMATCHING
+#include "object/placement.h"
+#endif
 #if REGION <= REGION_JAPAN
 #include "object/piece.h"
 #include "object/target.h"
@@ -22,7 +25,16 @@
 #include "system/util.h"
 
 /* the most targets a stage can start: the size of target_tasks */
+#ifdef NONMATCHING
+/* @bug memory: E-102's part of Hot Shelter has 70 targets for a list of 64.
+ * the image's last six land on item_box.c's data, which bears it. this
+ * side's linker may put target_count there, and target_cleared then reads
+ * past the list. a placement starts one target at most, and it never leaves
+ * before the act does, so this list has a place for each */
+#define TARGET_COUNT PLACEMENT_COUNT
+#else
 #define TARGET_COUNT 64
+#endif
 
 #define TARGET_DOWN 0x100 /* in work->flags: shot down */
 

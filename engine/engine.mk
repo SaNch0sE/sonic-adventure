@@ -299,6 +299,20 @@ engine-knuckles-heat: build/engine/tests/knuckles_heat
 	@$(call status,heat,Knuckles homes uncurled where a jump lets go his full charge)
 .PHONY: engine-knuckles-heat
 
+# the list of E-102's targets, src/object/target.c, on a host, as above.
+# tests/test_targets.py compiles it by the same flags for make test
+build/engine/tests/targets: engine/tests/targets.c src/object/target.c $(NATIVE_PRELUDE) engine/engine.mk $(ENGINE_CLANG)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -g -Wall -Wextra -Werror -DNONMATCHING $(REGION_CPP) -ffunction-sections -fdata-sections \
+		-include engine/native/prelude.h -I$(ENGINE_INCLUDE) -Isrc -Imodules -I. -idirafter sdk/include \
+		-MD -MP -MF $@.d -o $@ $< -Wl,--gc-sections -Wl,--unresolved-symbols=ignore-all
+-include build/engine/tests/targets.d
+engine-test: engine-targets
+engine-targets: build/engine/tests/targets
+	$(Q)build/engine/tests/targets
+	@$(call status,targets,an act counts every target it places)
+.PHONY: engine-targets
+
 # A download of the engine's keeps a receipt beside it, DIR/fetched.txt, as
 # SH4ZAM's files keep dc.mk's: its pin, written once every file of the
 # download is in place. $(call pinned,DIR,AT) is the pin as make reads it
