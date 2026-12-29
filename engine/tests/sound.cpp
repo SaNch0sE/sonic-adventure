@@ -1905,6 +1905,16 @@ int kept_loop()
             return 108;
         }
     }
+    /* a note of another sound is struck over the wind, on its channel */
+    strike(0, 0, 0, 64, 735);
+    for (uint32_t i = 0; i < 60; i++) {
+        strike(0, 1 + i % 15, 0, 64, 735);
+    }
+    if (frame[0] != 0) {
+        fprintf(stderr, "sound: a loop struck over gives %d after 60 notes\n",
+                frame[0]);
+        return 116;
+    }
     sa_audio_command off = midi(0, 0x80, 60, 0);
 
     sound.submit(&off, 1);
