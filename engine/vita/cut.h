@@ -28,9 +28,38 @@ struct cut_piece {
     uint16_t at[3]; /* among the points */
 };
 /* cut corner, which the GPU sees at at: x, y and the depth. it gives the pieces ahead of the eye and inside the screen's
- * edges to pieces, and their corners to points, each once. it returns the pieces' count, and gives the points' */
-uint32_t cut_triangle(const struct scene_vertex corner[3], const float at[3][3], struct cut_point points[CUT_POINTS],
-                      uint32_t *point_count, struct cut_piece pieces[CUT_PIECES]);
+ * edges to pieces, and their corners to points, each once. it returns the pieces' count, and gives the points'. no piece
+ * goes through plane, a sheet's over corner's own places (cut_sheet_through), where there is one */
+uint32_t cut_triangle(const struct scene_vertex corner[3], const float at[3][3], const float *plane,
+                      struct cut_point points[CUT_POINTS], uint32_t *point_count, struct cut_piece pieces[CUT_PIECES]);
+/* a large flat see-through set: the sea, a pool. what is see-through itself and goes through it, foam on a beach, lies
+ * before it on one side and behind it on the other, so no order of whole triangles is right: it is cut at the plane.
+ * plane is a * x + b * y + c * z + d in the world, a unit of it a unit away, and low and high its box */
+struct cut_sheet {
+    float plane[4], low[3], high[3];
+};
+#define CUT_SHEETS 8
+#define CUT_SHEET_LEAST 100.0F /* a sheet's shorter side */
+#define CUT_THROUGH 0.05F /* how far a triangle reaches past both sides of a plane it goes through */
+/* add a set, by its box and where its model stands in the world, to the count sheets where it is one. sets in one plane
+ * make one sheet. it returns the count */
+uint32_t cut_sheet_add(struct cut_sheet sheets[CUT_SHEETS], uint32_t count, const float middle[3], const float reach[3],
+                       const float world[12]);
+/* whether a set's box goes through one of count sheets. plane gets the sheet's, over the model's own points */
+int cut_sheet_through(const struct cut_sheet *sheets, uint32_t count, const float middle[3], const float reach[3],
+                      const float world[12], float plane[4]);
+/* how far past plane a point lies, and whether a triangle goes through it */
+static inline float cut_past(const float plane[4], const float at[3])
+{
+    return plane[0] * at[0] + plane[1] * at[1] + plane[2] * at[2] + plane[3];
+}
+static inline int cut_through(const float plane[4], const float a[3], const float b[3], const float c[3])
+{
+    const float x = cut_past(plane, a), y = cut_past(plane, b), z = cut_past(plane, c);
+
+    return (x > CUT_THROUGH || y > CUT_THROUGH || z > CUT_THROUGH) &&
+           (x < -CUT_THROUGH || y < -CUT_THROUGH || z < -CUT_THROUGH);
+}
 /* whether a shadow, count corners of it as the GPU sees them, lies on the triangle at: all of it on the eye's side of the
  * triangle's plane, and no higher than CUT_LIFT of the eye's own height over it. a floor so under a shadow is to be drawn
  * first, wherever the middle of its triangle lies */

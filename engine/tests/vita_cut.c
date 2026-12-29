@@ -1,5 +1,6 @@
 /* engine/vita/cut.c on triangles at random: the pieces cover what lies past the GPU's near plane and inside the
- * screen's edges, no more and no less, turn as the whole does, and lie in slabs thin enough to sort */
+ * screen's edges, no more and no less, turn as the whole does, lie in slabs thin enough to sort, and don't go through the
+ * plane of a sheet: the sea, where foam slopes into it */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -115,11 +116,66 @@ static uint32_t under_wrong(uint32_t *own)
     return wrong;
 }
 
+/* a sheet's plane: which sets make one and which go through it, by a sea and a strip of foam of Station Square's shore,
+ * the models turned, moved and scaled at random. it returns the wrong answers of 11 a try and 3 more */
+static uint32_t sheets_wrong(uint32_t tries)
+{
+    const float sea_middle[3] = {220, 0, 4420}, sea_reach[3] = {2830, 0, 2751}, small[3] = {2830, 0, 40}, thick[3] = {2830, 1, 2751};
+    const float foam_middle[3] = {78, 0.4F, 1809}, foam_reach[3] = {315, 2.1F, 141}, shoe[3] = {1, 1, 1};
+    const float under[3] = {78, -30, 1809}, inland[3] = {78, 0.4F, 1200}, tide[3] = {220, 0.01F, 4420}, lower[3] = {220, -3, 4420};
+    uint32_t wrong = 0;
+
+    for (uint32_t n = 0; n < tries; n++) {
+        const float a = some(-3, 3), b = some(-0.5F, 0.5F), size = some(1, 2), ca = cosf(a), sa = sinf(a), cb = cosf(b), sb = sinf(b);
+        const float world[12] = {size * ca, size * -sa * cb, size * sa * sb, some(-900, 900), size * sa, size * ca * cb,
+                                 size * -ca * sb, some(-900, 900), 0, size * sb, size * cb, some(-900, 900)};
+        struct cut_sheet sheets[CUT_SHEETS];
+        float plane[4], far = 0;
+
+        wrong += cut_sheet_add(sheets, 0, sea_middle, small, world) != 0;
+        wrong += cut_sheet_add(sheets, 0, sea_middle, thick, world) != 0;
+        wrong += cut_sheet_add(sheets, 0, sea_middle, sea_reach, world) != 1;
+        wrong += cut_sheet_add(sheets, 1, tide, sea_reach, world) != 1; /* the same plane again */
+        wrong += cut_sheet_through(sheets, 0, foam_middle, foam_reach, world, plane) != 0;
+        wrong += cut_sheet_through(sheets, 1, sea_middle, sea_reach, world, plane) != 0;
+        wrong += !cut_sheet_through(sheets, 1, foam_middle, shoe, world, plane); /* a small one too */
+        wrong += cut_sheet_through(sheets, 1, under, foam_reach, world, plane) != 0;
+        wrong += cut_sheet_add(sheets, 1, lower, sea_reach, world) != 2;
+        /* 7 up in the model, whichever way the plane was turned, is 7 times its size away */
+        wrong += !cut_sheet_through(sheets, 1, foam_middle, foam_reach, world, plane);
+        far = cut_past(plane, (const float[3]){some(-50, 50), 7, some(-50, 50)});
+        wrong += fabsf(fabsf(far) - 7 * size) > 0.02F;
+    }
+    /* the plane goes on under the land, and the sea does not */
+    const float level[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    struct cut_sheet sea[CUT_SHEETS];
+    float plane[4];
+
+    wrong += cut_sheet_add(sea, 0, sea_middle, sea_reach, level) != 1;
+    wrong += !cut_sheet_through(sea, 1, foam_middle, foam_reach, level, plane);
+    wrong += cut_sheet_through(sea, 1, inland, foam_reach, level, plane) != 0;
+    return wrong;
+}
+
+/* whether a piece has corners on both sides of plane */
+static int through(const float plane[4], const struct cut_point *points, const struct cut_piece *p)
+{
+    float low = 1e30F, high = -1e30F;
+
+    for (int j = 0; j < 3; j++) {
+        const float past = cut_past(plane, points[p->at[j]].at);
+
+        low = fminf(low, past);
+        high = fmaxf(high, past);
+    }
+    return low < -0.01F && high > 0.01F;
+}
+
 int main(void)
 {
     static struct cut_point points[CUT_POINTS];
     static struct cut_piece out[CUT_PIECES];
-    uint32_t turn = 0, thick = 0, place = 0, uv = 0, area = 0, edge = 0, twice = 0, corners = 0, pieces = 0, most = 0, cut = 0;
+    uint32_t turn = 0, thick = 0, place = 0, uv = 0, crossed = 0, crossing = 0, area = 0, edge = 0, twice = 0, corners = 0, pieces = 0, most = 0, cut = 0;
 
     srand(1);
     for (int n = 0; n < 200000; n++) {
@@ -134,9 +190,15 @@ int main(void)
             t[i].at[2] = at[i][2] = some(-reach / 2, reach);
             t[i].uv[0] = (int16_t)(t[i].at[0] * 10);
         }
-        uint32_t used, count = cut_triangle(t, at, points, &used, out);
+        /* every other one goes by a sheet as well, some way from the middle of the view */
+        const float a = some(-3, 3), b = some(-1, 1);
+        const float plane[4] = {cosf(a) * cosf(b), sinf(b), sinf(a) * cosf(b), some(-reach / 4, reach / 4)};
+        const int by_sheet = n / 2 % 2 && cut_through(plane, t[0].at, t[1].at, t[2].at);
+        uint32_t used, count = cut_triangle(t, at, by_sheet ? plane : NULL, points, &used, out);
+        crossing += (uint32_t)by_sheet;
         corners += used;
-        for (uint32_t i = 0; i < used; i++) {
+        /* the slabs of a sheet's two sides each have the points along it */
+        for (uint32_t i = 0; i < used && !by_sheet; i++) {
             for (uint32_t k = i + 1; k < used; k++) twice += memcmp(&points[i], &points[k], sizeof points[i]) == 0;
         }
         pieces += count;
@@ -155,9 +217,11 @@ int main(void)
             float low = fminf(p[0].at[2], fminf(p[1].at[2], p[2].at[2])), high = fmaxf(p[0].at[2], fmaxf(p[1].at[2], p[2].at[2]));
             double own = turned(p);
 
+            crossed += by_sheet && through(plane, points, &out[k]);
+
             sum += own;
             turn += own * whole < -fabs(whole) * 2; /* floats leave a sliver a unit or so */
-            thick += low < 0.99F || high - low > fmaxf(8, high / 8) * 1.01F;
+            thick += low < 0.99F || (by_sheet ? cut_wanted(low, high) : high - low > fmaxf(8, high / 8) * 1.01F);
             place += out[k].z < low - 0.01F || out[k].z > high + 0.01F;
             uv += fabsf((float)p[0].uv[0] - p[0].at[0] * 10) > 2;
             for (int j = 0; j < 3; j++) {
@@ -171,10 +235,13 @@ int main(void)
     printf("200000 triangles, %u cut, %u pieces, at most %u; bad: %u turned, %u thick, %u misplaced, %u uvs, %u areas, "
            "%u past the edges, %u points twice of %u\n",
            cut, pieces, most, turn, thick, place, uv, area, edge, twice, corners);
+    printf("%u of them through a sheet, %u pieces still are\n", crossing, crossed);
+    uint32_t sheets = sheets_wrong(20000);
+    printf("cut_sheet_add, cut_sheet_through: %u wrong of 220003\n", sheets);
     uint32_t hides = hides_wrong();
     printf("cut_hides: %u wrong of 9\n", hides);
     uint32_t drawn_over, under = under_wrong(&drawn_over);
     printf("cut_under: %u wrong of 80000, %u of 20000 floors nearer than their shadow by the triangle's own depth\n", under,
            drawn_over);
-    return under || !drawn_over || hides || turn || thick || place || uv || area || edge || twice;
+    return crossed || !crossing || sheets || under || !drawn_over || hides || turn || thick || place || uv || area || edge || twice;
 }

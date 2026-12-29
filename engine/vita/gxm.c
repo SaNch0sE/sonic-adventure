@@ -46,7 +46,7 @@ int gxm_gpu_time;
 static struct {
     uint32_t pictures, draws, sets, shaders, errors, palettes;
     uint32_t lights, sprites, strips, pink; /* the CPU's, and sets whose texture is lacking */
-    uint32_t runs, sorted, pieces, cut, hiding, off, looked, tests, moved, shades, under;
+    uint32_t runs, sorted, pieces, cut, through, hiding, off, looked, tests, moved, shades, under;
     uint32_t made; /* textures made on core 1 */
     unsigned long long reading, swapping, making, drawing_ms, resting, behind;
     unsigned long long finishing; /* gxm_gpu_time's waits */
@@ -621,6 +621,10 @@ static struct shade {
     int16_t box[4];
 } shades[SHADES];
 static uint32_t shade_count;
+/* the large flat see-through sets of this picture and of the last (cut_sheet). the game draws a sea after what goes through
+ * it, so a picture's triangles are cut where the last one's lay */
+static struct cut_sheet sheets[CUT_SHEETS], sheets_last[CUT_SHEETS];
+static uint32_t sheet_count, sheet_last_count;
 /* triangles drawn by one call. a triangle joins an earlier batch of its look where nothing between them touches it */
 #define BATCHES 8192
 #define BACK 32 /* how many batches it looks back over */
@@ -739,6 +743,9 @@ static void on_picture(const sa_cap_picture *p)
     behind_clear();
     run_count = look_count = item_count = points_count = solid_count = solid_used = 0;
     laid_count = laid_point_count = shade_count = 0;
+    memcpy(sheets_last, sheets, sheet_count * sizeof *sheets);
+    sheet_last_count = sheet_count;
+    sheet_count = 0;
     memset(look_places, 0, sizeof look_places);
     memset(&now, 0, sizeof now);
     uniforms_last = NULL;
@@ -1356,9 +1363,10 @@ static uint32_t vertices_put(const struct scene_vertex *v, uint32_t count, uint3
     return (uint32_t)((const uint8_t *)to - frame_memory[frame % FRAMES]) / (uint32_t)sizeof *to;
 }
 
-/* a triangle too deep to sort whole: its pieces. their corners lie at the GPU's near plane or past it */
-static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corner[3], uint32_t look, uint32_t own, int shadow,
-                     uint8_t solid)
+/* a triangle too deep to sort whole, or one through the plane of a sheet, else null: its pieces. their corners lie at the GPU's
+ * near plane or past it */
+static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corner[3], const float *plane, uint32_t look,
+                     uint32_t own, int shadow, uint8_t solid)
 {
     static struct cut_point points[CUT_POINTS];
     static struct cut_piece pieces[CUT_PIECES];
@@ -1372,8 +1380,9 @@ static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corne
     for (int i = 0; i < 3; i++) {
         place(u, &corner[i], at[i]);
     }
-    count = cut_triangle(corner, (const float(*)[3])at, points, &used, pieces);
+    count = cut_triangle(corner, (const float(*)[3])at, plane, points, &used, pieces);
     told.cut++;
+    told.through += plane != NULL;
     if (!count) {
         return;
     }
@@ -1470,9 +1479,9 @@ static void shade_put(const float u[UNIFORMS][4], const struct scene_vertex *ver
     shade_count++;
 }
 
-/* solid: the look its solid pixels are drawn in first, or -1. shadow: it is one */
+/* solid: the look its solid pixels are drawn in first, or -1. shadow: it is one. plane: a sheet's that it goes through, or null */
 static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const struct scene_set *set, uint32_t look,
-                      int32_t solid, int shadow)
+                      int32_t solid, int shadow, const float *plane)
 {
     const struct mesh_copy *copy = copy_of(mesh);
     const uint16_t *k = copy->indices + set->first, *over = k + set->count;
@@ -1516,10 +1525,15 @@ static void blend_put(const float u[UNIFORMS][4], struct scene_mesh *mesh, const
                 solid_index[solid_used++] = (uint16_t)(first + at[j]);
             }
         }
-        if (high > least(az->deep, least(bz->deep, cz->deep))) {
+        /* all that behind.c looks at, by the box without its margins. Tails' tail whole, through both the water and the foam,
+         * had each of the three wait for another, and the foam went over the water */
+        const int through = plane && (right - left - 4) * (bottom - top - 4) >= BEHIND_LEAST &&
+                            cut_through(plane, copy->vertices[k[0]].at, copy->vertices[k[1]].at, copy->vertices[k[2]].at);
+
+        if (through || high > least(az->deep, least(bz->deep, cz->deep))) {
             const struct scene_vertex corner[3] = {copy->vertices[k[0]], copy->vertices[k[1]], copy->vertices[k[2]]};
 
-            deep_put(u, corner, look, own, shadow, solid >= 0);
+            deep_put(u, corner, through ? plane : NULL, look, own, shadow, solid >= 0);
             continue;
         }
         if (item_count == ITEMS) {
@@ -1691,9 +1705,15 @@ static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scen
             told.hiding++;
         }
         if (blend) {
+            const struct scene_set *set = &mesh->sets[i];
             int solid = solid_first(m, sh->fog) && !no_write;
-            blend_put(u, mesh, &mesh->sets[i], what, solid ? (int32_t)look_at(m, MANY, sh->fog, sh->depth, 0, 1) : -1,
-                      (d->flags & SA_DRAW_SHADOW) != 0);
+            float plane[4];
+            /* what adds to the picture looks much the same on either side */
+            int through = !looks[what].adds && cut_sheet_through(sheets_last, sheet_last_count, set->middle, set->reach, w, plane);
+
+            sheet_count = cut_sheet_add(sheets, sheet_count, set->middle, set->reach, w);
+            blend_put(u, mesh, set, what, solid ? (int32_t)look_at(m, MANY, sh->fog, sh->depth, 0, 1) : -1,
+                      (d->flags & SA_DRAW_SHADOW) != 0, through ? plane : NULL);
             continue;
         }
         const void *made = uniforms_put(u);
@@ -2612,8 +2632,8 @@ void gxm_report(void)
     fprintf(stderr, "picture: %u textures, %u KB, %u refused; %u meshes, at most %u, %u KB at most; %u shaders; %u palettes; %u errors\n",
             count, kilobytes, refused, scene_counts.meshes, scene_counts.meshes_most, (unsigned)(pool.peak_in_use / 1024),
             told.shaders, told.palettes, told.errors);
-    fprintf(stderr, "picture: a picture sorted %u triangles, %u cut, in %u batches; %.1f under %.1f shadows\n", told.sorted / told.pictures,
-            told.cut / told.pictures, told.pieces / told.pictures,
+    fprintf(stderr, "picture: a picture sorted %u triangles, %u cut, %.1f of them at the water, in %u batches; %.1f under %.1f shadows\n", told.sorted / told.pictures,
+            told.cut / told.pictures, (double)told.through / told.pictures, told.pieces / told.pictures,
             (double)told.under / told.pictures, (double)told.shades / told.pictures);
         fprintf(stderr, "picture: of those a picture looked for what lies behind %u, in %u tests and %.2f ms, and moved %.1f\n",
             told.looked / told.pictures, told.tests / told.pictures, (double)told.behind / 1000 / told.pictures,

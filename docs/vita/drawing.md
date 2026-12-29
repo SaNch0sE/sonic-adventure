@@ -109,13 +109,19 @@ Testing every pair would take far too long, so most never get that far:
 
 Over 1,486 pictures from the game's stages, fields and bosses, the pixels that clearly differ from a sort of each pixel fell from 40 a picture to 17 (of 130,560). An earlier rule, for flat water alone, is gone, as this covers it. What stays wrong are surfaces that really pass through each other, and the soft rims of leaves in one tree.
 
+### Foam on the shore
+
+At Station Square's beach a strip of see-through foam slopes down into the see-through sea. Each of its triangles starts above the water and ends under it, so none of them can be drawn wholly before the sea or wholly after it. They took turns, and green teeth stuck out into the water.
+
+Such a triangle is cut in two where it meets the water ([`cut.c`](../../engine/vita/cut.c)), and then each half has a right place. The water is any flat see-through group of triangles at least 100 units wide. The game draws it after the foam, so the renderer goes by where it lay in the last picture. What stands in the water is cut as well: Tails' see-through tail, left whole, crossed both the sea and the foam, each of the three waited for another, and one tooth stayed. Only glows are left whole.
+
 ### Shadows on glass
 
 The game's round shadows are two small triangles, 0.3 units over the floor. On a solid floor nothing can go wrong. On a see-through one, such as the Egg Carrier's green glass, both go through the sort, and the middle of a large glass triangle says nothing about the place where the shadow lies. As the camera moved, the glass went over the shadow in one picture and under it in the next, and the shadow blinked.
 
 Here too the plane settles it. The game draws every such shadow with one model, so its draws carry a mark (`SA_DRAW_SHADOW`). A see-through triangle whose plane lies just under a whole shadow, by up to 15% of the eye's height over it, goes before that shadow (`cut_under`). The floor moves back, and not the shadow forward, since the shadow would then pass the feet that stand on it.
 
-This is close to the Dreamcast's result, not equal to it. Two see-through triangles that pass through each other can still blend in the wrong order.
+This is close to the Dreamcast's result, not equal to it. Two see-through triangles that pass through each other can still blend in the wrong order, unless one of them is [water](#foam-on-the-shore).
 
 ### Signs on walls
 

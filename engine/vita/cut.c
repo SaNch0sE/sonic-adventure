@@ -135,13 +135,68 @@ static uint32_t trim(struct cut_point *in, uint32_t count, int which)
     return made;
 }
 
-uint32_t cut_triangle(const struct scene_vertex corner[3], const float at[3][3], struct cut_point points[CUT_POINTS],
-                      uint32_t *point_count, struct cut_piece pieces[CUT_PIECES])
+/* the polygon rest, count corners round, as pieces from made on, in slabs of depth unless whole is set and it is thin enough
+ * to sort. points from *used on are free, and next has as much room as rest. it returns the pieces' count */
+static uint32_t slabs(uint16_t *rest, uint16_t *next, uint32_t count, int whole, struct cut_point *points, uint32_t *used,
+                      struct cut_piece *pieces, uint32_t made)
 {
-    /* a triangle cut by five planes has at most eight corners, and a slab of it ten */
-    uint16_t ring[2][16], slab[16], *rest = ring[0], *next = ring[1];
-    uint32_t count = 3, made = 0, used;
+    uint16_t slab[16];
     float low, high, from = 1.0F;
+
+    low = high = points[rest[0]].z;
+    for (uint32_t i = 1; i < count; i++) {
+        low = fminf(low, points[rest[i]].z);
+        high = fmaxf(high, points[rest[i]].z);
+    }
+    whole = whole && !cut_wanted(low, high);
+    while (beyond(from) <= low) {
+        from = beyond(from);
+    }
+    while (count >= 3) {
+        const float to = whole ? high : beyond(from);
+        uint32_t in = 0, past = 0;
+        uint16_t *swap = rest;
+
+        if (*used + count > CUT_POINTS || made + count > CUT_PIECES) {
+            break;
+        }
+        /* each edge goes short of the plane, past it, or through it at a point both sides share */
+        for (uint32_t i = 0; i < count; i++) {
+            const struct cut_point *a = &points[rest[i]], *b = &points[rest[i + 1 < count ? i + 1 : 0]];
+
+            if (a->z <= to) {
+                slab[in++] = rest[i];
+            }
+            if (a->z >= to) {
+                next[past++] = rest[i];
+            }
+            if ((a->z < to && b->z > to) || (a->z > to && b->z < to)) {
+                between(a, b, (to - a->z) / (b->z - a->z), &points[*used]);
+                points[*used].z = to;
+                slab[in++] = next[past++] = (uint16_t)(*used)++;
+            }
+        }
+        for (uint32_t i = 2; i < in; i++) {
+            pieces[made++] = (struct cut_piece){(points[slab[0]].z + points[slab[i - 1]].z + points[slab[i]].z) / 3.0F,
+                                                {slab[0], slab[i - 1], slab[i]}};
+        }
+        if (high <= to) {
+            break;
+        }
+        rest = next;
+        next = swap;
+        count = past;
+        from = to;
+    }
+    return made;
+}
+
+uint32_t cut_triangle(const struct scene_vertex corner[3], const float at[3][3], const float *plane,
+                      struct cut_point points[CUT_POINTS], uint32_t *point_count, struct cut_piece pieces[CUT_PIECES])
+{
+    /* a triangle cut by five planes has at most eight corners, one side of a sheet's nine, and a slab of that eleven */
+    uint16_t ring[3][16];
+    uint32_t count = 3, made = 0, near = 0, far = 0;
 
     for (int i = 0; i < 3; i++) {
         memcpy(points[i].at, corner[i].at, sizeof corner->at);
@@ -158,55 +213,116 @@ uint32_t cut_triangle(const struct scene_vertex corner[3], const float at[3][3],
     for (int k = 0; k < 4 && count >= 3; k++) {
         count = trim(points, count, k);
     }
-    *point_count = used = count;
+    *point_count = count;
     if (count < 3) {
         return 0;
     }
-    low = high = points[0].z;
-    for (uint32_t i = 0; i < count; i++) {
-        low = fminf(low, points[i].z);
-        high = fmaxf(high, points[i].z);
-        rest[i] = (uint16_t)i;
-    }
-    while (beyond(from) <= low) {
-        from = beyond(from);
-    }
-    while (count >= 3) {
-        const float to = beyond(from);
-        uint32_t in = 0, past = 0;
-        uint16_t *swap = rest;
+    for (uint32_t i = 0, all = count; i < all; i++) {
+        const uint32_t n = i + 1 < all ? i + 1 : 0;
+        const float a = plane ? cut_past(plane, points[i].at) : 0, b = plane ? cut_past(plane, points[n].at) : 0;
 
-        if (used + count > CUT_POINTS || made + count > CUT_PIECES) {
-            break;
+        if (a <= 0) {
+            ring[0][near++] = (uint16_t)i;
         }
-        /* each edge goes short of the plane, past it, or through it at a point both sides share */
-        for (uint32_t i = 0; i < count; i++) {
-            const struct cut_point *a = &points[rest[i]], *b = &points[rest[i + 1 < count ? i + 1 : 0]];
-
-            if (a->z <= to) {
-                slab[in++] = rest[i];
-            }
-            if (a->z >= to) {
-                next[past++] = rest[i];
-            }
-            if ((a->z < to && b->z > to) || (a->z > to && b->z < to)) {
-                between(a, b, (to - a->z) / (b->z - a->z), &points[used]);
-                points[used].z = to;
-                slab[in++] = next[past++] = (uint16_t)used++;
-            }
+        if (a > 0 || (a == 0 && plane)) {
+            ring[1][far++] = (uint16_t)i;
         }
-        for (uint32_t i = 2; i < in; i++) {
-            pieces[made++] = (struct cut_piece){(points[slab[0]].z + points[slab[i - 1]].z + points[slab[i]].z) / 3.0F,
-                                                {slab[0], slab[i - 1], slab[i]}};
+        if ((a < 0 && b > 0) || (a > 0 && b < 0)) {
+            between(&points[i], &points[n], a / (a - b), &points[*point_count]);
+            ring[0][near++] = ring[1][far++] = (uint16_t)(*point_count)++;
         }
-        if (high <= to) {
-            break;
-        }
-        rest = next;
-        next = swap;
-        count = past;
-        from = to;
     }
-    *point_count = used;
+    if (near >= 3) {
+        made = slabs(ring[0], ring[2], near, plane != NULL, points, point_count, pieces, made);
+    }
+    if (far >= 3) {
+        made = slabs(ring[1], ring[2], far, plane != NULL, points, point_count, pieces, made);
+    }
     return made;
+}
+
+uint32_t cut_sheet_add(struct cut_sheet sheets[CUT_SHEETS], uint32_t count, const float middle[3], const float reach[3],
+                       const float world[12])
+{
+    struct cut_sheet s;
+    int thin = -1;
+    float square = 0;
+
+    for (int i = 0; i < 3; i++) {
+        if (reach[i] <= 1e-3F) {
+            thin = i;
+        } else if (reach[i] < CUT_SHEET_LEAST / 2) {
+            return count;
+        }
+    }
+    if (thin < 0) {
+        return count;
+    }
+    /* a model's axis stands square to the other two, whatever each one's scale */
+    for (int i = 0; i < 3; i++) {
+        s.plane[i] = world[i * 4 + thin];
+        square += s.plane[i] * s.plane[i];
+    }
+    if (square < 1e-12F) {
+        return count;
+    }
+    s.plane[3] = 0;
+    for (int i = 0; i < 3; i++) {
+        const float *w = &world[i * 4], at = w[0] * middle[0] + w[1] * middle[1] + w[2] * middle[2] + w[3];
+        const float wide = fabsf(w[0]) * reach[0] + fabsf(w[1]) * reach[1] + fabsf(w[2]) * reach[2];
+
+        s.plane[i] /= sqrtf(square);
+        s.plane[3] -= s.plane[i] * at;
+        s.low[i] = at - wide;
+        s.high[i] = at + wide;
+    }
+    for (uint32_t k = 0; k < count; k++) {
+        struct cut_sheet *o = &sheets[k];
+        const float same = o->plane[0] * s.plane[0] + o->plane[1] * s.plane[1] + o->plane[2] * s.plane[2];
+
+        if (fabsf(same) > 0.99999F && fabsf(o->plane[3] - (same < 0 ? -s.plane[3] : s.plane[3])) < CUT_THROUGH) {
+            for (int i = 0; i < 3; i++) {
+                o->low[i] = fminf(o->low[i], s.low[i]);
+                o->high[i] = fmaxf(o->high[i], s.high[i]);
+            }
+            return count;
+        }
+    }
+    if (count < CUT_SHEETS) {
+        sheets[count++] = s;
+    }
+    return count;
+}
+
+int cut_sheet_through(const struct cut_sheet *sheets, uint32_t count, const float middle[3], const float reach[3],
+                      const float world[12], float plane[4])
+{
+    float at[3], wide[3];
+
+    if (!count) {
+        return 0;
+    }
+    for (int i = 0; i < 3; i++) {
+        const float *w = &world[i * 4];
+
+        at[i] = w[0] * middle[0] + w[1] * middle[1] + w[2] * middle[2] + w[3];
+        wide[i] = fabsf(w[0]) * reach[0] + fabsf(w[1]) * reach[1] + fabsf(w[2]) * reach[2];
+    }
+    for (const struct cut_sheet *s = sheets; s < sheets + count; s++) {
+        float across = 0;
+
+        if (at[0] - wide[0] > s->high[0] || at[0] + wide[0] < s->low[0] || at[1] - wide[1] > s->high[1] ||
+            at[1] + wide[1] < s->low[1] || at[2] - wide[2] > s->high[2] || at[2] + wide[2] < s->low[2]) {
+            continue;
+        }
+        for (int j = 0; j < 3; j++) {
+            plane[j] = s->plane[0] * world[j] + s->plane[1] * world[4 + j] + s->plane[2] * world[8 + j];
+            across += fabsf(plane[j]) * reach[j];
+        }
+        plane[3] = s->plane[0] * world[3] + s->plane[1] * world[7] + s->plane[2] * world[11] + s->plane[3];
+        if (across - fabsf(cut_past(plane, middle)) > CUT_THROUGH) {
+            return 1;
+        }
+    }
+    return 0;
 }
