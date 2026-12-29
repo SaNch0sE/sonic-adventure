@@ -50,6 +50,14 @@ The items that give a new move throw off small sparkles, about three a second. A
 
 Kept as it is. While Sonic stands in one spot of Emerald Coast, the game starts a four-second dolphin sound every other step, 30 times a second. It buzzes in Flycast too. Our mixer made it far worse at first, and [that part](sound-and-movies.md#which-channel-plays) is fixed.
 
+### The Egg Carrier's wind stops at Tails' attack
+
+Changed on purpose, in [`sound.cpp`](../../engine/pc/sound.cpp), so this departs from the original.
+
+Hold Tails' rapid attack in the Egg Carrier for about two seconds and the wind stops for good ([issue 7](https://github.com/SaNch0sE/sonic-adventure/issues/7)). Each swing takes a new channel and holds it, all 48 fill, and the driver then takes the wind's, which are the first it looks at. The game starts the wind once, so it never comes back. A Dreamcast should do the same: the disc's own driver, run in Flycast's ARM7 and AICA code on the commands the port sent, lost the wind within 0.02 s of the port. Nobody has checked a real one.
+
+Now the mixer leaves a looping sound the game still holds alone while another channel can go. Nothing changes until all 48 are taken.
+
 ## Bugs in the modern builds, now fixed here
 
 These came from code written for the PC and Dreamcast ports, or from how those builds are put together.

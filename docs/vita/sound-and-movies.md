@@ -19,7 +19,7 @@ A voice reads its sample (16-bit, 8-bit or ADPCM) at its pitch, and passes it th
 
 ### Which channel plays
 
-The driver uses 48 channels for notes, and how it picks one can be heard. In Emerald Coast, the game asks for a long dolphin cry every other step while Sonic stands in one place. Our first mixer let all the copies pile up into a buzz. The driver's own rule, taken from its code, leaves about 11 copies sounding. With it, the port matched a recording from Flycast to within 0.2 dB.
+The driver uses 48 channels for notes, and how it picks one can be heard. In Emerald Coast, the game asks for a long dolphin cry every other step while Sonic stands in one place. Our first mixer let all the copies pile up into a buzz. The driver's own rule, taken from its code, leaves about 11 copies sounding. With it, the port matched a recording from Flycast to within 0.2 dB. We depart from it in one case, to keep [a stage's looping sounds](quirks.md#the-egg-carriers-wind-stops-at-tails-attack).
 
 ### Making it fast enough
 

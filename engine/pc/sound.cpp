@@ -859,7 +859,6 @@ void Sound::gains(Voice &v) const
     v.send = static_cast<float>(send_gain(v.send_level));
 }
 
-/* a voice that is free, or else the oldest released, or else the oldest */
 /* the slot for a layer of a note, as the driver's voice_alloc picks it
  * (dc-manatee's reconstruction of Sega's driver, checked against Sonic
  * Adventure's MASARU.DRV): the first free slot, one neither held nor still
@@ -867,27 +866,45 @@ void Sound::gains(Voice &v) const
  * the first is the pick, and while the pick was not yet seen sounding, a
  * slot not held or a held one as old or older takes its place; once the
  * pick was seen sounding, only a slot let go and quieter takes it. the
- * game's priorities are all one here */
-Voice *Sound::take_voice()
+ * game's priorities are all one here.
+ *
+ * on purpose, one pick departs from the driver. the game starts a place's
+ * looping sound, as the Egg Carrier's wind, once, and never again where its
+ * slot is taken. so where the pick is a loop the game still holds, and the
+ * note is of another sound, the walk is made again without such loops. their
+ * slots go only where nothing else can */
+Voice *Sound::take_voice(uint32_t sound)
 {
-    Voice *best = nullptr;
+    auto kept = [&](const Voice &v) {
+        return v.on && v.held && v.loops && !v.passed && v.sound != sound;
+    };
+    auto walk = [&](bool keep) {
+        Voice *best = nullptr;
 
-    for (Voice &v : voices_) {
-        if (!v.held && v.seen == 0) {
-            return &v;
-        }
-        if (best) {
-            if (best->seen != 0) {
-                if (v.held || v.seen >= best->seen) {
-                    continue;
-                }
-            } else if (v.held && v.aged < best->aged) {
+        for (Voice &v : voices_) {
+            if (!v.held && v.seen == 0) {
+                return &v;
+            }
+            if (keep && kept(v)) {
                 continue;
             }
+            if (best) {
+                if (best->seen != 0) {
+                    if (v.held || v.seen >= best->seen) {
+                        continue;
+                    }
+                } else if (v.held && v.aged < best->aged) {
+                    continue;
+                }
+            }
+            best = &v;
         }
-        best = &v;
-    }
-    return best;
+        return best;
+    };
+    Voice *best = walk(false);
+    Voice *other = kept(*best) ? walk(true) : nullptr;
+
+    return other ? other : best;
 }
 
 /* the driver's millisecond: it reads the envelope of one slot, then the
@@ -945,6 +962,11 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
     levels = levels && within(bank, size, levels, 128, 1)
                  ? place.address + levels
                  : 0;
+    const uint32_t sound = static_cast<uint32_t>(c.bank) << 8 | c.program;
+
+    for (Voice &v : voices_) {
+        v.passed = v.passed || (v.port == port && v.channel == channel);
+    }
     for (uint32_t layer = 0; layers && layer < 4; layer++) {
         uint32_t at = read32(layers + 4 * layer);
         const uint8_t *head = at ? within(bank, size, at, 1, 16) : nullptr;
@@ -962,7 +984,7 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
             if (key < split[36] || key > split[37]) {
                 continue;
             }
-            Voice &v = *take_voice();
+            Voice &v = *take_voice(sound);
             /* the slot's LFO runs on from its last note, as Flycast's AICA
              * keeps it: only LFORE, bit 15 of 0x1c, starts it over */
             const double lfo = v.lfo;
@@ -980,6 +1002,7 @@ void Sound::note_on(uint32_t port, uint32_t channel, uint32_t key,
             v.aged = 1;
             v.port = static_cast<uint8_t>(port);
             v.channel = static_cast<uint8_t>(channel);
+            v.sound = sound;
             v.key = static_cast<uint8_t>(key);
             v.velocity = static_cast<uint8_t>(velocity > 127 ? 127 : velocity);
             v.levels = levels;

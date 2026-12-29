@@ -57,6 +57,8 @@ struct Voice {
     bool held;
     uint8_t seen, aged;
     uint8_t port, channel, key, velocity;
+    uint32_t sound; /* its bank and program */
+    bool passed; /* another note was struck on its channel while it was held */
     uint64_t age;
     /* its split's sample: where it starts in sound memory, its format and
      * its loop, in samples */
@@ -223,7 +225,7 @@ private:
     void note_on(uint32_t port, uint32_t channel, uint32_t key,
                  uint32_t velocity);
     void note_off(uint32_t port, uint32_t channel, uint32_t key);
-    Voice *take_voice();
+    Voice *take_voice(uint32_t sound);
     void driver_tick();
     void tune(Voice &voice) const;
     void gains(Voice &voice) const;

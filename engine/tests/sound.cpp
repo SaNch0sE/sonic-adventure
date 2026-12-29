@@ -1863,6 +1863,66 @@ int moving_filter()
     return 0;
 }
 
+/* the Egg Carrier's wind, a looping note held for good, plays on past 60
+ * notes of Tails' attack, each held too. Sega's driver takes its slot. a
+ * loop another note was struck over on its channel is nobody's to stop, and
+ * its slot goes as the driver has it. where every slot holds a loop, here
+ * heard on the right alone, a note still plays */
+int kept_loop()
+{
+    static pc::Sound sound;
+    std::vector<uint8_t> bank = programs();
+    int16_t frame[2];
+
+    /* program 1 is program 0's split, looping */
+    memcpy(bank.data() + 0x500 + 48, bank.data() + 0x68, 0x30);
+    put16(bank, 0x500 + 48, 1 << 9);
+    if (!sound.create() ||
+        place(sound, SA_BANK_PROGRAMS, 0, BANK, bank) != SA_OK) {
+        return 107;
+    }
+    auto strike = [&](uint32_t port, uint32_t channel, uint32_t program,
+                      uint32_t pan, int frames) {
+        sa_audio_command set[] = {midi(port, 0xc0 | channel, program, 0),
+                                  midi(port, 0xb0 | channel, 7, 127),
+                                  midi(port, 0xb0 | channel, 10, pan),
+                                  midi(port, 0x90 | channel, 60, 127)};
+
+        sound.submit(set, 4);
+        for (int i = 0; i < frames; i++) {
+            sound.render(frame, 1);
+        }
+    };
+    for (int winds = 1; winds <= 2; winds++) {
+        strike(0, 0, 1, 64, 735);
+        for (uint32_t i = 0; i < 60; i++) {
+            strike(0, 1 + i % 15, 0, 64, 735);
+        }
+        if (frame[0] != 0x4000) {
+            fprintf(stderr, "sound: %d held loops give %d after 60 notes\n",
+                    winds, frame[0]);
+            return 108;
+        }
+    }
+    sa_audio_command off = midi(0, 0x80, 60, 0);
+
+    sound.submit(&off, 1);
+    for (uint32_t i = 0; i < 48; i++) {
+        strike(1 + i / 16, i % 16, 1, 127, 0);
+    }
+    for (int i = 0; i < 2200; i++) {
+        sound.render(frame, 1);
+    }
+    strike(0, 1, 0, 64, 100);
+    if (frame[0] != 0x4000) {
+        fprintf(stderr, "sound: a note among 48 held loops gives %d\n",
+                frame[0]);
+        return 109;
+    }
+    sound.destroy();
+    return 0;
+}
+
 /* a program of one echo: input 0 and gain times what the ring held delay
  * samples before go to the ring and to output 0 */
 static std::vector<uint8_t> echo_image(uint16_t delay, int gain)
@@ -1954,6 +2014,7 @@ int main()
     failed = failed ? failed : lfo_runs_on();
     failed = failed ? failed : still_filter();
     failed = failed ? failed : moving_filter();
+    failed = failed ? failed : kept_loop();
 
     sound.destroy();
     if (failed) {
