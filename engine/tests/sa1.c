@@ -2467,6 +2467,11 @@ static void land_scene(void)
           part[2].instance == (SA_INSTANCE_SCENE | 4));
     CHECK(part[0].flags == 0 && part[1].flags == 0 &&
           part[2].flags == SA_DRAW_MOVING);
+    /* an entry's see-through meshset lies on its solid one. the moving part is
+     * a small flat sheet too, but of the land, so nothing is asked of it */
+    CHECK(!(material_of(&part[0], 0).flags & SA_MAT_LYING));
+    CHECK(material_of(&part[0], 1).flags & SA_MAT_LYING);
+    CHECK(!(material_of(&part[2], 1).flags & SA_MAT_LYING));
     CHECK(part[0].payload == SA_NO_PAYLOAD && part[0].mesh == part[1].mesh &&
           part[0].mesh != part[2].mesh);
     /* an entry stands and turns as its object does. the moving part stands
@@ -2595,8 +2600,14 @@ static void land_scene(void)
     native_land_released();
     reset();
     draw_model(&model);
+    /* the land's model, bent so that it is no sheet, lies on nothing now */
+    land_points[3].z = 1.0F;
+    draw_model(&land_model);
+    land_points[3].z = 0.0F;
     __wrap_frame_wait();
     read_file();
+    CHECK(draws_between(SA_CAP_SCENE_ENDED, 1, 0, drawn, 2) == 2);
+    CHECK(!(material_of(&drawn[1], 1).flags & SA_MAT_LYING));
     CHECK(record(SA_CAP_SCENE_END, 1) != NULL);
     memcpy(&whole, record(SA_CAP_SCENE_END, 1), sizeof whole);
     CHECK(whole.scene == LAND_NAME + 1 && whole.parts == SCENE_PARTS &&

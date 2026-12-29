@@ -615,9 +615,9 @@ static uint64_t model_sample(const NJS_MODEL *model)
 
 /* whether model is a small flat sheet. the game lays such objects on the land,
  * as Sky Deck's signs and arrows, and the shadows of what moves. where one is
- * see-through it is SA_MAT_LYING, as lying.c has it for the land's own. a
- * large one may be a floor or a lake, with things of its own on it, and a
- * solid one a door */
+ * see-through it is SA_MAT_LYING. a large one may be a floor or a lake, with
+ * things of its own on it, and a solid one a door. the land's own sheets are
+ * not asked, as lying.c knows what each lies on, and many lie on nothing */
 #define SHEET_POINTS 32
 #define SHEET_REACH 100.0F /* the most from its middle to its edge */
 #define SHEET_THICK 0.01F
@@ -1954,7 +1954,8 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
     for (uint32_t i = 0; i < count; i++) {
         drawn |= flags_as_drawn(state->attrs, model->mats[i].attrflags);
     }
-    sheet = drawn & NJD_FLAG_USE_ALPHA && sheet_of(model);
+    sheet = drawn & NJD_FLAG_USE_ALPHA &&
+            (!land_task || sa1_step_task != land_task) && sheet_of(model);
     reads->mesh = meshes.named;
     from = list_from(model, count, mode, state, lying, sheet);
     slot = (uint32_t)(from >> 32) % LISTS_KEPT;
