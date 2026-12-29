@@ -199,7 +199,7 @@ int main(void)
 {
     static struct cut_point points[CUT_POINTS];
     static struct cut_piece out[CUT_PIECES];
-    uint32_t turn = 0, thick = 0, place = 0, uv = 0, crossed = 0, crossing = 0, area = 0, edge = 0, twice = 0, corners = 0, pieces = 0, most = 0, cut = 0;
+    uint32_t turn = 0, thick = 0, place = 0, uv = 0, crossed = 0, crossing = 0, area = 0, edge = 0, twice = 0, share = 0, corners = 0, pieces = 0, most = 0, cut = 0;
 
     srand(1);
     for (int n = 0; n < 200000; n++) {
@@ -213,6 +213,7 @@ int main(void)
             t[i].at[1] = at[i][1] = some(-reach, reach);
             t[i].at[2] = at[i][2] = some(-reach / 2, reach);
             t[i].uv[0] = (int16_t)(t[i].at[0] * 10);
+            t[i].normal[i] = 1; /* its share of the three corners, as deep_put has it */
         }
         /* every other one goes by a sheet as well, some way from the middle of the view */
         const float a = some(-3, 3), b = some(-1, 1);
@@ -254,11 +255,20 @@ int main(void)
                 edge += fabsf(p[j].at[0]) > reach_at || fabsf(p[j].at[1]) > reach_at;
             }
         }
+        for (uint32_t i = 0; i < used; i++) {
+            const float *of = points[i].normal;
+
+            for (int k = 0; k < 3; k++) {
+                share += fabsf(of[0] * t[0].at[k] + of[1] * t[1].at[k] + of[2] * t[2].at[k] - points[i].at[k]) > 0.05F;
+            }
+            share += fabsf(of[0] + of[1] + of[2] - 1) > 1e-4F || fminf(of[0], fminf(of[1], of[2])) < -1e-4F;
+        }
         area += fabs(sum - inside(t)) > 1e-3 * fabs(whole) + 8;
     }
     printf("200000 triangles, %u cut, %u pieces, at most %u; bad: %u turned, %u thick, %u misplaced, %u uvs, %u areas, "
            "%u past the edges, %u points twice of %u\n",
            cut, pieces, most, turn, thick, place, uv, area, edge, twice, corners);
+    printf("%u points with a wrong share of the corners\n", share);
     printf("%u of them through a sheet, %u pieces still are\n", crossing, crossed);
     uint32_t finer = finer_wrong(100000);
     printf("cut_finer: %u wrong of 100000\n", finer);
@@ -269,5 +279,5 @@ int main(void)
     uint32_t drawn_over, under = under_wrong(&drawn_over);
     printf("cut_under: %u wrong of 80000, %u of 20000 floors nearer than their shadow by the triangle's own depth\n", under,
            drawn_over);
-    return crossed || !crossing || sheets || finer || under || !drawn_over || hides || turn || thick || place || uv || area || edge || twice;
+    return crossed || !crossing || sheets || finer || under || !drawn_over || hides || turn || thick || place || uv || area || edge || twice || share;
 }

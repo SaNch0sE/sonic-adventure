@@ -69,9 +69,13 @@ static const char vertex_source[] =
     "  out float4 pos : POSITION, out float3 vt : TEXCOORD0, out float4 vc : TEXCOORD1, out float4 vo : TEXCOORD2) {\n"
     "#if MANY\n"
     "  int o = int(point.y) * 4;\n"
+    "  float ready = floor(point.x / 32768.0f);\n" /* CUT_LIT */
+    "  point.x -= ready * 32768.0f;\n"
     "  float finer = floor(point.x / 4096.0f);\n" /* CUT_FINER_AT */
     "  point.x -= finer * 4096.0f;\n"
     "  uv *= exp2(-finer);\n"
+    "  float alpha = point.x / 4095.0f;\n"
+    "  point.x *= 1.0f - ready;\n"
     "  float4 rx = sets[o], ry = sets[o + 1], rz = sets[o + 2], nx = sets[o + 3], ny = sets[o + 4];\n"
     "  float4 light = sets[o + 5], amb = sets[o + 6], rows = sets[o + 7], pal_mul = sets[o + 8];\n"
     "  float4 pal_add = sets[o + 9], lit = sets[o + 10], ofs_mul = sets[o + 11];\n"
@@ -86,6 +90,10 @@ static const char vertex_source[] =
     "  vo = pal[own] * ofs_mul;\n"
     "  float i = clamp(amb.x + max(amb.y * d, amb.z), 0.0f, 1.0f);\n"
     "  vc = base * pal_mul + lit * i + pal_add;\n"
+    "#if MANY\n"
+    "  vc.rgb = lerp(vc.rgb, floor(normal) / 4095.0f, ready);\n"
+    "  vo = lerp(vo, float4(frac(normal) * 2.0f, alpha), ready);\n"
+    "#endif\n"
     "  float2 env = float2(dot(nx.xyz, normal), dot(ny.xyz, normal)) * 0.5f + 0.5f;\n"
     "  vt = float3(lerp(uv / 255.0f, env, light.w), w);\n"
     "}\n";
@@ -969,7 +977,7 @@ static const void *uniforms_put(const float u[UNIFORMS][4])
     return uniforms_last;
 }
 
-_Static_assert(CUT_FINER_AT == 12, "vertex_source divides by 4096");
+_Static_assert(CUT_FINER_AT == 12 && CUT_LIT == 0x8000, "vertex_source divides by 4096 and 32768");
 
 /* room for count points, or null */
 static struct loose_vertex *points_room(uint32_t count)
@@ -1368,15 +1376,41 @@ static uint32_t vertices_put(const struct scene_vertex *v, uint32_t count, uint3
     return (uint32_t)((const uint8_t *)to - frame_memory[frame % FRAMES]) / (uint32_t)sizeof *to;
 }
 
+static float32x4_t color_at(uint32_t place)
+{
+    const uint8x8_t argb = vreinterpret_u8_u32(vld1_dup_u32(&palette_words[place]));
+    const uint16x4_t rgba = vget_low_u16(vmovl_u8(vtbl1_u8(argb, vcreate_u8(0x0300010203000102ULL))));
+
+    return vmulq_n_f32(vcvtq_f32_u32(vmovl_u16(rgba)), 1.0F / 255.0F);
+}
+
+/* the colors vertex_source gives a corner: its light, and its offset color */
+static void corner_lit(const float u[UNIFORMS][4], const struct scene_vertex *v, float32x4_t *light, float32x4_t *offset)
+{
+    const float d = v->normal[0] * u[LIGHT][0] + v->normal[1] * u[LIGHT][1] + v->normal[2] * u[LIGHT][2];
+    const float i = fminf(fmaxf(u[AMB][0] + fmaxf(u[AMB][1] * d, u[AMB][2]), 0.0F), 1.0F);
+    const uint32_t entry = (uint32_t)fminf(fmaxf(d * 127.5F + 127.5F, 0.0F), 255.0F) * 2;
+    const uint32_t own = u[ROWS_OF][2] != 0.0F ? SA_PALETTES * SA_PALETTE_ENTRIES * 2 + v->point
+                                               : (uint32_t)u[ROWS_OF][1] + entry + 1;
+
+    *light = vmlaq_n_f32(vmlaq_f32(vld1q_f32(u[PAL_ADD]), color_at((uint32_t)u[ROWS_OF][0] + entry), vld1q_f32(u[PAL_MUL])),
+                         vld1q_f32(u[LIT]), i);
+    *offset = vmulq_f32(color_at(own), vld1q_f32(u[OFS_MUL]));
+}
+
 /* a triangle too deep to sort whole, or one through the plane of a sheet, else null: its pieces. their corners lie at the GPU's
  * near plane or past it */
-static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corner[3], const float *plane, uint32_t look,
+static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex its[3], const float *plane, uint32_t look,
                      uint32_t own, int shadow, uint8_t solid)
 {
+    struct scene_vertex corner[3] = {its[0], its[1], its[2]};
+    float32x4_t light[3], offset[3];
+    const int lit = u[LIGHT][3] == 0.0F; /* else it mirrors, and needs its normals for that */
     static struct cut_point points[CUT_POINTS];
     static struct cut_piece pieces[CUT_PIECES];
     static struct placed_box at_box[CUT_POINTS];
     const float32x4_t to_even = vdupq_n_f32(12582912.0F); /* 1.5 * 2^23: a small float added to it ends in its nearest integer */
+    const float32x4_t none = vdupq_n_f32(0.0F), full = vdupq_n_f32(1.0F);
     const uint32_t finer = cut_finer(corner);
     float at[3][3];
     uint32_t count, used, first;
@@ -1386,11 +1420,20 @@ static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corne
     for (int i = 0; i < 3; i++) {
         place(u, &corner[i], at[i]);
     }
+    /* each corner's normal becomes its share of the three corners' colors: all of its own */
+    for (int i = 0; i < 3 && lit; i++) {
+        for (int j = 0; j < 3; j++) {
+            corner[i].normal[j] = i == j ? 1.0F : 0.0F;
+        }
+    }
     count = cut_triangle(corner, (const float(*)[3])at, plane, points, &used, pieces);
     told.cut++;
     told.through += plane != NULL;
     if (!count) {
         return;
+    }
+    for (int i = 0; i < 3 && lit; i++) {
+        corner_lit(u, &its[i], &light[i], &offset[i]);
     }
     to = frame_room(used * sizeof *to);
     if (!to) {
@@ -1408,9 +1451,25 @@ static void deep_put(const float u[UNIFORMS][4], const struct scene_vertex corne
     }
     for (uint32_t i = 0; i < used; i++) {
         const struct cut_point *p = &points[i];
-        const float32x4_t row0 = vld1q_f32(p->at), row1 = vld1q_f32(p->normal), row2 = vld1q_f32(p->uv);
+        const float32x4_t row0 = vld1q_f32(p->at), row2 = vld1q_f32(p->uv);
+        float32x4_t row1 = vld1q_f32(p->normal);
+        uint16x4_t names = vdup_n_u16((uint16_t)(p->point | finer << CUT_FINER_AT));
         const int16x4_t uv = vreinterpret_s16_s32(vget_low_s32(vreinterpretq_s32_f32(vmlaq_n_f32(to_even, row2, (float)(1U << finer)))));
-        const uint16x4_t names = vset_lane_u16((uint16_t)own, vdup_n_u16((uint16_t)(p->point | finer << CUT_FINER_AT)), 1);
+
+        if (lit) {
+            const float32x2_t of = vget_low_f32(row1), last = vget_high_f32(row1);
+            float32x4_t color = vmlaq_lane_f32(vmlaq_lane_f32(vmulq_lane_f32(light[0], of, 0), light[1], of, 1), light[2], last, 0);
+            float32x4_t more = vmlaq_lane_f32(vmlaq_lane_f32(vmulq_lane_f32(offset[0], of, 0), offset[1], of, 1), offset[2], last, 0);
+
+            /* the light in 4095ths, and half the offset after the point */
+            color = vaddq_f32(vmulq_n_f32(vminq_f32(vmaxq_f32(color, none), full), 4095.0F), vdupq_n_f32(0.5F));
+            more = vminq_f32(vmaxq_f32(more, none), full);
+            color = vmlaq_n_f32(vcvtq_f32_u32(vcvtq_u32_f32(color)), more, 0.5F);
+            row1 = vcombine_f32(vget_low_f32(color), vset_lane_f32(vget_lane_f32(vget_high_f32(color), 0), last, 0));
+            names = vdup_lane_u16(vreinterpret_u16_u32(vcvt_u32_f32(vmla_n_f32(vdup_n_f32(0.5F), vget_high_f32(more), 4095.0F))), 2);
+            names = vorr_u16(names, vdup_n_u16((uint16_t)(CUT_LIT | finer << CUT_FINER_AT)));
+        }
+        names = vset_lane_u16((uint16_t)own, names, 1);
         const float32x2_t z = vget_high_f32(row2), xy = vext_f32(vget_high_f32(row0), vget_high_f32(row0), 1);
         const float32x2_t both = vset_lane_f32(vgetq_lane_f32(row1, 3), xy, 1);
         const float32x2_t deep = vdup_lane_f32(z, 0);

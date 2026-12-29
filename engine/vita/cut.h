@@ -38,6 +38,11 @@ uint32_t cut_triangle(const struct scene_vertex corner[3], const float at[3][3],
  * above its point's place */
 #define CUT_FINEST 7
 #define CUT_FINER_AT 12 /* the bit of scene_vertex's point it starts at. a model has at most 2048 points */
+/* in the point of a cut's corner: its normal is its light and its offset color, packed, and the point the offset's alpha. a cut
+ * goes over the solid pixels of its whole triangle, which are drawn ahead at the same depth, and either may win a pixel. so it
+ * has to have the color the whole triangle has there. lit by its own normal it was 3% off, and patches of a leafy wall went from
+ * the one to the other as the camera crept */
+#define CUT_LIT 0x8000U
 static inline uint32_t cut_finer(const struct scene_vertex corner[3])
 {
     int most = 0;
