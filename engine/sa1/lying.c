@@ -25,6 +25,7 @@ struct triangle {
     float normal[3], plane, area;
     float backed; /* how much of it has another close behind */
     uint32_t near; /* compare_pieces's list, from its piece's first on */
+    uint32_t strip;
 };
 /* a run of a piece's triangles. a meshset's lie one beside another, so each run keeps to a small box, where a whole piece
  * may reach over the act */
@@ -35,26 +36,33 @@ struct piece {
     int blends;
     float low[3], high[3];
 };
-/* what a model's material came to: the area of its triangles, and of those that lie on another piece */
+/* what a model's material came to, or a strip of it: the area of its triangles, and of those that lie on another piece */
 struct sum {
     const void *model;
-    uint32_t material;
+    uint32_t material, strip;
     float whole, lying;
 };
 struct lying {
     const void *model;
-    uint64_t materials;
+    uint64_t materials, partly;
 };
 
 static struct triangle *triangles;
 static struct piece *pieces;
 static uint32_t triangle_count, triangle_room, piece_count, piece_room;
 static uint32_t steps, given; /* given: the pieces */
+static uint32_t strip_now;
 static int no_room; /* some of the land found no memory, so none of it is looked at */
 
 /* the models found, in a table of open places, a power of two of them. most lands have none, and no table */
 static struct lying *found;
 static uint32_t found_places;
+
+/* the strips that lie, of the materials that don't, in by_strip's order. the ripples on the walls of the pond before Ice Cap
+ * are one material: the lower strip is in the rock's plane, and the upper one slopes from there to behind the rock. moved
+ * nearer it would show there, and where neither is moved the lower one tears */
+static struct sum *strips;
+static uint32_t strip_count;
 
 /* the game's build takes fminf and fmaxf for calls of the library, and a land needs millions */
 static inline float less(float a, float b)
@@ -109,6 +117,11 @@ void lying_piece(const void *model, uint32_t material, int blends)
     run_begin(model, material, blends);
 }
 
+void lying_strip(uint32_t strip)
+{
+    strip_now = strip;
+}
+
 void lying_triangle(const float at[3][3], const float normal[3])
 {
     struct piece *piece;
@@ -142,6 +155,7 @@ void lying_triangle(const float at[3][3], const float normal[3])
     memcpy(t->at, at, sizeof t->at);
     t->area = length / 2;
     t->backed = 0;
+    t->strip = strip_now;
     /* a strip's triangles wind either way, so the side they show is the one their points' normals look to */
     if (n[0] * normal[0] + n[1] * normal[1] + n[2] * normal[2] < 0) {
         length = -length;
@@ -280,6 +294,39 @@ static int by_material(const void *a, const void *b)
     return (one->material > other->material) - (one->material < other->material);
 }
 
+static int by_strip(const void *a, const void *b)
+{
+    const struct sum *one = a, *other = b;
+
+    if (one->model != other->model) {
+        return one->model < other->model ? -1 : 1;
+    }
+    return (one->strip > other->strip) - (one->strip < other->strip);
+}
+
+/* sort sums, and make one of those that order holds for the same. it returns how many are left */
+static uint32_t gather(struct sum *sums, uint32_t given_sums, int (*order)(const void *, const void *))
+{
+    uint32_t count = 0;
+
+    qsort(sums, given_sums, sizeof *sums, order);
+    for (uint32_t i = 0; i < given_sums; i++) {
+        if (count && order(&sums[count - 1], &sums[i]) == 0) {
+            sums[count - 1].whole += sums[i].whole;
+            sums[count - 1].lying += sums[i].lying;
+        } else {
+            sums[count++] = sums[i];
+        }
+    }
+    return count;
+}
+
+/* at least half its area lies */
+static int lies(const struct sum *sum)
+{
+    return sum->lying > 0 && sum->lying * 2 >= sum->whole;
+}
+
 static struct lying *place_of(const void *model)
 {
     uint32_t at = (uint32_t)((uintptr_t)model / 4) * 2654435761U >> 7;
@@ -289,11 +336,42 @@ static struct lying *place_of(const void *model)
     return &found[at];
 }
 
-/* a material lies where at least half its area does: the backend moves all that a material draws */
+/* the strips that lie, of the count materials of sums that don't. with no room for them there are none */
+static void keep_strips(const struct sum *sums, uint32_t count)
+{
+    uint32_t taken = 0;
+
+    strips = malloc(triangle_count * sizeof *strips);
+    for (uint32_t i = 0; strips && i < piece_count; i++) {
+        const struct sum key = {.model = pieces[i].model, .material = pieces[i].material};
+        const struct sum *sum = bsearch(&key, sums, count, sizeof *sums, by_material);
+
+        if (!sum || !(sum->lying > 0) || lies(sum)) {
+            continue;
+        }
+        for (uint32_t k = 0; k < pieces[i].count; k++) {
+            const struct triangle *t = &triangles[pieces[i].first + k];
+
+            strips[taken] = key;
+            strips[taken].strip = t->strip;
+            strips[taken].whole = t->area;
+            strips[taken++].lying = less(t->backed, t->area);
+        }
+    }
+    taken = strips ? gather(strips, taken, by_strip) : 0;
+    for (uint32_t i = 0; i < taken; i++) {
+        if (lies(&strips[i])) {
+            strips[strip_count++] = strips[i];
+        }
+    }
+}
+
+/* a material lies where at least half its area does: the backend moves all that a material draws. of one that doesn't, the
+ * strips that do are kept apart */
 static uint32_t keep(void)
 {
     struct sum *sums = malloc(piece_count * sizeof *sums);
-    uint32_t count = 0, kept = 0;
+    uint32_t count, kept = 0;
 
     if (!sums) {
         return 0;
@@ -307,31 +385,41 @@ static uint32_t keep(void)
             sums[i].lying += less(t->backed, t->area);
         }
     }
-    qsort(sums, piece_count, sizeof *sums, by_material);
-    for (uint32_t i = 0; i < piece_count; i++) {
-        if (count && by_material(&sums[count - 1], &sums[i]) == 0) {
-            sums[count - 1].whole += sums[i].whole;
-            sums[count - 1].lying += sums[i].lying;
-        } else {
-            sums[count++] = sums[i];
-        }
-    }
+    count = gather(sums, piece_count, by_material);
+    keep_strips(sums, count);
     for (uint32_t i = 0; i < count; i++) {
-        if (sums[i].lying > 0 && sums[i].lying * 2 >= sums[i].whole) {
+        if (lies(&sums[i])) {
             sums[kept++] = sums[i];
         }
     }
-    for (found_places = 16; found_places < kept * 4; found_places *= 2) {
+    for (found_places = 16; found_places < (kept + strip_count) * 4; found_places *= 2) {
     }
-    found = kept ? calloc(found_places, sizeof *found) : NULL;
+    found = kept + strip_count ? calloc(found_places, sizeof *found) : NULL;
     for (uint32_t i = 0; found && i < kept; i++) {
         struct lying *at = place_of(sums[i].model);
 
         at->model = sums[i].model;
         at->materials |= (uint64_t)1 << sums[i].material;
     }
+    for (uint32_t i = 0; found && i < strip_count; i++) {
+        struct lying *at = place_of(strips[i].model);
+        const uint64_t bit = (uint64_t)1 << strips[i].material;
+
+        at->model = strips[i].model;
+        kept += !(at->partly & bit);
+        at->partly |= bit;
+    }
     free(sums);
     return found ? kept : 0;
+}
+
+void lying_clear(void)
+{
+    free(found);
+    free(strips);
+    found = NULL;
+    strips = NULL;
+    strip_count = 0;
 }
 
 uint32_t lying_find(void)
@@ -341,8 +429,7 @@ uint32_t lying_find(void)
     if (piece_count && pieces[piece_count - 1].count == 0) {
         piece_count--;
     }
-    free(found);
-    found = NULL;
+    lying_clear();
     if (!no_room && piece_count) {
         qsort(pieces, piece_count, sizeof *pieces, from_left);
         steps = 0;
@@ -375,8 +462,14 @@ uint64_t lying_of(const void *model)
     return found ? place_of(model)->materials : 0;
 }
 
-void lying_clear(void)
+uint64_t lying_partly(const void *model)
 {
-    free(found);
-    found = NULL;
+    return found ? place_of(model)->partly : 0;
+}
+
+int lying_strip_of(const void *model, uint32_t strip)
+{
+    const struct sum key = {.model = model, .strip = strip};
+
+    return strip_count && bsearch(&key, strips, strip_count, sizeof *strips, by_strip);
 }

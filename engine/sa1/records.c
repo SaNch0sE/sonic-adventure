@@ -687,6 +687,89 @@ static int sheet_of(const NJS_MODEL *model)
     return still->sheet;
 }
 
+/* a model of the land whose meshsets are split. the strips that lie on
+ * another piece, of a material that doesn't, take a material of their own: a
+ * copy of theirs, which is SA_MAT_LYING. the copies come after the model's own
+ * materials, in the order of partly's bits. each meshset keeps its place, with
+ * its strips that lie right after the rest of it. the game scrolls the uvs of
+ * water, so this is made again at each whole read. it returns model itself
+ * where there is no room. the game's structs hold 32-bit addresses on every
+ * host, and malloc's may be past those, so the room is the program's own */
+static const NJS_MODEL *split_model(const NJS_MODEL *model, uint32_t own,
+                                    uint64_t partly)
+{
+    static NJS_MODEL split;
+    static NJS_MESHSET sets[MESH_SETS];
+    static uint16_t data[MESH_ROOM / 2];
+    uint32_t halves = 0, count = 0, strip = 0;
+    uint16_t *to = data;
+
+    for (uint32_t i = 0; i < model->nbMeshset; i++) {
+        struct set_size size;
+
+        set_size(&model->meshsets[i], &size);
+        halves += size.halves + 2 * size.corners;
+    }
+    if (2 * (uint32_t)model->nbMeshset > MESH_SETS || halves > MESH_ROOM / 2) {
+        return model;
+    }
+    for (uint32_t i = 0; i < model->nbMeshset; i++) {
+        const NJS_MESHSET *set = &model->meshsets[i];
+        uint32_t material = set->type_matId & MATERIAL_ID;
+        uint32_t kind = set->type_matId >> MESHSET_TYPE_SHIFT;
+        int splits = material < 64 && (partly >> material & 1);
+
+        for (int lies = 0; lies <= splits; lies++) {
+            const uint16_t *at = (const uint16_t *)set->meshes;
+            const uint16_t *uv = (const uint16_t *)set->vertuv;
+            NJS_MESHSET *out = &sets[count];
+
+            *out = *set;
+            if (!splits) {
+                count++;
+                break;
+            }
+            out->nbMesh = 0;
+            out->meshes = (Sint16 *)to;
+            /* the indices first, and then the uvs of the same strips */
+            for (int uvs = 0; uvs <= (uv != NULL); uvs++) {
+                if (uvs) {
+                    at = (const uint16_t *)set->meshes;
+                    out->vertuv = (NJS_COLOR *)to;
+                }
+                for (uint32_t p = 0; p < set->nbMesh; p++) {
+                    uint32_t head = kind > 1;
+                    uint32_t points = kind == 0   ? 3
+                                      : kind == 1 ? 4
+                                                  : *at & STRIP_COUNT;
+
+                    if (lying_strip_of(model, strip + p) == lies) {
+                        uint32_t size = uvs ? 2 * points : head + points;
+
+                        memcpy(to, uvs ? uv : at, 2 * size);
+                        to += size;
+                        out->nbMesh += !uvs;
+                    }
+                    at += head + points;
+                    uv += uvs ? 2 * points : 0;
+                }
+            }
+            if (lies) {
+                out->type_matId = (Uint16)(
+                    kind << MESHSET_TYPE_SHIFT |
+                    (own + (uint32_t)__builtin_popcountll(
+                               partly & (((uint64_t)1 << material) - 1))));
+            }
+            count += out->nbMesh > 0;
+        }
+        strip += set->nbMesh;
+    }
+    split = *model;
+    split.meshsets = sets;
+    split.nbMeshset = (Uint16)count;
+    return &split;
+}
+
 /* the most materials a list holds: as many ids as follow an
  * sa_cap_materials in its record */
 #define LIST_MOST ((SA_CAP_RECORD_MOST - sizeof(sa_cap_materials)) / 4)
@@ -694,12 +777,15 @@ static int sheet_of(const NJS_MODEL *model)
 /* model's mesh, or SA_CAP_NONE for a model too large for one record, or whose
  * list of materials is. such a model is counted, and takes no name. a name
  * with no record would leave its later draws naming a mesh no reader has.
- * count takes materials_named's */
-static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count)
+ * count takes materials_named's. partly is lying_partly's: the mesh names a
+ * material more for each of its bits */
+static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count,
+                        uint64_t partly)
 {
     static struct set_size sizes[MESH_SETS];
     struct still *still = still_of(model);
-    uint64_t sample = model_sample(model);
+    const NJS_MODEL *given = model;
+    uint64_t sample = model_sample(model) ^ partly;
     uint64_t hash;
     uint32_t id;
 
@@ -717,12 +803,16 @@ static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count)
         }
     }
     *count = materials_named(model);
-    if (model->nbMeshset > MESH_SETS || *count > LIST_MOST) {
+    if (partly) {
+        given = split_model(model, *count, partly);
+    }
+    if (given->nbMeshset > MESH_SETS ||
+        *count + (uint32_t)__builtin_popcountll(partly) > LIST_MOST) {
         records_refused++;
         return SA_CAP_NONE;
     }
-    hash = model_hash(model, sizes);
-    if (model_bytes(model, sizes, NULL) > MESH_ROOM) {
+    hash = model_hash(given, sizes);
+    if (model_bytes(given, sizes, NULL) > MESH_ROOM) {
         records_refused++;
         return SA_CAP_NONE;
     }
@@ -730,7 +820,7 @@ static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count)
         sa_cap_mesh mesh = {.mesh = id, .format = SA_MESH_NINJA_INLINE};
 
         emit(SA_CAP_MESH, &mesh, sizeof mesh, mesh_bytes,
-             (uint32_t)model_bytes(model, sizes, mesh_bytes));
+             (uint32_t)model_bytes(given, sizes, mesh_bytes));
     }
     if (still->model != model || still->sample != sample ||
         still->hash != meshes.named) {
@@ -1884,15 +1974,16 @@ static struct {
 /* what the list of count materials of model is made from */
 static uint64_t list_from(const NJS_MODEL *model, uint32_t count, uint8_t mode,
                           const struct draw_state *state, uint64_t lying,
-                          int sheet)
+                          uint64_t partly, int sheet)
 {
     struct {
-        uint64_t lying;
+        uint64_t lying, partly;
         uint32_t mode, count, first, constant, flags, and_bits, or_bits, forms;
         uint32_t sheet, none;
         NJS_ARGB material;
         float tint[4];
     } with = {.lying = lying,
+              .partly = partly,
               .sheet = (uint32_t)sheet,
               .mode = mode,
               .count = count,
@@ -1958,12 +2049,12 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
     sa_shade shade = {.mode = mode};
     const NJS_ARGB *c = &state->material;
     const float *v = _nj_view_matrix_;
-    uint64_t lying = lying_of(model);
+    uint64_t lying = lying_of(model), partly = lying_partly(model);
     uint32_t drawn = 0;
     int sheet;
     int poster = is_poster();
 
-    mesh = mesh_of(model, &count);
+    mesh = mesh_of(model, &count, partly);
     if (mesh == SA_CAP_NONE) {
         return 0;
     }
@@ -1973,7 +2064,8 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
     sheet = drawn & NJD_FLAG_USE_ALPHA &&
             (!land_task || sa1_step_task != land_task) && sheet_of(model);
     reads->mesh = meshes.named;
-    from = list_from(model, count, mode, state, lying, sheet | poster << 1);
+    from = list_from(model, count, mode, state, lying, partly,
+                     sheet | poster << 1);
     slot = (uint32_t)(from >> 32) % LISTS_KEPT;
     if (lists_kept[slot].from == from &&
         lists_kept[slot].epoch == textures_epoch &&
@@ -2000,6 +2092,17 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
             }
             ids[i] = material_of(material);
             keys[i] = materials.named;
+        }
+        /* the copies that split_model's strips take */
+        for (uint32_t i = 0; i < 64 && partly >> i; i++) {
+            if (partly >> i & 1) {
+                sa_cap_material material =
+                    material_as_drawn(&model->mats[i], mode, state, specular);
+
+                material.flags |= SA_MAT_LYING;
+                ids[count] = material_of(material);
+                keys[count++] = materials.named;
+            }
         }
         draw->materials = materials_of(ids, keys, count);
         lists_kept[slot].from = from;
@@ -2481,12 +2584,14 @@ static void lying_model(const NJS_MODEL *model, const struct place *place)
     if (!model->normals) {
         return;
     }
-    for (uint32_t m = 0; m < model->nbMeshset; m++) {
+    for (uint32_t m = 0, strip = 0; m < model->nbMeshset; m++) {
         const NJS_MESHSET *set = &model->meshsets[m];
         uint32_t material = set->type_matId & MATERIAL_ID;
         uint32_t kind = set->type_matId >> MESHSET_TYPE_SHIFT;
         const uint16_t *at = (const uint16_t *)set->meshes;
+        uint32_t first = strip;
 
+        strip += set->nbMesh;
         if (material >= 64) {
             continue;
         }
@@ -2498,6 +2603,7 @@ static void lying_model(const NJS_MODEL *model, const struct place *place)
                               : kind == 1 ? 4
                                           : *at++ & STRIP_COUNT;
 
+            lying_strip(first + p);
             for (uint32_t k = 0; k + 2 < points; k++) {
                 float corners[3][3], normal[3] = {0, 0, 0};
 

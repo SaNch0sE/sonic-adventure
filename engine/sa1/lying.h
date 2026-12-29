@@ -10,11 +10,18 @@
 void lying_piece(const void *model, uint32_t material, int blends);
 void lying_triangle(const float at[3][3], const float normal[3]);
 
-/* find which pieces lie on solid ones, and let go of the triangles. it returns how many materials do */
+/* the triangles from here on are of this strip, a number of the caller's among all of the model's */
+void lying_strip(uint32_t strip);
+
+/* find which pieces lie on solid ones, and let go of the triangles. it returns how many materials do, or strips of them do */
 uint32_t lying_find(void);
 
 /* a bit for each material of model that lies on another piece */
 uint64_t lying_of(const void *model);
+
+/* a bit for each of those that doesn't, but for some strips of it, and whether one of these is strip */
+uint64_t lying_partly(const void *model);
+int lying_strip_of(const void *model, uint32_t strip);
 
 /* forget the land */
 void lying_clear(void);

@@ -2673,6 +2673,107 @@ static void land_scene(void)
           lit.ambient == 0.25F);
 }
 
+/* a land's see-through material of two strips: one in the plane of the solid
+ * one, and a larger one behind it. a draw takes the first apart, under a copy
+ * of the material that is SA_MAT_LYING, and its uvs go with it */
+static NJS_POINT3 pond_points[8] = {
+    {-5, -5, 0}, {5, -5, 0},  {-5, 5, 0}, {5, 5, 0},
+    {-9, -9, -1}, {9, -9, -1}, {-9, 9, -1}, {9, 9, -1}};
+static NJS_VECTOR pond_normals[8] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1},
+                                     {0, 0, 1}, {0, 0, 1}, {0, 0, 1},
+                                     {0, 0, 1}, {0, 0, 1}};
+static Sint16 pond_strips[10] = {4, 4, 5, 6, 7, 4, 0, 1, 2, 3};
+static NJS_COLOR pond_uvs[8] = {{1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}};
+static NJS_MESHSET pond_sets[2] = {
+    {.type_matId = NJD_MESHSET_TRIMESH, .nbMesh = 1, .meshes = strip},
+    {.type_matId = NJD_MESHSET_TRIMESH | 1,
+     .nbMesh = 2,
+     .meshes = pond_strips,
+     .vertuv = pond_uvs}};
+static NJS_MODEL pond_model = {
+    pond_points, pond_normals, 8, pond_sets, materials, 2, 2, {0, 0, 0}, 20};
+static NJS_OBJECT pond_object = {
+    0, &pond_model, {0, 0, 50}, {0, 0, 0}, {1, 1, 1}, NULL, NULL};
+static struct land_entry pond_entries[1] = {
+    {.object = &pond_object, .flags = (Sint32)LAND_DRAWN}};
+static struct land_table pond_land = {.count = 1,
+                                      .flags = LAND_TEXLIST,
+                                      .entries = pond_entries,
+                                      .texlist = &texlist};
+
+static void pond_loads(struct task *task)
+{
+    (void)task;
+    native_land_loaded(&pond_land, LAND_NAME, 1.0F);
+}
+
+/* the mesh a draw names: its count of meshsets, then meshset index's material,
+ * its count of polygons, its first point and its first uv */
+static void mesh_set(const sa_draw *draw, int index, uint32_t out[5])
+{
+    memset(out, 0xff, 5 * sizeof *out);
+    for (int i = 0; record(SA_CAP_MESH, i); i++) {
+        const uint8_t *at = record(SA_CAP_MESH, i);
+        const uint8_t *bytes = at + sizeof(sa_cap_mesh);
+        sa_cap_mesh head;
+        uint32_t sets, meshes, uv;
+        uint16_t half[2], count;
+
+        memcpy(&head, at, sizeof head);
+        if (head.mesh != draw->mesh) {
+            continue;
+        }
+        memcpy(&count, bytes + 20, 2);
+        memcpy(&sets, bytes + 12, 4);
+        sets += 24 * (uint32_t)index - SA_CAP_INLINE_BASE;
+        memcpy(half, bytes + sets, 4);
+        memcpy(&meshes, bytes + sets + 4, 4);
+        memcpy(&uv, bytes + sets + 20, 4);
+        out[0] = count;
+        out[1] = half[0] & 0x3fff;
+        out[2] = half[1];
+        memcpy(half, bytes + meshes - SA_CAP_INLINE_BASE, 4);
+        out[3] = half[1];
+        memcpy(&out[4], bytes + uv - SA_CAP_INLINE_BASE, 4);
+    }
+}
+
+static void land_strips(void)
+{
+    sa_draw drawn;
+    uint32_t set[5];
+
+    native_task_step((struct task *)land_task, pond_loads);
+    for (int moved = 0; moved < 2; moved++) {
+        /* the game scrolls the uvs, and the split mesh follows them */
+        pond_uvs[4].color = moved ? 50 : 5;
+        reset();
+        draw_model_unculled(&pond_model);
+        __wrap_frame_wait();
+        read_file();
+        drawn = draw_of(records_after(SA_REC_DRAW, SA_CAP_HEAD) - 1);
+        CHECK(!(material_of(&drawn, 0).flags & SA_MAT_LYING));
+        CHECK(!(material_of(&drawn, 1).flags & SA_MAT_LYING));
+        CHECK(material_of(&drawn, 2).flags & SA_MAT_LYING);
+        CHECK(material_of(&drawn, 2).texture == material_of(&drawn, 1).texture);
+        mesh_set(&drawn, 1, set);
+        CHECK(set[0] == 3 && set[1] == 1 && set[2] == 1 && set[3] == 4 &&
+              set[4] == 1);
+        mesh_set(&drawn, 2, set);
+        CHECK(set[1] == 2 && set[2] == 1 && set[3] == 0 &&
+              set[4] == (moved ? 50 : 5));
+    }
+    native_land_released();
+    /* with its land gone, the model is whole again */
+    reset();
+    draw_model_unculled(&pond_model);
+    __wrap_frame_wait();
+    read_file();
+    drawn = draw_of(records_after(SA_REC_DRAW, SA_CAP_HEAD) - 1);
+    mesh_set(&drawn, 1, set);
+    CHECK(set[0] == 2 && set[1] == 1 && set[2] == 2);
+}
+
 /* a task of the test's own draws one model twice, with a pose of it between. a
  * pose is a model of its shape whose points lie elsewhere. from its second
  * picture, it first draws a model of another shape */
@@ -3124,6 +3225,7 @@ int main(int argc, char **argv)
     models_at_the_bound();
     names_of_things();
     land_scene();
+    land_strips();
     stream_loops();
     stream_refused();
     stream_from_memory();

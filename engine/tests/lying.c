@@ -107,6 +107,34 @@ int main(void)
     CHECK(lying_find() == 1, "not one material was found");
     CHECK(lying_of(&models[1]) == 1U << 5, "a material that seldom lies is found, or one that does is not");
 
+    /* a pond's ripples: a strip in the plane of the rock, and a larger one that slopes behind it. only the first lies */
+    lying_piece(&models[0], 0, 0);
+    square(0, 0, 200, 0, 1, 1);
+    lying_piece(&models[1], 3, 1);
+    lying_strip(7);
+    square(20, 20, 40, 0, 1, 1);
+    lying_strip(8);
+    square(100, 20, 60, -0.3F, 1, 1);
+    CHECK(lying_find() == 1, "a material of which a strip lies isn't found");
+    CHECK(lying_of(&models[1]) == 0, "all of a material is found for a strip of it");
+    CHECK(lying_partly(&models[1]) == 1U << 3, "the material of a strip that lies isn't found");
+    CHECK(lying_strip_of(&models[1], 7), "a strip that lies isn't found");
+    CHECK(!lying_strip_of(&models[1], 8), "a strip behind the rock is found");
+    CHECK(!lying_strip_of(&models[0], 7) && lying_partly(&models[0]) == 0, "the rock lies on its ripples");
+    lying_clear();
+    CHECK(lying_partly(&models[1]) == 0 && !lying_strip_of(&models[1], 7), "a land that is gone still has a strip");
+    lying_strip(0);
+
+    /* one strip placed twice, on the rock and off it, goes by the larger */
+    lying_piece(&models[0], 0, 0);
+    square(0, 0, 200, 0, 1, 1);
+    lying_piece(&models[1], 3, 1);
+    square(20, 20, 40, 0, 1, 1);
+    lying_piece(&models[1], 3, 1);
+    square(500, 20, 60, 0, 1, 1);
+    lying_find();
+    CHECK(lying_partly(&models[1]) == 0, "a strip that seldom lies is found");
+
     /* a land of more than the search has time for ends all the same */
     for (int i = 0; i < 8000; i++) {
         lying_piece(&models[i % 16], 0, 0);

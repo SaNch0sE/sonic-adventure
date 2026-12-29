@@ -130,6 +130,7 @@ The game hangs its signs 0.01 units in front of their walls. The PowerVR tells s
 Such a piece is now drawn nearer by what its own slope makes of one pixel. The rest is finding the pieces, since one that lies *behind* a wall has to stay hidden:
 
 - As an act's ground loads, [`lying.c`](../../engine/sa1/lying.c) looks for pieces that lie close before another one that faces the same way. On the Vita this adds up to 0.6 seconds to the loading.
+- A whole material is moved where at least half of it lies so. Where less does, it goes by the strip. The ripples on the walls of the pond before Ice Cap are one material: the lower strip lies exactly on the rock, and the upper one slopes to 0.6 units behind it. Only the lower one is moved, under a copy of the material.
 - A small flat see-through object counts too, as Sky Deck's arrows and the shadows of things that move. So do two posters in Speed Highway that lie exactly in their wall.
 - Only the side that a piece shows is moved. From behind, the piece lies past its wall, and moving it would bring it through. Big's ledge in Ice Cap looked like ice at one end until this was so.
 
