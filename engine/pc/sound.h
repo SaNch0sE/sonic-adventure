@@ -259,9 +259,12 @@ private:
     int32_t sample(Voice &voice, uint32_t at);
     int32_t loop_first(Voice &voice);
     bool voice_frame(Voice &voice, float &out);
-    template <bool LFO, bool FILTER, bool MOVES, bool SWEEPS>
+    uint32_t run_places(Voice &voice, int32_t *pairs, uint32_t *parts,
+                        float *falls, uint32_t most);
+    void run_filter(Voice &voice, const float *x, float *out, uint32_t n,
+                    double sweep);
     uint32_t voice_run(Voice &voice, float *out, uint32_t most, double rate,
-                       double limit);
+                       double limit, double sweep);
     uint32_t voice_frames(Voice &voice, float *out, uint32_t count);
     void mix_voices();
     void stream_frame(Stream &stream, float &left, float &right);

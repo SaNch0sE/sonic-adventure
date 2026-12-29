@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <memory>
 #include <vector>
 
 #include "sound.h"
@@ -2014,6 +2015,68 @@ int shared_samples()
     return 0;
 }
 
+/* a voice sounds the same to a step of the output whether its frames are
+ * mixed in long runs or one at a time. program 4 loops here over a loud wave
+ * that its filter, at the sharpest Q, would take past the 1 it is held to.
+ * each LFO wave moves its pitch and level, in 16 bits, 8 bits and ADPCM */
+int long_runs()
+{
+    constexpr uint32_t FRAMES = 1500;
+    sa_audio_command set[] = {midi(0, 0xc0, 4, 0), midi(0, 0xb0, 7, 127),
+                              midi(0, 0xb0, 10, 64), midi(0, 0x90, 64, 127)};
+    std::vector<int16_t> out[2];
+
+    for (uint32_t kind = 0; kind < 15; kind++) {
+        const uint32_t format = kind / 5, wave = kind % 5;
+        std::vector<uint8_t> bank = programs();
+        int most = 0;
+
+        for (uint32_t i = 0; i < 400; i++) {
+            put16(bank, 0x100 + 2 * i, i & 8 ? 0x8001 : 0x7fff);
+        }
+        put16(bank, 0x6b8 + 0, 1 << 9 | format << 7);
+        put16(bank, 0x6b8 + 4, 37); /* LSA */
+        put16(bank, 0x6b8 + 6, 390); /* LEA */
+        put16(bank, 0x6b8 + 20, 16 << 8 | 31); /* TL 16, Q 31 */
+        for (uint32_t k = 0; k < 5; k++) {
+            put16(bank, 0x6b8 + 22 + 2 * k, 0x1c00);
+        }
+        if (wave < 4) { /* LFORE, LFOF 28, pitch and level */
+            put16(bank, 0x6b8 + 14, 1 << 15 | 28 << 10 | wave << 8 | 5 << 5 |
+                                        wave << 3 | 3);
+        }
+        for (int one = 0; one < 2; one++) {
+            std::unique_ptr<pc::Sound> sound(new pc::Sound);
+
+            if (!sound->create() ||
+                place(*sound, SA_BANK_PROGRAMS, 0, BANK, bank) != SA_OK) {
+                return 113;
+            }
+            out[one].resize(2 * FRAMES);
+            sound->submit(set, 4);
+            for (uint32_t i = 0; i < FRAMES; i += one ? 1 : FRAMES) {
+                sound->render(out[one].data() + 2 * i, one ? 1 : FRAMES);
+            }
+            sound->destroy();
+        }
+        for (uint32_t i = 0; i < 2 * FRAMES; i++) {
+            most = abs(out[1][i]) > most ? abs(out[1][i]) : most;
+            if (abs(out[0][i] - out[1][i]) > 1) {
+                fprintf(stderr, "sound: format %u, wave %u: a run gives %d, "
+                        "frames alone %d, at %u\n", format, wave, out[0][i],
+                        out[1][i], i / 2);
+                return 114;
+            }
+        }
+        if (most < 1000 || most > 32000) {
+            fprintf(stderr, "sound: format %u, wave %u: the most is %d\n", format,
+                    wave, most);
+            return 115;
+        }
+    }
+    return 0;
+}
+
 /* a program of one echo: input 0 and gain times what the ring held delay
  * samples before go to the ring and to output 0 */
 static std::vector<uint8_t> echo_image(uint16_t delay, int gain)
@@ -2105,6 +2168,7 @@ int main()
     failed = failed ? failed : lfo_runs_on();
     failed = failed ? failed : still_filter();
     failed = failed ? failed : moving_filter();
+    failed = failed ? failed : long_runs();
     failed = failed ? failed : kept_loop();
     failed = failed ? failed : shared_samples();
 

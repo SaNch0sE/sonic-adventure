@@ -1426,170 +1426,311 @@ inline float small_exp2(float x)
                              t * (1 / 6.0F + t * (1 / 24.0F + t / 120.0F))));
 }
 
-/* at most as many frames of a voice, up to one that voice_frame must take:
- * where the voice wraps or ends, or its envelope changes phase. with MOVES
- * its level moves by rate a frame, as voice_frame moves it, and the run
- * stops short of the frame that reaches limit. else the level stands, so
- * its gain is one number. with SWEEPS the filter's cutoff moves too, as
- * filter_frame moves it, and the run stops short of the frame that takes it
- * to its phase's end. its position and its LFO's are counted
- * in integers, and the samples around it are fetched only as they change.
- * what it gives is voice_frame's to within the float's last bits. it returns
- * the frames it gave */
-template <bool LFO, bool FILTER, bool MOVES, bool SWEEPS>
-uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most, double rate,
-                          double limit)
+/* the LFO's wave at a place in its period, of 2^32. a triangle goes from 0
+ * up, down through 0 and back, in turns of the phase: its fold is the size of
+ * a signed number. with both it swings both ways, and else from 0 to 1 */
+float turn_wave(const Voice &v, int kind, uint32_t phase, bool both)
+{
+    const float whole = 1 / 4294967296.0F;
+
+    switch (kind) {
+    case WAVE_SAW:
+        return both ? static_cast<float>(
+                          static_cast<int32_t>(phase - (1U << 31))) *
+                          (2 * whole)
+                    : 1 - static_cast<float>(phase) * whole;
+    case WAVE_SQUARE:
+        return phase < 1U << 31 ? 1.0F : both ? -1.0F : 0.0F;
+    case WAVE_TRIANGLE: {
+        uint32_t turned = both ? phase + (1U << 30) : phase + (1U << 31);
+        uint32_t size = turned < 1U << 31 ? turned : 0U - turned;
+
+        return both ? static_cast<float>(size) * (4 * whole) - 1
+                    : static_cast<float>(size) * (2 * whole);
+    }
+    default:
+        return static_cast<float>(both ? v.noise_value
+                                       : (v.noise_value + 1) / 2);
+    }
+}
+
+/* how many of most frames keep from short of limit, as rate is added to it
+ * each frame. rate isn't 0 */
+uint32_t frames_short(double from, double rate, double limit, uint32_t most)
+{
+    const double gap = rate > 0 ? limit - from : from - limit;
+    uint32_t n = 0;
+
+    if (gap > fabs(rate) * (most + 1)) {
+        return most;
+    }
+    for (; n < most; n++) {
+        from += rate;
+        if (rate > 0 ? from >= limit : from <= limit) {
+            break;
+        }
+    }
+    return n;
+}
+
+/* a run's first part: where each of its frames reads the sample. pairs takes
+ * the sample there in its low half and the next in its high half, and parts
+ * how far on it lies between them, in 2^-32ths. falls takes the LFO's gain,
+ * if its level has a depth. the position and the LFO's are counted in
+ * integers. the run ends short of the frame that needs the wrap. it returns
+ * its frames */
+uint32_t Sound::run_places(Voice &v, int32_t *pairs, uint32_t *parts,
+                           float *falls, uint32_t most)
 {
     constexpr double ONE = 4294967296.0; /* a sample, or a period */
     const uint32_t over = v.loop_end - 1; /* the first that needs the wrap */
+    const bool lfo = v.pitch_depth != 0 || v.level_depth != 0;
     uint64_t position = static_cast<uint64_t>(v.position * ONE);
-    const uint64_t step = static_cast<uint64_t>(v.step * ONE + 0.5);
-    const float gain = v.gain * envelope_gain(v.level);
-    double level = v.level;
-    /* the level's gain falls by one factor a frame, as each level is 3/32
-     * dB. the run starts from the table's gain, so it does not stray */
-    float moving = gain;
-    const float factor = MOVES ? static_cast<float>(decibels(-rate * 3.0 / 32.0)) : 1;
+    uint64_t advance = static_cast<uint64_t>(v.step * ONE + 0.5);
+    /* the samples in memory, or null where they are fetched one by one */
+    const uint8_t *samples =
+        v.shared ? reinterpret_cast<const uint8_t *>(v.shared->pcm)
+        : v.format == FORMAT_PCM16 && v.start + 2 * v.loop_end <= SOUND_MEMORY
+            ? memory_ + v.start
+            : nullptr;
     /* a step under LFO, in 2^-28ths: voice_frames keeps it under 16 */
     const float step28 = static_cast<float>(v.step * 268435456.0);
-    uint32_t lfo = static_cast<uint32_t>(v.lfo * ONE);
-    const uint32_t lfo_step = static_cast<uint32_t>(v.lfo_step * ONE + 0.5);
+    uint32_t turn = static_cast<uint32_t>(v.lfo * ONE);
+    const uint32_t turn_step = static_cast<uint32_t>(v.lfo_step * ONE + 0.5);
+    const float frames_a_turn = 1 / static_cast<float>(turn_step);
     const float pitch_depth = static_cast<float>(v.pitch_depth / 1200.0);
     /* the level's depth in the envelope's levels, of 3/32 dB */
     const float level_depth = static_cast<float>(v.level_depth * 32.0 / 3.0);
-    double b1 = v.filter_b1, b2 = v.filter_b2, g = v.filter_gain;
-    const int stage =
-        v.filter_phase > PHASE_RELEASE ? PHASE_RELEASE : v.filter_phase;
-    const double target = v.cutoffs[stage + 1];
-    const double sweep =
-        v.cutoff < target ? v.filter_rates[stage] : -v.filter_rates[stage];
-    double cutoff = v.cutoff;
-    double y1 = v.filter_y1, y2 = v.filter_y2;
-    uint32_t have = ~0U, n = 0;
-    float a = 0, rise = 0;
+    const bool noise = (v.pitch_depth != 0 && v.pitch_wave >= WAVE_NOISE) ||
+                       (v.level_depth != 0 && v.level_wave >= WAVE_NOISE);
     /* the LFO's pitch and gain hold through each 256th of its period, its
-     * table's step, so they are worked out as the step changes */
-    uint32_t lfo_at = ~0U;
-    float lfo_gain = 1;
-    uint64_t lfo_advance = 0;
+     * table's step, and a square's through each half. they are worked out
+     * as that changes */
+    const bool square =
+        (v.pitch_depth == 0 || v.pitch_wave == WAVE_SQUARE) &&
+        (v.level_depth == 0 || v.level_wave == WAVE_SQUARE);
+    const uint32_t hold = square ? 1U << 31 : 1U << 24;
+    uint32_t held = ~0U, n = 0;
+    float fall = 1;
 
-    for (; n < most; n++) {
-        uint32_t at = static_cast<uint32_t>(position >> 32);
+    while (n < most) {
+        uint32_t count = most - n;
 
-        if (at >= over) {
+        if (lfo) {
+            const uint32_t step = turn & ~(hold - 1);
+
+            if (noise && step >> 24 != v.noise_step) {
+                v.noise = v.noise * 1103515245U + 12345U;
+                v.noise_value = (v.noise >> 8 & 0xffff) / 32768.0 - 1.0;
+                v.noise_step = step >> 24;
+            }
+            if (step != held) {
+                held = step;
+                fall = v.level_depth != 0
+                           ? envelope_gain(turn_wave(v, v.level_wave, step, false) *
+                                           level_depth)
+                           : 1;
+                const float swing =
+                    v.pitch_depth != 0 ? turn_wave(v, v.pitch_wave, step, true) : 0;
+
+                advance = static_cast<uint64_t>(static_cast<uint32_t>(
+                              step28 * small_exp2(swing * pitch_depth)))
+                          << 4;
+            }
+            /* the frames until it changes, but one at the most: those left
+             * out come in the next turn of this loop */
+            const uint32_t stay = static_cast<uint32_t>(
+                static_cast<float>(hold - 1 - (turn & (hold - 1))) *
+                frames_a_turn);
+
+            count = stay == 0 ? 1 : stay < count ? stay : count;
+        }
+        bool ends = false;
+
+        if ((position + advance * (count - 1)) >> 32 >= over) {
+            uint64_t at = position;
+            uint32_t k = 0;
+
+            for (; k < count && at >> 32 < over; k++) {
+                at += advance;
+            }
+            ends = k < count;
+            count = k;
+        }
+        if (v.shared && count != 0) {
+            const uint32_t last = static_cast<uint32_t>(
+                (position + advance * (count - 1)) >> 32);
+
+            decode_to(*v.shared, last + 2);
+            v.decoded = last + 2;
+        }
+        if (samples) {
+            for (uint32_t end = n + count; n < end; n++) {
+                memcpy(&pairs[n], samples + 2 * (position >> 32), 4);
+                parts[n] = static_cast<uint32_t>(position);
+                position += advance;
+            }
+        } else {
+            for (uint32_t end = n + count; n < end; n++) {
+                const uint32_t at = static_cast<uint32_t>(position >> 32);
+                const int32_t next = sample(v, at + 1);
+                const int32_t here =
+                    v.format == FORMAT_ADPCM ? v.previous : sample(v, at);
+
+                pairs[n] = static_cast<int32_t>(static_cast<uint32_t>(next) << 16 |
+                                                (here & 0xffff));
+                parts[n] = static_cast<uint32_t>(position);
+                position += advance;
+            }
+        }
+        if (v.level_depth != 0) {
+            for (uint32_t i = n - count; i < n; i++) {
+                falls[i] = fall;
+            }
+        }
+        turn += count * turn_step;
+        if (ends) {
             break;
         }
-        const double fallen = level + rate, swept = cutoff + sweep;
+    }
+    v.position = static_cast<double>(position) / ONE;
+    if (lfo) {
+        v.lfo = turn / ONE;
+    }
+    return n;
+}
 
-        if ((MOVES && (rate > 0 ? fallen >= limit : fallen <= limit)) ||
-            (SWEEPS && (sweep > 0 ? swept >= target : swept <= target))) {
-            break;
+/* a run's filter, from the n samples x to out. its cutoff moves by sweep each
+ * frame, as filter_frame moves it. y is held to 1 either way, as filter_frame
+ * holds it. that is rare, and a test each frame costs as much as the filter.
+ * so the run is filtered without it, and again with it where one passed */
+void Sound::run_filter(Voice &v, const float *x, float *out, uint32_t n,
+                       double sweep)
+{
+    const double began = v.cutoff;
+    double y1, y2;
+    auto filter = [&](bool holds) {
+        double b1 = v.filter_b1, b2 = v.filter_b2, g = v.filter_gain;
+
+        /* volatile, or the compiler gathers four on the stack first, and the
+         * Cortex-A9 waits as it loads them back at once */
+        volatile float *to = out;
+        uint32_t i = 0;
+
+        y1 = v.filter_y1;
+        y2 = v.filter_y2;
+        v.cutoff = began;
+        /* four at a time, so that the parts of one fill the waits of another */
+        for (; sweep == 0 && !holds && i + 4 <= n; i += 4) {
+            const double ya = g * x[i] + b1 * y1 - b2 * y2;
+            const double yb = g * x[i + 1] + b1 * ya - b2 * y1;
+
+            y2 = g * x[i + 2] + b1 * yb - b2 * ya;
+            y1 = g * x[i + 3] + b1 * y2 - b2 * yb;
+            to[i] = static_cast<float>(ya);
+            to[i + 1] = static_cast<float>(yb);
+            to[i + 2] = static_cast<float>(y2);
+            to[i + 3] = static_cast<float>(y1);
         }
-        if (MOVES) {
-            level = fallen;
-        }
-        if (SWEEPS) {
-            cutoff = swept;
-            if (static_cast<int>(cutoff) != v.filter_at) {
-                filter_tune(v, static_cast<int>(cutoff));
+        for (; i < n; i++) {
+            if (sweep != 0) {
+                v.cutoff += sweep;
+                filter_tune(v, static_cast<int>(v.cutoff));
                 b1 = v.filter_b1;
                 b2 = v.filter_b2;
                 g = v.filter_gain;
             }
-        }
-        if (at != have) {
-            int32_t next = sample(v, at + 1);
-            int32_t here =
-                v.format == FORMAT_ADPCM ? v.previous : sample(v, at);
+            double y = g * x[i] + b1 * y1 - b2 * y2;
 
-            a = static_cast<float>(here) * (1 / 32768.0F);
-            rise =
-                static_cast<float>(next - here) * (1 / 32768.0F / 4294967296.0F);
-            have = at;
-        }
-        float x = a + rise * static_cast<float>(static_cast<uint32_t>(position));
-
-        if (FILTER) {
-            double y = g * x + b1 * y1 - b2 * y2;
-
-            y = y > 1 ? 1 : y < -1 ? -1 : y;
+            if (holds) {
+                y = y > 1 ? 1 : y < -1 ? -1 : y;
+            }
             y2 = y1;
             y1 = y;
-            x = static_cast<float>(y);
+            out[i] = static_cast<float>(y);
         }
-        if (LFO) {
-            if (lfo >> 24 != v.noise_step) {
-                v.noise = v.noise * 1103515245U + 12345U;
-                v.noise_value = (v.noise >> 8 & 0xffff) / 32768.0 - 1.0;
-                v.noise_step = lfo >> 24;
-            }
-            /* a triangle from 0 up, down through 0 and back, in turns of the
-             * phase: its fold is the size of a signed number */
-            const uint32_t phase = lfo & 0xff000000U;
-            auto wave = [&](int kind, bool both) {
-                const float whole = 1 / 4294967296.0F;
+    };
+    uint32_t most = 0;
 
-                switch (kind) {
-                case WAVE_SAW:
-                    return both ? static_cast<float>(
-                                      static_cast<int32_t>(phase - (1U << 31))) *
-                                      (2 * whole)
-                                : 1 - static_cast<float>(phase) * whole;
-                case WAVE_SQUARE:
-                    return phase < 1U << 31 ? 1.0F : both ? -1.0F : 0.0F;
-                case WAVE_TRIANGLE: {
-                    uint32_t turned = both ? phase + (1U << 30) : phase + (1U << 31);
-                    uint32_t size =
-                        turned < 1U << 31 ? turned : 0U - turned;
+    filter(false);
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t size;
 
-                    return both ? static_cast<float>(size) * (4 * whole) - 1
-                                : static_cast<float>(size) * (2 * whole);
-                }
-                default:
-                    return static_cast<float>(
-                        both ? v.noise_value : (v.noise_value + 1) / 2);
-                }
-            };
-            if (lfo >> 24 != lfo_at) {
-                float swing = 0, fall = 0;
+        memcpy(&size, &out[i], 4);
+        size &= 0x7fffffff;
+        most = size > most ? size : most;
+    }
+    if (most >= 0x3f800000) { /* 1.0 */
+        filter(true);
+    }
+    v.filter_y1 = y1;
+    v.filter_y2 = y2;
+}
 
-                lfo_at = lfo >> 24;
-                if (v.pitch_depth != 0) {
-                    swing = wave(v.pitch_wave, true);
-                }
-                if (v.level_depth != 0) {
-                    fall = wave(v.level_wave, false);
-                }
-                lfo_gain = v.level_depth != 0 ? envelope_gain(fall * level_depth) : 1;
-                lfo_advance = static_cast<uint64_t>(static_cast<uint32_t>(
-                                  step28 * small_exp2(swing * pitch_depth)))
-                              << 4;
-            }
-            x *= lfo_gain;
-            position += lfo_advance;
-            lfo += lfo_step;
-        } else {
-            position += step;
-        }
-        if (MOVES) {
-            moving *= factor;
-            out[n] = x * moving;
-        } else {
-            out[n] = x * gain;
+/* at most as many frames of a voice, up to one that voice_frame must take:
+ * where the voice wraps or ends, or its envelope changes phase. its level
+ * moves by rate a frame, as voice_frame moves it, and the run stops short of
+ * the frame that reaches limit. under a rate of 0 the level stands, so its
+ * gain is one number. its filter's cutoff moves by sweep a frame, and the run
+ * stops short of the frame that takes it to its phase's end. each part of the
+ * work runs over all the frames before the next, so none stops for a test.
+ * what it gives is voice_frame's to within the float's last bits. it returns
+ * the frames it gave */
+uint32_t Sound::voice_run(Voice &v, float *out, uint32_t most, double rate,
+                          double limit, double sweep)
+{
+    int32_t pairs[BLOCK];
+    uint32_t parts[BLOCK];
+    float falls[BLOCK], places[BLOCK];
+    const float gain = v.gain * envelope_gain(v.level);
+
+    if (rate != 0) {
+        most = frames_short(v.level, rate, limit, most);
+    }
+    if (sweep != 0) {
+        const int phase =
+            v.filter_phase > PHASE_RELEASE ? PHASE_RELEASE : v.filter_phase;
+
+        most = frames_short(v.cutoff, sweep, v.cutoffs[phase + 1], most);
+    }
+    const uint32_t n = run_places(v, pairs, parts, falls, most);
+    float *x = v.filtered ? places : out;
+
+    for (uint32_t i = 0; i < n; i++) {
+        const int32_t here = static_cast<int16_t>(pairs[i]);
+        const int32_t next = pairs[i] >> 16;
+
+        x[i] = static_cast<float>(here) * (1 / 32768.0F) +
+               static_cast<float>(next - here) *
+                   (1 / 32768.0F / 4294967296.0F) *
+                   static_cast<float>(parts[i]);
+    }
+    if (v.filtered) {
+        run_filter(v, x, out, n, sweep);
+    }
+    if (v.level_depth != 0) {
+        for (uint32_t i = 0; i < n; i++) {
+            out[i] *= falls[i];
         }
     }
-    v.position = static_cast<double>(position) / ONE;
+    if (rate == 0) {
+        for (uint32_t i = 0; i < n; i++) {
+            out[i] *= gain;
+        }
+        return n;
+    }
+    /* the level's gain falls by one factor a frame, as each level is 3/32
+     * dB. the run starts from the table's gain, so it does not stray */
+    const float factor = static_cast<float>(decibels(-rate * 3.0 / 32.0));
+    float moving = gain * factor;
+    double level = v.level;
+
+    for (uint32_t i = 0; i < n; i++) {
+        out[i] *= moving;
+        moving *= factor;
+        level += rate;
+    }
     v.level = level;
-    if (LFO) {
-        v.lfo = lfo / ONE;
-    }
-    if (SWEEPS) {
-        v.cutoff = cutoff;
-    }
-    if (FILTER) {
-        v.filter_y1 = y1;
-        v.filter_y2 = y2;
-    }
     return n;
 }
 
@@ -1638,25 +1779,12 @@ uint32_t Sound::voice_frames(Voice &v, float *out, uint32_t count)
         if ((stands || moves) && v.level < LEVELS - 1 &&
             (filter_stands || sweeps) &&
             v.loop_end != 0 && !(lfo && v.step >= 8)) {
-            uint32_t ran;
+            const double sweep = !sweeps ? 0
+                                 : v.cutoff < v.cutoffs[phase + 1]
+                                     ? v.filter_rates[phase]
+                                     : -v.filter_rates[phase];
 
-#define SA_RUN(a, b, c)                                                         \
-    (b && sweeps                                                               \
-         ? voice_run<a, b, c, b>(v, out + done, count - done, rate, limit)     \
-         : voice_run<a, b, c, false>(v, out + done, count - done, rate, limit))
-            if (moves) {
-                ran = v.filtered ? lfo ? SA_RUN(true, true, true)
-                                       : SA_RUN(false, true, true)
-                      : lfo      ? SA_RUN(true, false, true)
-                                 : SA_RUN(false, false, true);
-            } else {
-                ran = v.filtered ? lfo ? SA_RUN(true, true, false)
-                                       : SA_RUN(false, true, false)
-                      : lfo      ? SA_RUN(true, false, false)
-                                 : SA_RUN(false, false, false);
-            }
-#undef SA_RUN
-            done += ran;
+            done += voice_run(v, out + done, count - done, rate, limit, sweep);
             if (done == count) {
                 break;
             }
