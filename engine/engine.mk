@@ -278,6 +278,27 @@ engine-sound-bank: build/engine/tests/sound_bank
 	@$(call status,bank,a sound bank the disc lacks leaves the sound memory as it is)
 .PHONY: engine-sound-bank
 
+# Knuckles' full charge let go by a jump, src/player/knuckles.c, on a host.
+# engine/tests/knuckles_heat.c includes it whole, with a game of the test's
+# own, and links by --gc-sections, which drops what the test doesn't call.
+# the values and the bodies are make's stubs, written without the disc.
+# tests/test_knuckles_heat.py compiles the test by the same flags for make test
+KNUCKLES_HEAT_STUBS := $(addprefix build/stub/src/player/knuckles/,$(addsuffix .inc,values knuckles_elbow_vertices \
+	knuckles_wrist_vertices knuckles_leg_vertices knuckles_toe_vertices knuckles_finger_vertices knuckles_claw_vertices \
+	knuckles_piece_line_colors knuckles_piece_lines))
+build/engine/tests/knuckles_heat: engine/tests/knuckles_heat.c src/player/knuckles.c $(NATIVE_PRELUDE) engine/engine.mk \
+		$(ENGINE_CLANG) | $(KNUCKLES_HEAT_STUBS)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -g -Wall -Wextra -Werror -DNONMATCHING $(REGION_CPP) -ffunction-sections -fdata-sections \
+		-include engine/native/prelude.h -I$(ENGINE_INCLUDE) -Isrc -Ibuild/stub/src -Imodules -I. -idirafter sdk/include \
+		-MD -MP -MF $@.d -o $@ $< -Wl,--gc-sections
+-include build/engine/tests/knuckles_heat.d
+engine-test: engine-knuckles-heat
+engine-knuckles-heat: build/engine/tests/knuckles_heat
+	$(Q)build/engine/tests/knuckles_heat
+	@$(call status,heat,Knuckles homes uncurled where a jump lets go his full charge)
+.PHONY: engine-knuckles-heat
+
 # A download of the engine's keeps a receipt beside it, DIR/fetched.txt, as
 # SH4ZAM's files keep dc.mk's: its pin, written once every file of the
 # download is in place. $(call pinned,DIR,AT) is the pin as make reads it

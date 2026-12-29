@@ -46,6 +46,12 @@ Fixed in [`records.c`](../../engine/sa1/records.c).
 
 The items that give a new move throw off small sparkles, about three a second. A sparkle that is over is only marked as gone, and leaves its list at the next step. A paused game draws its lists without a step. So a pause at the wrong moment drew a sparkle past its last frame, with a picture number from whatever follows its table in memory. The Dreamcast reads some nonsense and goes on. In the released Vita build an address follows the table, and the game crashed ([issue 4](https://github.com/SaNch0sE/sonic-adventure/issues/4)). Now nothing marked as gone is drawn.
 
+### Knuckles stays a ball
+
+Fixed in [`knuckles.c`](../../src/player/knuckles.c).
+
+With the fighting gloves, holding the attack button fills a charge, and letting go sends Knuckles at the nearest target. A jump lets go of it too, but by then the jump has curled him up. The attack takes over from the jump, and only the end of a jump uncurls him. With no target near he dropped back down still marked as a ball, and flickered between a red ball, nothing and himself until the next jump landed. He showed nothing because the ball's short animation was asked for a frame of his longer standing one. Now the attack uncurls him as it starts.
+
 ### The buzz of the dolphins
 
 Kept as it is. While Sonic stands in one spot of Emerald Coast, the game starts a four-second dolphin sound every other step, 30 times a second. It buzzes in Flycast too. Our mixer made it far worse at first, and [that part](sound-and-movies.md#which-channel-plays) is fixed.

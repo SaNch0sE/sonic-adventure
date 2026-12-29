@@ -3257,6 +3257,15 @@ static void knuckles_charge_heat(struct task_work *work, struct player *record)
         knuckles_pulse_out();
         knuckles_trail_clear();
         KNUCKLES_VARS(work)->homing_steps = HOMING_STEPS;
+        /* @bug logic: a jump that lets go the full charge has curled him up,
+         * and neither his homing nor the fall after it uncurls him. he stands
+         * and walks on as the ball he flickers to, until his next jump
+         * lands */
+#ifdef NONMATCHING
+        /* repairs the curl the tag names: he homes as after a charge let go
+         * on the ground */
+        work->flags &= ~PLAYER_BALL;
+#endif
         work->mode = KNUCKLES_HOMING;
         record->anim.action = ACTION_HOMING;
     }
