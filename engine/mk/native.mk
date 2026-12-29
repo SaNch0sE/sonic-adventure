@@ -822,7 +822,8 @@ $(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py $(wildcard $(N
 	@$(call status,pack,$@)
 	$(Q)$(python_cmd) engine/tools/vita.py names $< > $(NATIVE)/names.txt
 	@# an address one past the segment is in none, and is never moved: program_last (gamedata.c) keeps each bss short of it
-	$(Q)$(NATIVE_NM) $< 2>/dev/null | awk '$$3 == "_end" { e = $$1 } $$3 ~ /^__stop_sa1_bss_/ && $$1 > m { m = $$1; n = $$3 } \
+	@# the addresses are compared as text: 8718e758 is a number to awk, too large for one, and equal to 8718e840
+	$(Q)$(NATIVE_NM) $< 2>/dev/null | awk '{ at = $$1 "" } $$3 == "_end" { e = at } $$3 ~ /^__stop_sa1_bss_/ && at > m { m = at; n = $$3 } \
 		END { if (m == "" || m >= e) { print "sa1.elf: " n " at " m " ends the segment, at " e; exit 1 } }'
 	$(Q)vita-elf-create $< $(NATIVE)/sa1.velf > $(NATIVE)/velf.txt 2>&1 || { tail -5 $(NATIVE)/velf.txt; exit 1; }
 	$(Q)vita-make-fself -c $(NATIVE)/sa1.velf $(NATIVE)/eboot.bin
