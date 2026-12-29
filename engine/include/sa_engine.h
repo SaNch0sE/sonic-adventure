@@ -245,7 +245,11 @@ enum {
     SA_MAT_FLIP_V = 0x1000,
     /* under a game's mode, the points take the draw's tint */
     SA_MAT_CONSTANT = 0x2000,
-    SA_MAT_WHITE = 0x4000 /* the points take white, as a game's mode says */
+    SA_MAT_WHITE = 0x4000, /* the points take white, as a game's mode says */
+    /* it lies on a solid surface that faces as it does, or close before it, as
+     * a sign on a wall and foam on the sand. a backend whose depth can't tell the two apart draws it
+     * a little nearer */
+    SA_MAT_LYING = 0x8000
 };
 /* blend factors, in the PowerVR's order */
 enum {

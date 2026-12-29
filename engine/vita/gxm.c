@@ -552,7 +552,7 @@ struct look {
     SceGxmFragmentProgram *program; /* null where it can't be drawn */
     void *uniforms;
     SceGxmTexture texture;
-    uint8_t textured, cull, write, under, format; /* under: its vertex program. format: its texture's, TEXELS_* */
+    uint8_t textured, cull, lying, write, under, format; /* lying: SA_MAT_LYING. under: its vertex program. format: its texture's, TEXELS_* */
     uint32_t depth;
     const float *palettes; /* MANY's */
 };
@@ -812,6 +812,7 @@ static struct look look_cut(const sa_cap_material *m, int under, uint32_t fog, u
         look.uniforms = f->uniforms;
     }
     look.cull = (m->flags & SA_MAT_CULL) != 0;
+    look.lying = (m->flags & SA_MAT_LYING) != 0;
     look.depth = blend ? SCE_GXM_DEPTH_FUNC_GREATER_EQUAL : depths[depth & 7];
     look.depth = cut ? SCE_GXM_DEPTH_FUNC_GREATER_EQUAL : look.depth;
     look.write = !blend && !no_write;
@@ -823,7 +824,7 @@ static uint32_t look_at(const sa_cap_material *m, int under, uint32_t fog, uint3
 {
     /* what look_cut reads of m, and no more: others of its flags are the vertex shader's */
     const uint32_t flags = m->flags & (SA_MAT_TEXTURE | SA_MAT_BLEND | SA_MAT_DECAL | SA_MAT_OFFSET | SA_MAT_CULL | SA_MAT_CLAMP_U |
-                                       SA_MAT_CLAMP_V | SA_MAT_FLIP_U | SA_MAT_FLIP_V);
+                                       SA_MAT_CLAMP_V | SA_MAT_FLIP_U | SA_MAT_FLIP_V | SA_MAT_LYING);
     const uint32_t key[4] = {m->texture, flags | (uint32_t)m->filter << 16 | (uint32_t)m->mip_bias << 24,
                              m->src | (uint32_t)m->dst << 8 | (fog & 0xff) << 16 | (depth & 0xff) << 24,
                              (uint32_t)under | (no_write ? 4U : 0) | (cut ? 8U : 0) | (under == MANY ? told.palettes << 4 : 0)};
@@ -896,6 +897,11 @@ static void put(const struct look *look, const void *stream, const void *uniform
         }
         if (!last || last->cull != look->cull) {
             sceGxmSetCullMode(c, look->cull ? SCE_GXM_CULL_CW : SCE_GXM_CULL_NONE);
+        }
+        if (!last || last->lying != look->lying) {
+            /* nearer by what its own slope makes of one pixel. the GPU rounds corners to a part of a pixel, and on a wall seen
+             * aslant that is worth more depth than a sign's 0.01 before the wall */
+            sceGxmSetFrontDepthBias(c, look->lying, 0);
         }
         if (!last || last->depth != look->depth) {
             sceGxmSetFrontDepthFunc(c, (SceGxmDepthFunc)look->depth);

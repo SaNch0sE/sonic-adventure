@@ -11,9 +11,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "collision/world.h"
 #include "live.h"
+#include "lying.h"
 #include "native.h"
 #include "ninja/njkamui.h"
 #include "object/models.h"
@@ -1806,13 +1808,15 @@ static struct {
 
 /* what the list of count materials of model is made from */
 static uint64_t list_from(const NJS_MODEL *model, uint32_t count, uint8_t mode,
-                          const struct draw_state *state)
+                          const struct draw_state *state, uint64_t lying)
 {
     struct {
+        uint64_t lying;
         uint32_t mode, count, first, constant, flags, and_bits, or_bits, forms;
         NJS_ARGB material;
         float tint[4];
-    } with = {.mode = mode,
+    } with = {.lying = lying,
+              .mode = mode,
               .count = count,
               .first = model->meshsets->type_matId & MATERIAL_ID,
               .constant = (uint32_t)state->attrs->constant,
@@ -1861,13 +1865,14 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
     sa_shade shade = {.mode = mode};
     const NJS_ARGB *c = &state->material;
     const float *v = _nj_view_matrix_;
+    uint64_t lying = lying_of(model);
 
     mesh = mesh_of(model, &count);
     if (mesh == SA_CAP_NONE) {
         return 0;
     }
     reads->mesh = meshes.named;
-    from = list_from(model, count, mode, state);
+    from = list_from(model, count, mode, state, lying);
     slot = (uint32_t)(from >> 32) % LISTS_KEPT;
     if (lists_kept[slot].from == from &&
         lists_kept[slot].epoch == textures_epoch &&
@@ -1885,8 +1890,13 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
                             first->specular.color != 0;
 
         for (uint32_t i = 0; i < count; i++) {
-            ids[i] = material_of(
-                material_as_drawn(&model->mats[i], mode, state, specular));
+            sa_cap_material material =
+                material_as_drawn(&model->mats[i], mode, state, specular);
+
+            if (i < 64 && lying >> i & 1) {
+                material.flags |= SA_MAT_LYING;
+            }
+            ids[i] = material_of(material);
             keys[i] = materials.named;
         }
         draw->materials = materials_of(ids, keys, count);
@@ -2361,6 +2371,83 @@ static int recorded(void)
            (capture && stage_current == native_target_stage);
 }
 
+/* give lying.c the triangles of model at place. a triangle's normal is
+ * the sum of its points' normals. a model without any shows no side, and is
+ * left out */
+static void lying_model(const NJS_MODEL *model, const struct place *place)
+{
+    if (!model->normals) {
+        return;
+    }
+    for (uint32_t m = 0; m < model->nbMeshset; m++) {
+        const NJS_MESHSET *set = &model->meshsets[m];
+        uint32_t material = set->type_matId & MATERIAL_ID;
+        uint32_t kind = set->type_matId >> MESHSET_TYPE_SHIFT;
+        const uint16_t *at = (const uint16_t *)set->meshes;
+
+        if (material >= 64) {
+            continue;
+        }
+        lying_piece(
+            model, material,
+            (model->mats[material].attrflags & NJD_FLAG_USE_ALPHA) != 0);
+        for (uint32_t p = 0; p < set->nbMesh; p++) {
+            uint32_t points = kind == 0   ? 3
+                              : kind == 1 ? 4
+                                          : *at++ & STRIP_COUNT;
+
+            for (uint32_t k = 0; k + 2 < points; k++) {
+                float corners[3][3], normal[3] = {0, 0, 0};
+
+                for (int c = 0; c < 3; c++) {
+                    const Float *point = &model->points[at[k + c]].x;
+                    const Float *faces = &model->normals[at[k + c]].x;
+
+                    for (int j = 0; j < 3; j++) {
+                        corners[c][j] = (float)(point[0] * place->m[0][j] +
+                                                point[1] * place->m[1][j] +
+                                                point[2] * place->m[2][j] +
+                                                place->m[3][j]);
+                        normal[j] += (float)(faces[0] * place->m[0][j] +
+                                             faces[1] * place->m[1][j] +
+                                             faces[2] * place->m[2][j]);
+                    }
+                }
+                lying_triangle(corners, normal);
+            }
+            at += points;
+        }
+    }
+}
+
+/* the parts of land that lie on others, before any list of materials
+ * names them */
+static void land_lying(const struct land_table *land)
+{
+    struct timespec start, end;
+    uint32_t lying;
+
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    for (int i = 0; i < land->count; i++) {
+        const struct land_entry *entry = &land->entries[i];
+        const NJS_OBJECT *object = entry->object;
+        struct place place = origin;
+
+        if (!(entry->flags & LAND_DRAWN) || !object || !object->model) {
+            continue;
+        }
+        place_translate(&place, object->pos);
+        place_rotate(&place, object->ang, 0);
+        lying_model(object->model, &place);
+    }
+    lying = lying_find();
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    fprintf(stderr, "sa1: %u materials of the land lie on others: %.0f ms\n",
+            lying,
+            (double)(end.tv_sec - start.tv_sec) * 1e3 +
+                (double)(end.tv_nsec - start.tv_nsec) / 1e6);
+}
+
 /* the land's task took land, its act's land, as its step is about to draw it.
  * name is the game's name for the act, and gray the gray of its constant
  * material. the adapter gives the land whole as the act's scene, its lights
@@ -2380,6 +2467,9 @@ void native_land_loaded(const struct land_table *land, unsigned int name,
     uint32_t number = (uint32_t)land->count;
 
     land_task = sa1_step_task;
+    if (recorded()) {
+        land_lying(land);
+    }
     if (scene_stays || native_records_plain || !recorded()) {
         return;
     }
@@ -2440,6 +2530,7 @@ void native_land_released(void)
     sa_scene ended = {.scene = scene_name};
 
     land_task = NULL;
+    lying_clear();
     if (!scene_stays) {
         return;
     }

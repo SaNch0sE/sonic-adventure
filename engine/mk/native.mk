@@ -744,7 +744,7 @@ play: $(NATIVE)/play
 # clang takes for an error. The test writes the capture of its draws, and the
 # pictures test then gives that capture to a client, which holds the backend
 # to the records the adapter writes
-NATIVE_SA1_TEST_C := engine/tests/sa1.c engine/sa1/live.c engine/sa1/sprites.c engine/sa1/records.c \
+NATIVE_SA1_TEST_C := engine/tests/sa1.c engine/sa1/live.c engine/sa1/lying.c engine/sa1/sprites.c engine/sa1/records.c \
 	engine/sa1/ninja.c engine/sa1/sound.c sdk/ninja/njkm.c
 NATIVE_SA1_TEST_OBJ := $(NATIVE_SA1_TEST_C:%.c=build/engine/tests/sa1-obj/%.o)
 # The test's objects lie outside $(NATIVE), in one directory whatever the
