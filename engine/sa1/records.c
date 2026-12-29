@@ -1924,6 +1924,21 @@ static uint64_t list_from(const NJS_MODEL *model, uint32_t count, uint8_t mode,
     return hash;
 }
 
+/* whether the task that draws is one of the two posters of Speed Highway's
+ * third act that lie in the very plane of their wall. they are solid, and most
+ * solid sheets have to be left alone: some lie behind others. a test's slice
+ * has no kinds */
+#define POSTER_STAGE 4
+#define POSTER_KIND 41
+uint16_t placement_get_kind(struct task *task);
+#pragma weak placement_get_kind
+static int is_poster(void)
+{
+    return stage_current == POSTER_STAGE && sa1_step_task &&
+           sa1_step_task->placement && placement_get_kind &&
+           placement_get_kind(sa1_step_task) == POSTER_KIND;
+}
+
 /* give draw what a draw of model under state names: its mesh, materials, tint
  * and shade. reads takes the keys of its mesh and list. it returns 1, or 0
  * where the capture can't name it */
@@ -1946,6 +1961,7 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
     uint64_t lying = lying_of(model);
     uint32_t drawn = 0;
     int sheet;
+    int poster = is_poster();
 
     mesh = mesh_of(model, &count);
     if (mesh == SA_CAP_NONE) {
@@ -1957,7 +1973,7 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
     sheet = drawn & NJD_FLAG_USE_ALPHA &&
             (!land_task || sa1_step_task != land_task) && sheet_of(model);
     reads->mesh = meshes.named;
-    from = list_from(model, count, mode, state, lying, sheet);
+    from = list_from(model, count, mode, state, lying, sheet | poster << 1);
     slot = (uint32_t)(from >> 32) % LISTS_KEPT;
     if (lists_kept[slot].from == from &&
         lists_kept[slot].epoch == textures_epoch &&
@@ -1978,7 +1994,7 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
             sa_cap_material material =
                 material_as_drawn(&model->mats[i], mode, state, specular);
 
-            if ((i < 64 && lying >> i & 1) ||
+            if (poster || (i < 64 && lying >> i & 1) ||
                 (sheet && material.flags & SA_MAT_BLEND)) {
                 material.flags |= SA_MAT_LYING;
             }

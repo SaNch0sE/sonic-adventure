@@ -823,6 +823,60 @@ static void sheets_lie(void)
     }
 }
 
+/* the pointers of records.c's struct task, which is all the adapter reads of
+ * a task */
+#define TASK_POINTERS 12
+
+/* two posters of Speed Highway lie in the very plane of their wall, and are
+ * solid. they lie on it as a sign does. an object of another kind doesn't, nor
+ * one of their kind's number in another stage, nor a task of no kind */
+static uint16_t placed_kind;
+uint16_t placement_get_kind(struct task *task)
+{
+    (void)task;
+    return placed_kind;
+}
+
+static void model_draws(struct task *task)
+{
+    (void)task;
+    draw_model(&model);
+}
+
+static void posters_lie(void)
+{
+    static void *task[TASK_POINTERS];
+    static const struct {
+        int16_t stage;
+        uint16_t kind;
+        int placed, lies;
+    } cases[5] = {
+        {4, 41, 1, 1}, {4, 42, 1, 0}, {3, 41, 1, 0}, {4, 41, 0, 0}, {4, 41, 1, 1}};
+    const int16_t stage = stage_current;
+    int before = 0;
+
+    __wrap_frame_wait();
+    read_file();
+    while (record(SA_REC_DRAW, before)) {
+        before++;
+    }
+    reset();
+    for (int i = 0; i < 5; i++) {
+        stage_current = cases[i].stage;
+        placed_kind = cases[i].kind;
+        task[7] = cases[i].placed ? task : NULL; /* its placement */
+        native_task_step((struct task *)task, model_draws);
+    }
+    stage_current = stage;
+    __wrap_frame_wait();
+    read_file();
+    for (int i = 0; i < 5; i++) {
+        sa_draw draw = draw_of(before + i);
+
+        CHECK(!(material_of(&draw, 0).flags & SA_MAT_LYING) == !cases[i].lies);
+    }
+}
+
 /* njDrawPolygon's strip, as the adapter records it. its depth is the one 1/z
  * stands for, or 1 where 1/z is 0 */
 static void screen_strip(void)
@@ -1809,9 +1863,6 @@ static struct land_table land = {.count = 4,
 static struct land_entry crowd_entries[SCENE_PARTS + 1];
 static struct land_table crowd = {
     .count = SCENE_PARTS + 1, .entries = crowd_entries, .texlist = &texlist};
-/* the pointers of records.c's struct task, which is all the adapter reads of
- * a task */
-#define TASK_POINTERS 12
 /* the land's task and another's, as far as the adapter reads a task */
 static void *land_task[TASK_POINTERS], *other_task[TASK_POINTERS];
 /* what the land's task finds as it draws: the light, and constant attributes
@@ -3049,6 +3100,7 @@ int main(int argc, char **argv)
     what_the_call_sent();
     shadow_marked();
     sheets_lie();
+    posters_lie();
     borrowed_data();
     names_forgotten();
     textures_of_files();
