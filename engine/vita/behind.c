@@ -22,8 +22,9 @@ struct behind_told behind_told;
 
 static uint32_t behind_sizes[BEHIND_SIZES]; /* how many of each */
 static const struct order_place *from;
-static struct order_place *to;
 static uint32_t made, head;
+static uint16_t drawn[BEHIND_MOST]; /* them as they are to be drawn */
+static uint16_t ends[BEHIND_MOST]; /* how many are drawn by the time each one's place is past */
 /* 32 triangles, a bit each: those whose left, top, right and bottom edges lie in a strip, those of each kind, and those
  * drawn. strips_make then adds the strips up. a triangle needs a few of these at the most, and the next one the same: by
  * strips first, each took the cache another line */
@@ -293,20 +294,18 @@ static void draw(uint32_t i, int deep)
     }
     state[i] = 2;
     table[i / 32].done |= 1U << (i & 31);
-    to[made++] = from[places[i]];
+    drawn[made++] = (uint16_t)i;
 }
 
-const struct order_place *behind_apply(const struct order_place *order, struct order_place *out, uint32_t all,
-                                       int (*at)(uint32_t item, float corner[3][3]))
+void behind_apply(struct order_place *order, struct order_place *room, int (*at)(uint32_t item, float corner[3][3]))
 {
-    uint32_t next = 0;
+    uint32_t first = 0, last = count - 1, n = 0;
 
     behind_told.looked = count;
     if (count < 2) {
-        return order;
+        return;
     }
     from = order;
-    to = out;
     corners = at;
     made = 0;
     rest_high[count] = 0;
@@ -316,17 +315,33 @@ const struct order_place *behind_apply(const struct order_place *order, struct o
     strips_make();
     memset(state, 0, count);
     memset(known, 0, count);
-    /* those not looked at stay where they are, between the others */
-    for (uint32_t i = 0; i < all; next++) {
-        const uint32_t upto = next < count ? places[next] : all;
+    for (uint32_t i = 0; i < count; i++) {
+        if (state[i] != 2) {
+            head = i;
+            draw(i, 0);
+        }
+        ends[i] = (uint16_t)made;
+    }
+    while (first < count && drawn[first] == first) {
+        first++;
+    }
+    if (first == count) {
+        return;
+    }
+    while (drawn[last] == last) {
+        last--;
+    }
+    /* those not looked at stay where they are, between the others. the list is as it was up to the first that moved and
+     * past the last: a few hundred places of some 5000, and all of them took the cache two lines for each eight */
+    for (uint32_t i = places[first], k = first, next = first; next <= last; next++) {
+        const uint32_t upto = places[next];
 
-        memcpy(&to[made], &from[i], (upto - i) * sizeof *to);
-        made += upto - i;
+        memcpy(&room[n], &order[i], (upto - i) * sizeof *room);
+        n += upto - i;
         i = upto + 1;
-        if (next < count && state[next] != 2) {
-            head = next;
-            draw(next, 0);
+        for (; k < ends[next]; k++) {
+            room[n++] = order[places[drawn[k]]];
         }
     }
-    return to;
+    memcpy(&order[places[first]], room, n * sizeof *room);
 }

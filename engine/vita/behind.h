@@ -19,7 +19,7 @@ enum {
 #define BEHIND_LEAST 48 /* the least area of its box, in pixels, for a triangle to be looked at */
 #define BEHIND_WANTED 450 /* about the most looked at in a picture: the largest */
 #define BEHIND_MOST 2048
-#define BEHIND_TESTS 6000 /* the most pairs held against each other in a picture. the rest go by their depths */
+#define BEHIND_TESTS 3000 /* the most pairs held against each other in a picture. the rest go by their depths */
 #define BEHIND_SIZES 96 /* four to each doubling of the area */
 /* start a picture's list */
 void behind_clear(void);
@@ -32,10 +32,9 @@ uint8_t behind_wanted(void);
 /* the triangle at place of the order, the next one from the farthest: its box, its kind and its nearest and farthest depths,
  * both above 0 */
 void behind_add(uint32_t place, const int16_t box[4], int kind, float low, float high);
-/* order's count places again, each triangle after those that lie behind it. at gives an item's corners as the GPU sees
- * them: x, y and the depth, or returns 0 where they are gone. it returns order itself with fewer than two added, else to */
-const struct order_place *behind_apply(const struct order_place *order, struct order_place *to, uint32_t count,
-                                       int (*at)(uint32_t item, float corner[3][3]));
+/* put each triangle of order after those that lie behind it. at gives an item's corners as the GPU sees them: x, y and the
+ * depth, or returns 0 where they are gone. room holds as many places as order does */
+void behind_apply(struct order_place *order, struct order_place *room, int (*at)(uint32_t item, float corner[3][3]));
 extern struct behind_told {
     uint32_t looked, tests, clips, moved, circles; /* in the last picture */
 } behind_told;

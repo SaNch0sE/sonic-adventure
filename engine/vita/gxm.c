@@ -1121,7 +1121,7 @@ static void shades_apply(void)
  * after what lies behind it where both show (behind.c) */
 static const struct order_place *places_sort(void)
 {
-    const struct order_place *sorted = order_places(places, places_other, item_count, SCREEN);
+    struct order_place *sorted = order_places(places, places_other, item_count, SCREEN) == places ? places : places_other;
     const unsigned long long from = sceKernelGetSystemTimeWide();
     uint8_t wanted;
 
@@ -1136,7 +1136,7 @@ static const struct order_place *places_sort(void)
             behind_add(i, t->box, t->solid ? BEHIND_SOLID : looks[t->look].adds ? BEHIND_ADDS : BEHIND_ANY, t->low, t->high);
         }
     }
-    sorted = behind_apply(sorted, sorted == places ? places_other : places, item_count, corners_of);
+    behind_apply(sorted, sorted == places ? places_other : places, corners_of);
     told.looked += behind_told.looked;
     told.tests += behind_told.tests;
     told.moved += behind_told.moved;

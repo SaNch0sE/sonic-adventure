@@ -102,8 +102,9 @@ So the sorted list gets a second look ([`behind.c`](../../engine/vita/behind.c))
 
 Testing every pair would take far too long, so most never get that far:
 
-- Only the largest 800 or so triangles of a picture are looked at. Small ones hide little when they are wrong.
+- Only the largest 450 or so triangles of a picture are looked at. Small ones hide little when they are wrong.
 - Their boxes on the screen are compared eight at a time.
+- At most 3,000 pairs of triangles are clipped. Past that, the rest keep their place in the sort.
 - Two triangles that only add light come to the same in either order. Two with [solid pixels](#solid-pixels-first) are right already, but for their rims.
 
 Over 1,486 pictures from the game's stages, fields and bosses, the pixels that clearly differ from a sort of each pixel fell from 40 a picture to 17 (of 130,560). An earlier rule, for flat water alone, is gone, as this covers it. What stays wrong are surfaces that really pass through each other, and the soft rims of leaves in one tree.

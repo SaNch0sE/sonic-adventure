@@ -106,12 +106,15 @@ static int nearer(const void *a, const void *b)
     return p->z > q->z ? -1 : p->z < q->z ? 1 : p->item < q->item ? -1 : 1;
 }
 
-static struct order_place order[MOST], other[MOST];
+/* the order after behind_apply, and by the middles alone */
+static struct order_place order[MOST], middles[MOST];
+static uint8_t looked[MOST];
 
 static const struct order_place *sorted(void)
 {
     static int16_t box[MOST][4];
     static uint8_t size[MOST];
+    static struct order_place other[MOST];
     uint8_t least;
 
     behind_clear();
@@ -134,19 +137,22 @@ static const struct order_place *sorted(void)
     }
     behind_count(box[0], sizeof box[0], count, size);
     qsort(order, count, sizeof *order, nearer);
+    memcpy(middles, order, sizeof middles);
     least = behind_wanted();
     for (uint32_t i = 0; i < count; i++) {
         const uint32_t k = order[i].item;
         const float (*at)[3] = (const float(*)[3])all[k].at;
 
-        if (size[k] && size[k] >= least) {
+        looked[k] = size[k] && size[k] >= least;
+        if (looked[k]) {
             behind_add(i, box[k], all[k].kind, fminf(at[0][2], fminf(at[1][2], at[2][2])), fmaxf(at[0][2], fmaxf(at[1][2], at[2][2])));
         }
     }
-    return behind_apply(order, other, count, corners);
+    behind_apply(order, other, corners);
+    return order;
 }
 
-/* every place once, whatever the scene */
+/* every place once, whatever the scene, and those not looked at in the order they had */
 static void whole(const char *name, const struct order_place *got)
 {
     static uint8_t had[MOST];
@@ -161,18 +167,29 @@ static void whole(const char *name, const struct order_place *got)
             return;
         }
     }
+    for (uint32_t i = 0, j = 0; i < count; i++, j++) {
+        while (i < count && looked[got[i].item]) {
+            i++;
+        }
+        while (j < count && looked[middles[j].item]) {
+            j++;
+        }
+        if (i < count && got[i].item != middles[j].item) {
+            fprintf(stderr, "vita_behind: %s: item %u wasn't looked at, and moved\n", name, got[i].item);
+            failed = 1;
+            return;
+        }
+    }
 }
 
 /* own: at least so many are wrong by the middles, or the scene shows nothing. left: at most so many after */
 static uint32_t check(const char *name, uint32_t own, uint32_t left)
 {
-    static struct order_place before[MOST];
     uint32_t shown, by_middles, after;
     const struct order_place *got = sorted();
 
-    memcpy(before, order, sizeof before);
     whole(name, got);
-    by_middles = wrong(before, &shown);
+    by_middles = wrong(middles, &shown);
     after = wrong(got, &shown);
     printf("vita_behind: %s: %u of %u pairs wrong by the middles, %u after; %u tests, %u moved, %u circles\n", name, by_middles,
            shown, after, behind_told.tests, behind_told.moved, behind_told.circles);
@@ -299,7 +316,7 @@ int main(void)
     /* two that only add keep the order of their depths */
     window(BEHIND_ADDS, BEHIND_ADDS);
     got = sorted();
-    if (memcmp(got, order, count * sizeof *order) != 0) {
+    if (memcmp(got, middles, count * sizeof *order) != 0) {
         fprintf(stderr, "vita_behind: two that add changed places\n");
         failed = 1;
     }
@@ -309,7 +326,7 @@ int main(void)
         all[i].gone = 1;
     }
     got = sorted();
-    if (memcmp(got, order, count * sizeof *order) != 0) {
+    if (memcmp(got, middles, count * sizeof *order) != 0) {
         fprintf(stderr, "vita_behind: triangles without corners changed places\n");
         failed = 1;
     }
