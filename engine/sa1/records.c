@@ -566,7 +566,7 @@ struct still {
     uint64_t hash;   /* model_hash's */
     uint64_t sample; /* model_sample's */
     uint32_t materials; /* materials_named's */
-    int sheet;          /* is_sheet's */
+    int8_t sheet;       /* is_sheet's, or -1 until sheet_of asks */
     uint32_t draws; /* since the bytes last changed */
 };
 static struct still stills[STILL_SLOTS];
@@ -623,47 +623,68 @@ static uint64_t model_sample(const NJS_MODEL *model)
 #define SHEET_THICK 0.01F
 static int is_sheet(const NJS_MODEL *model)
 {
-    const Float *at = &model->points->x;
+    const NJS_POINT3 *at = model->points;
     uint32_t points = (uint32_t)model->nbPoint;
-    float best[3] = {0, 0, 0}, most = 0;
+    float side[3] = {0, 0, 0}, normal[3] = {0, 0, 0}, most = 0;
 
     if (points < 3 || points > SHEET_POINTS || model->r > SHEET_REACH) {
         return 0;
     }
-    /* the plane of the widest triangle that has the first point */
+    /* its plane goes through the first point, the farthest from that, and the
+     * farthest from the line of the two */
     for (uint32_t i = 1; i < points; i++) {
-        for (uint32_t k = i + 1; k < points; k++) {
-            float a[3], b[3], n[3], size = 0;
+        float a[3] = {at[i].x - at->x, at[i].y - at->y, at[i].z - at->z};
+        float size = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
 
-            for (int j = 0; j < 3; j++) {
-                a[j] = at[3 * i + (uint32_t)j] - at[j];
-                b[j] = at[3 * k + (uint32_t)j] - at[j];
-            }
-            for (int j = 0; j < 3; j++) {
-                n[j] = a[(j + 1) % 3] * b[(j + 2) % 3] -
-                       a[(j + 2) % 3] * b[(j + 1) % 3];
-                size += n[j] * n[j];
-            }
-            if (size > most) {
-                most = size;
-                memcpy(best, n, sizeof best);
-            }
+        if (size > most) {
+            most = size;
+            memcpy(side, a, sizeof side);
+        }
+    }
+    most = 0;
+    for (uint32_t i = 1; i < points; i++) {
+        float a[3] = {at[i].x - at->x, at[i].y - at->y, at[i].z - at->z};
+        float n[3] = {side[1] * a[2] - side[2] * a[1],
+                      side[2] * a[0] - side[0] * a[2],
+                      side[0] * a[1] - side[1] * a[0]};
+        float size = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+
+        if (size > most) {
+            most = size;
+            memcpy(normal, n, sizeof normal);
         }
     }
     if (most < 1e-6F) {
         return 0;
     }
     for (uint32_t i = 1; i < points; i++) {
-        float off = 0;
+        float off = normal[0] * (at[i].x - at->x) +
+                    normal[1] * (at[i].y - at->y) +
+                    normal[2] * (at[i].z - at->z);
 
-        for (int j = 0; j < 3; j++) {
-            off += best[j] * (at[3 * i + (uint32_t)j] - at[j]);
-        }
         if (off * off > SHEET_THICK * SHEET_THICK * most) {
             return 0;
         }
     }
     return 1;
+}
+
+static struct still *still_of(const NJS_MODEL *model)
+{
+    return &stills[(uint32_t)((uintptr_t)model / 4) * 2654435761U >> 20];
+}
+
+/* is_sheet's answer for the model mesh_of just named. it is asked once for the
+ * model's bytes, and only for what draws something see-through: asked at each
+ * whole read of every model, it took 0.6 ms of the game's core */
+static int sheet_of(const NJS_MODEL *model)
+{
+    struct still *still = still_of(model);
+
+    if (still->sheet < 0) {
+        still->sheet = (int8_t)is_sheet(model);
+    }
+    return still->sheet;
 }
 
 /* the most materials a list holds: as many ids as follow an
@@ -673,12 +694,11 @@ static int is_sheet(const NJS_MODEL *model)
 /* model's mesh, or SA_CAP_NONE for a model too large for one record, or whose
  * list of materials is. such a model is counted, and takes no name. a name
  * with no record would leave its later draws naming a mesh no reader has.
- * count takes materials_named's, and sheet is_sheet's */
-static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count, int *sheet)
+ * count takes materials_named's */
+static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count)
 {
     static struct set_size sizes[MESH_SETS];
-    struct still *still =
-        &stills[(uint32_t)((uintptr_t)model / 4) * 2654435761U >> 20];
+    struct still *still = still_of(model);
     uint64_t sample = model_sample(model);
     uint64_t hash;
     uint32_t id;
@@ -692,13 +712,11 @@ static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count, int *sheet)
                 meshes.named = still->hash;
                 meshes.used[slot] = picture_number;
                 *count = still->materials;
-                *sheet = still->sheet;
                 return meshes.ids[slot];
             }
         }
     }
     *count = materials_named(model);
-    *sheet = 0;
     if (model->nbMeshset > MESH_SETS || *count > LIST_MOST) {
         records_refused++;
         return SA_CAP_NONE;
@@ -719,12 +737,12 @@ static uint32_t mesh_of(const NJS_MODEL *model, uint32_t *count, int *sheet)
         /* models that share a slot start at different counts, so the whole
          * reads of a scene's models spread over its pictures */
         still->draws = (uint32_t)((uintptr_t)model / 64) % STILL_EVERY;
+        still->sheet = -1;
     }
     still->model = model;
     still->sample = sample;
     still->hash = meshes.named;
     still->materials = *count;
-    still->sheet = *sheet = is_sheet(model);
     return id;
 }
 
@@ -1926,12 +1944,17 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
     const NJS_ARGB *c = &state->material;
     const float *v = _nj_view_matrix_;
     uint64_t lying = lying_of(model);
+    uint32_t drawn = 0;
     int sheet;
 
-    mesh = mesh_of(model, &count, &sheet);
+    mesh = mesh_of(model, &count);
     if (mesh == SA_CAP_NONE) {
         return 0;
     }
+    for (uint32_t i = 0; i < count; i++) {
+        drawn |= flags_as_drawn(state->attrs, model->mats[i].attrflags);
+    }
+    sheet = drawn & NJD_FLAG_USE_ALPHA && sheet_of(model);
     reads->mesh = meshes.named;
     from = list_from(model, count, mode, state, lying, sheet);
     slot = (uint32_t)(from >> 32) % LISTS_KEPT;

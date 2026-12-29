@@ -807,6 +807,20 @@ static void sheets_lie(void)
         CHECK(!(material_of(&draw, 0).flags & SA_MAT_LYING));
         CHECK(!(material_of(&draw, 1).flags & SA_MAT_LYING) == (i != 0));
     }
+    /* a model that bends in place is no sheet from then on, and is one again
+     * once it is flat */
+    for (int i = 0; i < 4; i++) {
+        bent[3].z = i % 2 ? 0.5F : 0.0F;
+        draw_model(&folded);
+        draw_model(&folded);
+    }
+    __wrap_frame_wait();
+    read_file();
+    for (int i = 0; i < 8; i++) {
+        sa_draw draw = draw_of(before + 3 + i);
+
+        CHECK(!(material_of(&draw, 1).flags & SA_MAT_LYING) == (i / 2 % 2));
+    }
 }
 
 /* njDrawPolygon's strip, as the adapter records it. its depth is the one 1/z
