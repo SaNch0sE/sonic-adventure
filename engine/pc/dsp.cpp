@@ -11,6 +11,15 @@
 
 #include <string.h>
 
+/* the Vita's own instructions for a step's sum and its hold to 24 bits, which
+ * GCC doesn't find in the plain form */
+#if defined __ARM_FEATURE_DSP && defined __ARM_FEATURE_SAT
+#include <arm_acle.h>
+#define PC_DSP_ARM 1
+#else
+#define PC_DSP_ARM 0
+#endif
+
 namespace pc {
 namespace {
 
@@ -29,9 +38,13 @@ int32_t sign(int32_t x, int bits)
     return static_cast<int32_t>((v ^ m) - m);
 }
 
-int32_t clamp24(int32_t x)
+inline int32_t clamp24(int32_t x)
 {
+#if PC_DSP_ARM
+    return __ssat(x, 24);
+#else
     return x > 0x7fffff ? 0x7fffff : x < -0x800000 ? -0x800000 : x;
+#endif
 }
 
 /* the low 24 bits, sign-extended */
@@ -49,36 +62,61 @@ inline uint16_t pack(int32_t x)
     uint32_t v = static_cast<uint32_t>(x);
     /* the bits that differ from the sign, below it */
     uint32_t unlike = (v ^ static_cast<uint32_t>(x >> 31)) & 0x7fffff;
+    /* a run past 12 counts as 12, by the bit set here */
     uint32_t shift =
-        unlike < 1U << 11 ? 12
-                          : static_cast<uint32_t>(__builtin_clz(unlike)) - 9;
+        static_cast<uint32_t>(__builtin_clz(unlike | 1U << 10)) - 9;
     uint32_t mantissa = v >> (shift < 12 ? 11 - shift : 0) & 0x7ff;
 
     return static_cast<uint16_t>((v >> 31) << 15 | shift << 11 | mantissa);
 }
 
-/* under 12, the implied bit below the sign is its opposite. from 12, that bit
- * repeats the sign, and a shift of 11 brings the mantissa down */
+/* what a word's top five bits, its sign and shift, make of its mantissa: they
+ * add to it, here in 256ths, and then shift it up, by the low byte. under a
+ * shift of 12 the implied bit below the sign is its opposite, and from 12 it
+ * repeats the sign, with the mantissa where a shift of 11 has it */
+constexpr int32_t SCALES[32] = {
+#define PC_DSP_SCALES(low, high)                                             \
+    (low) * 256 + 11, (low) * 256 + 10, (low) * 256 + 9, (low) * 256 + 8,    \
+        (low) * 256 + 7, (low) * 256 + 6, (low) * 256 + 5, (low) * 256 + 4,  \
+        (low) * 256 + 3, (low) * 256 + 2, (low) * 256 + 1, (low) * 256,      \
+        (high) * 256, (high) * 256, (high) * 256, (high) * 256
+    PC_DSP_SCALES(0x800, 0), PC_DSP_SCALES(-0x1000, -0x800)
+#undef PC_DSP_SCALES
+};
+
 inline int32_t unpack(uint16_t w)
 {
-    uint32_t shift = w >> 11 & 15;
-    uint32_t v = static_cast<uint32_t>(w >> 15) << 31 |
-                 static_cast<uint32_t>(w & 0x7ff) << 19;
-    uint32_t below = shift < 12 ? ~v : v;
+    const int32_t scale = SCALES[w >> 11];
 
-    v |= (below & 1U << 31) >> 1;
-    return static_cast<int32_t>(v) >> (8 + (shift < 12 ? shift : 11));
+    return ((scale >> 8) + (w & 0x7ff)) * (1 << (scale & 0xff));
 }
 
-/* a step's multiply and add */
-inline int32_t sum(int32_t x, int32_t y, int32_t b)
+/* the low 26 bits, sign-extended */
+inline int32_t sign26(int32_t x)
 {
-    y = static_cast<int32_t>(static_cast<uint32_t>(y) << 19) >> 19;
-    uint32_t all =
-        static_cast<uint32_t>(static_cast<int64_t>(x) * y >> 12) +
-        static_cast<uint32_t>(b);
+    return static_cast<int32_t>(static_cast<uint32_t>(x) << 6) >> 6;
+}
 
-    return static_cast<int32_t>(all << 6) >> 6;
+/* the low 13 bits, sign-extended */
+inline int32_t sign13(int32_t x)
+{
+    return static_cast<int32_t>(static_cast<uint32_t>(x) << 19) >> 19;
+}
+
+/* a step's multiply and add, of 24 bits by 13. only the sum's low 26 bits
+ * count, and those above are left as they fall, as nothing comes down from
+ * them */
+inline int32_t sum(int32_t x, int32_t y, int32_t b, bool negb)
+{
+    const int32_t add =
+        negb ? static_cast<int32_t>(0U - static_cast<uint32_t>(b)) : b;
+#if PC_DSP_ARM
+    return __smlawb(x * 16, y, add); /* add + (x * 16 * y >> 16) */
+#else
+    return static_cast<int32_t>(
+        static_cast<uint32_t>(static_cast<int64_t>(x) * y >> 12) +
+        static_cast<uint32_t>(add));
+#endif
 }
 
 /* the disc's own program as straight code, where the build made it */
@@ -91,7 +129,7 @@ inline int32_t sum(int32_t x, int32_t y, int32_t b)
 void Dsp::load(const uint8_t *image, uint32_t words)
 {
     for (uint32_t i = 0; i < 128; i++) {
-        coef_[i] = static_cast<int16_t>(read32(image + 4 * i));
+        set_coefficient(i, static_cast<int16_t>(read32(image + 4 * i)));
     }
     for (uint32_t i = 0; i < 64; i++) {
         madrs_[i] = static_cast<uint16_t>(read32(image + 0x200 + 4 * i));
@@ -151,7 +189,7 @@ void Dsp::load(const uint8_t *image, uint32_t words)
 
 void Dsp::set_coefficient(uint32_t step, int16_t value)
 {
-    coef_[step & 127] = value;
+    coef_[step & 127] = static_cast<int16_t>(value >> 3);
 }
 
 void Dsp::send(uint32_t input, int32_t sample)
@@ -279,7 +317,7 @@ void Dsp::step(int32_t outputs[16])
                 y = frc;
                 break;
             case 1:
-                y = coef_[op.at] >> 3;
+                y = coef_[op.at];
                 break;
             case 2:
                 y = yreg >> 11 & 0x1fff;

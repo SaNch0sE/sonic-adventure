@@ -63,13 +63,21 @@ private:
     void plan();
     void step(int32_t outputs[16]);
     void run_known(int32_t outputs[16]); /* only with PC_DSP_PROGRAM */
+    void keep(uint32_t temporary, int32_t value)
+    {
+        const uint32_t at = (temporary + dec_) & 127;
+
+        temp_[at] = temp_[at + 128] = value;
+    }
 
     Step steps_[128] = {};
     Op ops_[128] = {};
     uint32_t op_count_ = 0;
-    int16_t coef_[128] = {};
+    int16_t coef_[128] = {}; /* their 13 bits */
     uint16_t madrs_[64] = {};
-    int32_t temp_[128] = {};
+    /* the 128 temporaries, and for run_known the same again, so that 128 from
+     * any place lie in a row */
+    int32_t temp_[256] = {};
     int32_t mems_[32] = {};
     int32_t mixs_[16] = {};
     uint16_t ring_[RING] = {};

@@ -793,7 +793,8 @@ $(NATIVE)/sound/dsp_program.inc: engine/tools/dsp_program.py $(NATIVE_VITA_BANKS
 	$(Q)mkdir -p $(@D)
 	$(Q)$(python_cmd) engine/tools/dsp_program.py $@ $(NATIVE_VITA_BANKS)
 $(NATIVE)/sound/dsp.o: $(NATIVE)/sound/dsp_program.inc
-$(NATIVE)/sound/dsp.o: private NATIVE_VITA_PROGRAM := -DPC_DSP_PROGRAM='"$(abspath $(NATIVE)/sound/dsp_program.inc)"'
+# scheduled before its registers are chosen, its one long stretch of code pulls its loads ahead, and spills them
+$(NATIVE)/sound/dsp.o: private NATIVE_VITA_PROGRAM := -DPC_DSP_PROGRAM='"$(abspath $(NATIVE)/sound/dsp_program.inc)"' -fno-schedule-insns
 $(NATIVE)/sound/sound.o $(NATIVE)/sound/dsp.o: $(NATIVE)/sound/%.o: engine/pc/%.cpp
 $(NATIVE_VITA_SOUND): engine/vita/audio.h engine/pc/sound.h engine/pc/dsp.h $(wildcard engine/include/*.h) $(NATIVE_MK)
 	@$(call status,cc,$@)

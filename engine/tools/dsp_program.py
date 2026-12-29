@@ -33,65 +33,108 @@ def programs(data):
                 yield bank[image + STEPS:image + IMAGE]
 
 
-def step_code(i, w0, w1, w2, w3):
-    """One step's C++. its names are dsp.cpp's Step's."""
-    def bit(w, n):
-        return w >> n & 1
+def fields(step):
+    """A step's fields, by the names of dsp.cpp's Step's, from its four words."""
+    w0, w1, w2, w3 = step
+    wide = {"tra": w0 >> 9 & 0x7F, "twa": w0 >> 1 & 0x7F, "ysel": w1 >> 13 & 3, "ira": w1 >> 7 & 0x3F,
+            "iwa": w1 >> 1 & 0x1F, "ewa": w2 >> 8 & 15, "shift": w2 >> 4 & 3, "masa": w3 >> 9 & 0x3F}
+    bits = {"twt": w0 >> 8, "xsel": w1 >> 15, "iwt": w1 >> 6, "table": w2 >> 15, "mwt": w2 >> 14, "mrd": w2 >> 13,
+            "ewt": w2 >> 12, "adrl": w2 >> 7, "frcl": w2 >> 6, "yrl": w2 >> 3, "negb": w2 >> 2, "zero": w2 >> 1,
+            "bsel": w2, "nofl": w3 >> 15, "adreb": w3 >> 8, "nxadr": w3 >> 7}
+    return wide | {name: value & 1 for name, value in bits.items()}
 
+
+def kept(steps):
+    """The temporaries and the mems that a later sample reads as this one leaves them.
+
+    A temporary is one address further on in each sample, until a sample writes there. The mems stay where they are."""
+    early, written = set(), set()
+    mems_early, mems_written = set(), set()
+    for s in steps:
+        if s["iwt"]:
+            mems_written.add(s["iwa"])
+        if s["ira"] < 0x20 and s["ira"] not in mems_written:
+            mems_early.add(s["ira"])
+        if s["tra"] not in written:
+            early.add(s["tra"])
+        if s["twt"]:
+            written.add(s["twa"])
+    temps = set()
+    for a in written:
+        for k in range(1, 129):
+            at = (a + k) % 128
+            if at in early:
+                temps.add(a)
+            if at in early or at in written:
+                break
+    return temps, mems_written & mems_early
+
+
+def step_code(i, s, written, mems_written):
+    """One step's C++. written and mems_written are what the steps before it wrote, and it adds its own."""
     out = []
-    ira, iwa, shift = w1 >> 7 & 0x3F, w1 >> 1 & 0x1F, w2 >> 4 & 3
-    if bit(w1, 6):
-        out.append(f"mems[{iwa}] = memval;")
+    if s["iwt"]:
+        out.append(f"m{s['iwa']} = memval;")
+        mems_written.add(s["iwa"])
+    ira = s["ira"]
     if ira < 0x20:
-        out.append(f"inputs = mems[{ira}];")
-    elif ira < 0x30:
-        out.append(f"inputs = mixs[{ira - 0x20}];")
+        inputs = f"m{ira}" if ira in mems_written else f"mems_[{ira}]"
     else:
-        out.append("inputs = 0;")
-    out.append(f"temp = temp_[({w0 >> 9 & 0x7F} + dec_) & 127];")
-    doubled = "acc * 2" if shift in (1, 2) else "acc"
-    out.append(f"shifted = {'clamp24' if shift < 2 else 'sign24'}({doubled});")
-    b = "0" if bit(w2, 1) else "acc" if bit(w2, 0) else "temp"
-    x = "inputs" if bit(w1, 15) else "temp"
-    y = ("frc", f"coef_[{i}] >> 3", "yreg >> 11 & 0x1fff", "yreg >> 4 & 0xfff")[w1 >> 13 & 3]
-    out.append(f"acc = sum({x}, {y}, {'-' if bit(w2, 2) else ''}{b});")
-    if bit(w2, 3):
-        out.append("yreg = inputs;")
-    if bit(w0, 8):
-        out.append(f"temp_[({w0 >> 1 & 0x7F} + dec_) & 127] = shifted;")
-    if bit(w2, 6):
-        out.append("frc = shifted & 0xfff;" if shift == 3 else "frc = shifted >> 11 & 0x1fff;")
-    table, mwt, mrd, nofl = bit(w2, 15), bit(w2, 14), bit(w2, 13), bit(w3, 15)
-    if mwt or mrd:
-        parts = [f"madrs_[{w3 >> 9 & 0x3F}]"] + ([] if table else ["dec_"]) + (["(adrs & 0xfff)"] if bit(w3, 8) else []) + \
-            (["1U"] if bit(w3, 7) else [])
-        out.append(f"at = ({' + '.join(parts)}) & {'(RING - 1)' if table else 'ring_mask_'};")
-        if mrd:
-            out.append("memval = sign24(ring_[at] << 8);" if nofl else "memval = unpack(ring_[at]);")
-        if mwt:
-            out.append("ring_[at] = static_cast<uint16_t>(shifted >> 8);" if nofl else "ring_[at] = pack(shifted);")
-    if bit(w2, 7):
-        out.append(f"adrs = static_cast<uint32_t>({'shifted >> 12 & 0xfff' if shift == 3 else 'inputs >> 16'});")
-    if bit(w2, 12):
-        out.append(f"heard[{w2 >> 8 & 15}] += shifted >> 8;")
+        inputs = f"mixs[{ira - 0x20}]" if ira < 0x30 else "0"
+    temp = f"t{s['tra']}" if s["tra"] in written else f"temps[{s['tra']}]"
+    if s["twt"] or s["frcl"] or s["mwt"] or s["ewt"] or (s["adrl"] and s["shift"] == 3):
+        doubled = "sign26(acc) * 2" if s["shift"] in (1, 2) else "sign26(acc)"
+        out.append(f"shifted = {'clamp24' if s['shift'] < 2 else 'sign24'}({doubled});")
+    b = "0" if s["zero"] else "acc" if s["bsel"] else temp
+    x = inputs if s["xsel"] else temp
+    y = ("sign13(frc)", f"coef_[{i}]", "sign13(yreg >> 11)", "yreg >> 4 & 0xfff")[s["ysel"]]
+    out.append(f"acc = sum({x}, {y}, {b}, {'true' if s['negb'] else 'false'});")
+    if s["yrl"]:
+        out.append(f"yreg = {inputs};")
+    if s["twt"]:
+        out.append(f"t{s['twa']} = shifted;")
+        written.add(s["twa"])
+    if s["frcl"]:
+        out.append("frc = shifted & 0xfff;" if s["shift"] == 3 else "frc = shifted >> 11 & 0x1fff;")
+    if s["mwt"] or s["mrd"]:
+        parts = [f"madrs_[{s['masa']}]"] + ([] if s["table"] else ["dec"]) + \
+            (["(adrs & 0xfff)"] if s["adreb"] else []) + (["1U"] if s["nxadr"] else [])
+        out.append(f"at = ({' + '.join(parts)}) & {'(RING - 1)' if s['table'] else 'mask'};")
+        if s["mrd"]:
+            out.append("memval = sign24(ring[at] << 8);" if s["nofl"] else "memval = unpack(ring[at]);")
+        if s["mwt"]:
+            out.append("ring[at] = static_cast<uint16_t>(shifted >> 8);" if s["nofl"] else
+                       "ring[at] = pack(shifted);")
+    if s["adrl"]:
+        out.append(f"adrs = static_cast<uint32_t>({'shifted >> 12 & 0xfff' if s['shift'] == 3 else inputs + ' >> 16'});")
+    if s["ewt"]:
+        out.append(f"outputs[{s['ewa']}] += shifted >> 8;")
     return "    /* %d */ " % i + " ".join(out)
 
 
-def code(steps):
+def code(image):
+    """The C++ for the steps' bytes. what one step leaves for another of the same sample is a variable, so only what
+    a later sample reads is stored."""
+    steps = [fields([word(image, 16 * i + 4 * j) & 0xFFFF for j in range(4)]) for i in range(128)]
+    temps, mems = kept(steps)
+    written, mems_written = set(), set()
+    body = [step_code(i, s, written, mems_written) for i, s in enumerate(steps)]
+    names = [f"t{n}" for n in sorted(written)] + [f"m{n}" for n in sorted(mems_written)]
     lines = ["/* engine/tools/dsp_program.py made this from the disc's sound banks */",
-             "const uint8_t KNOWN_STEPS[%d] = {%s};" % (STEPS_BYTES, ",".join(str(b) for b in steps)),
+             "const uint8_t KNOWN_STEPS[%d] = {%s};" % (STEPS_BYTES, ",".join(str(b) for b in image)),
              "}  // namespace", "void Dsp::run_known(int32_t outputs[16])", "{",
-             "    int32_t acc = 0, frc = 0, yreg = 0, memval = 0, inputs, temp, shifted;",
-             "    int32_t mems[32], mixs[16], heard[16] = {};", "    uint32_t adrs = 0, at;", "    (void)at, (void)adrs;",
-             "    memcpy(mems, mems_, sizeof mems);",
-             "    for (int i = 0; i < 16; i++) {",
-             "        int32_t m = mixs_[i];",
-             "        mixs[i] = (m > 0x7ffff ? 0x7ffff : m < -0x80000 ? -0x80000 : m) * 16;", "    }"]
-    for i in range(128):
-        lines.append(step_code(i, *(word(steps, 16 * i + 4 * j) & 0xFFFF for j in range(4))))
-    lines += ["    (void)acc, (void)yreg, (void)frc, (void)shifted, (void)memval, (void)inputs, (void)temp;",
-              "    memcpy(mems_, mems, sizeof mems);", "    memcpy(outputs, heard, sizeof heard);", "    dec_--;",
-              "    memset(mixs_, 0, sizeof mixs_);", "}", "namespace {"]
+             "    int32_t acc = 0, frc = 0, yreg = 0, memval = 0, shifted = 0, mixs[16];",
+             "    uint32_t adrs = 0, at = 0;", "    const uint32_t dec = dec_, mask = ring_mask_;",
+             "    uint16_t *const ring = ring_;", "    const int32_t *const temps = temp_ + (dec & 127);"]
+    lines += [f"    int32_t {name} = 0;" for name in names]
+    lines += ["    for (int i = 0; i < 16; i++) {",
+              "        int32_t m = mixs_[i];",
+              "        mixs[i] = (m > 0x7ffff ? 0x7ffff : m < -0x80000 ? -0x80000 : m) * 16;", "    }"]
+    lines += body
+    lines += [f"    keep({n}, t{n});" for n in sorted(temps)] + [f"    mems_[{n}] = m{n};" for n in sorted(mems)]
+    lines += ["    " + " ".join(f"(void){name};" for name in ["acc", "frc", "yreg", "memval", "shifted", "adrs", "at",
+                                                               "mask", "ring", "temps", *names]),
+              "    dec_--;", "    memset(mixs_, 0, sizeof mixs_);", "}", "namespace {"]
     return "\n".join(lines) + "\n"
 
 
