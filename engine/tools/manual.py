@@ -1,4 +1,4 @@
-"""The guide the Vita opens from the game's LiveArea page: eight pictures in each language, drawn here from the text in
+"""The guide the Vita opens from the game's LiveArea page: nine pictures in each language, drawn here from the text in
 translations/ (translations.py). They hold nothing of the disc or of the publisher's art, so they are kept in the tree
 (engine/vita/manual) and go into the kit.
 
@@ -145,7 +145,7 @@ def welcome(p):
     p.lines(*p.words['welcome'])
     p.y += 10
     for i, title in enumerate(p.words['titles'][1:], 2):
-        y = p.y + (i - 2) * 37
+        y = p.y + (i - 2) * 33
         p.text(LEFT + 24, y, str(i), TEXT, ACCENT, True, 'ma')
         p.text(LEFT + 60, y, title)
     p.text(LEFT, 446, p.words['since'], SMALL, SOFT)
@@ -226,6 +226,10 @@ def changing(p):
     p.lines(w['changing note'], colour=SOFT)
 
 
+def vmu(p):
+    p.parts('vmu')
+
+
 def saves(p):
     w = p.words
     p.box((LEFT, p.y, RIGHT, p.y + 164), BOX, LINE)
@@ -254,7 +258,7 @@ def problems(p):
     p.parts('problems', 10)
 
 
-DRAWN = (welcome, controls, settings, picture, changing, saves, damaged, problems)
+DRAWN = (welcome, controls, settings, picture, changing, vmu, saves, damaged, problems)
 
 
 def make(out):

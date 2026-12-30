@@ -30,6 +30,8 @@ This project isn't affiliated with or endorsed by SEGA.
 - LiveArea pictures made from your disc's own art, and a short guide (the book
   button on the LiveArea page)
 - Backups of your save, in the settings menu
+- Your Chao's numbers in the gardens, the VMU's picture in play, and
+  **Chao Adventure**, the VMU's minigame, from your own disc
 
 ## What you need
 
@@ -122,6 +124,9 @@ movies.
 |---|---|
 | Aspect ratio | 4:3 (original), 16:9 |
 | Frame rate | 30 fps (original), 60 fps |
+| Chao stats | On, Off: the numbers of the Chao you hold or stand near |
+| VMU screen | Off, On: the picture the game draws on the controller's memory card |
+| VMU colors | Original, Black and white, and six palettes like a Game Boy Color's |
 
 Menus, movies and attract demos always show 4:3, as on the Dreamcast.
 
@@ -152,6 +157,11 @@ writes and you can also edit by hand:
     [video]
     aspect = 16:9        ; 4:3 (original) or 16:9
     fps = 30             ; 30 (original) or 60
+
+    [hud]
+    chao_stats = on      ; on or off
+    vmu = off            ; on or off
+    vmu_colors = lcd     ; lcd, mono, brown, red, blue, green, pastel, night
 
     [graphics]
     filter = slot-mask   ; off, trinitron, slot-mask, shadow-mask or sharp
@@ -187,6 +197,25 @@ first. The line under the list tells the emblems and play time of the three
 files in the chosen one. "Automatic: previous save" is the copy the game keeps
 itself: you can switch to it, but not rename or delete it. Names are typed on
 the Vita's keyboard, in English, with up to 24 letters.
+
+## The VMU
+
+On the Dreamcast, a Chao could travel in the memory card, the VMU, and play
+**Chao Adventure** on its little screen. It is also the place to name a Chao.
+
+1. In a Chao Garden, carry a Chao to the machine that sends it to the VMU, and
+   choose the first slot. The minigame goes onto the memory card with it, which
+   takes 128 free blocks.
+2. Close the game, and tap the VMU on its LiveArea page.
+3. Play. The D-pad is the VMU's, Cross is A and Circle is B, Select puts it to
+   sleep, Start closes it and Triangle changes the colors. Hold Cross and Circle
+   together at the title.
+4. To bring the Chao back, press the same machine's button in the garden with
+   empty hands.
+
+The VMU uses the game's own save and keeps each change as the game does, with
+the save before it as `card.bin.old`. No VMU BIOS is needed. Linking two VMUs
+isn't planned, so **Mating** and **Battle** only ask for a connection.
 
 ## Files on the Vita
 
@@ -265,6 +294,15 @@ The port stands on these projects. Thank you to everyone behind them.
   framework kubridge runs in
 - [pl_mpeg](https://github.com/phoboslab/pl_mpeg) by phoboslab: the movies'
   MPEG-1 decoder (MIT)
+- [libevmu](https://github.com/gyrovorbis/libevmu) by Falco Girgis: the VMU
+  emulator, in the plain C form made for
+  [PSP2DC](https://github.com/pleft/PSP2DC) by pleft and
+  [VMZero](https://github.com/bjmc/vmzero) by Brendan
+  McCollam (MIT, [license](../engine/vmu/LICENSE))
+- [SameBoy](https://github.com/LIJI32/SameBoy) by Lior Halphon: where the Game
+  Boy Color's palettes were checked
+- [Open Sans](https://fonts.google.com/specimen/Open+Sans) by Steve Matteson:
+  the letters of the Chao's numbers (SIL Open Font License 1.1)
 - [crt-lottes and CRTS](https://github.com/libretro/glsl-shaders/tree/master/crt/shaders)
   by Timothy Lottes: the Trinitron, Slot mask and Shadow mask screen filters
   (public domain)

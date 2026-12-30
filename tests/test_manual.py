@@ -13,7 +13,7 @@ sys.path[:0] = [str(ROOT / 'engine/tools'), str(ROOT / 'tools/maker'), str(ROOT 
 import translations  # noqa: E402
 
 PAGES = ROOT / 'engine/vita/manual'
-EACH = [PAGES / folder / f'{n:03d}.png' for folder, _ in translations.folders(translations.load()) for n in range(1, 9)]
+EACH = [PAGES / folder / f'{n:03d}.png' for folder, _ in translations.folders(translations.load()) for n in range(1, 10)]
 NAMES = [f'sce_sys/manual/{path.relative_to(PAGES).as_posix()}' for path in EACH]
 
 try:

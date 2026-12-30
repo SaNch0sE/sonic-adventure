@@ -27,6 +27,7 @@ That C still expects a Dreamcast around it: 16 MB of memory at a fixed address, 
 | The AICA sound chip and its driver | A software mixer | [Sound](sound-and-movies.md) |
 | A GD-ROM | The player's own disc image | [`image.c`](../../engine/vita/image.c), [`gdfs.c`](../../engine/native/gdfs.c) |
 | A VMU | A 128 KB file, `card.bin` | [`card.c`](../../engine/native/card.c) |
+| The VMU's screen, and the minigame in it | Panels over the picture, and an emulator that runs in the game's place | [`hud_draw.c`](../../engine/vita/hud_draw.c), [`vmu_play.c`](../../engine/vita/vmu_play.c) |
 | A controller | The Vita's buttons and sticks | [`pad.c`](../../engine/vita/pad.c) |
 
 The Vita suits this well. Both machines are little-endian with 32-bit pointers, so the game's structures and the disc's data keep their exact layout. The 64-bit PC build has to work around that. The Vita's GPU is also a PowerVR, a later relative of the Dreamcast's, and it reads the same 16-bit texture formats in the same scrambled order.
