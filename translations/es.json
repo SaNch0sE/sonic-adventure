@@ -19,6 +19,8 @@
     {"en": "Run", "to": "Correr"},
     {"en": "Power", "to": "Fuerza"},
     {"en": "Health", "to": "Salud"},
+    {"en": "No name", "to": "Sin nombre"},
+    {"en": "Likes", "to": "Le gusta"},
     {"en": "Chao stats", "to": "Datos del Chao"},
     {"en": "VMU screen", "to": "Pantalla VMU"},
     {"en": "VMU colors", "to": "Colores VMU"},

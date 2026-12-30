@@ -337,6 +337,18 @@ engine-chao-stats: build/engine/tests/chao_stats
 	@$(call status,chao,the held Chao or the nearest one$(comma) and its numbers)
 .PHONY: engine-chao-stats
 
+# the panels over the game, engine/sa1/hud_page.c, with each language's words
+build/engine/tests/hud_page: engine/tests/hud_page.c engine/sa1/hud_page.c engine/sa1/hud_page.h engine/sa1/hud_font.h \
+		engine/sa1/words.c engine/sa1/words.h engine/sa1/words_table.h engine/sa1/chao_stats.h engine/engine.mk $(ENGINE_CLANG)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -g -Wall -Wextra -Werror -Iengine/sa1 -Iengine/include -Iengine/native -o $@ $< \
+		engine/sa1/hud_page.c engine/sa1/words.c
+engine-test: engine-hud-page
+engine-hud-page: build/engine/tests/hud_page
+	$(Q)build/engine/tests/hud_page
+	@$(call status,hud,the panels over the game$(comma) in each language)
+.PHONY: engine-hud-page
+
 # the list of E-102's targets, src/object/target.c, on a host, as above.
 # tests/test_targets.py compiles it by the same flags for make test
 build/engine/tests/targets: engine/tests/targets.c src/object/target.c $(NATIVE_PRELUDE) engine/engine.mk $(ENGINE_CLANG)
