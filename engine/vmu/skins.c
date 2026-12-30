@@ -134,8 +134,8 @@ static const struct skin gray = {
 #define SILVER RGB(0xd8, 0xd8, 0xda)
 
 /* with the shoulder buttons, the shell alone, and the glass */
-static const struct outline violet_all = {5, {{16, 15, 10}, {528, 15, 10}, {526, 758, 46}, {272, 786, 206}, {18, 758, 46}}};
-static const struct outline violet_shell = {9, {{15, 40, 8}, {120, 38, 12}, {146, 13, 12}, {398, 13, 12}, {424, 38, 12}, {529, 40, 8}, {526, 758, 46}, {272, 786, 206}, {18, 758, 46}}};
+static const struct outline violet_all = {7, {{16, 15, 10}, {528, 15, 10}, {526, 694, 26}, {432, 766, 46}, {272, 780, 110}, {112, 766, 46}, {18, 694, 26}}};
+static const struct outline violet_shell = {11, {{15, 40, 8}, {120, 38, 12}, {146, 13, 12}, {398, 13, 12}, {424, 38, 12}, {529, 40, 8}, {526, 694, 26}, {432, 766, 46}, {272, 780, 110}, {112, 766, 46}, {18, 694, 26}}};
 static const struct outline violet_glass = {5, {{48, 82, 16}, {496, 82, 16}, {490, 420, 36}, {272, 450, 180}, {54, 420, 36}}};
 static const struct skin violet = {
     .screen_x = 80, .screen_y = 106, .zoom = 8,
@@ -163,11 +163,11 @@ static const struct skin violet = {
               {PART_WORDS, VIOLET_LIT, {478, 492, 0, 0}, "POWER"},
               {PART_PILL, VIOLET_LOW, {212, 726, 246, 716, 13}}, /* the beds of the two small ones */
               {PART_PILL, VIOLET_LOW, {212, 690, 246, 680, 13}},
-              {PART_BOX, VIOLET_EDGE, {382, 690, 472, 695, 2}}, /* the slots of its sound */
-              {PART_BOX, VIOLET_EDGE, {380, 702, 470, 707, 2}},
-              {PART_BOX, VIOLET_EDGE, {378, 714, 468, 719, 2}},
-              {PART_BOX, VIOLET_EDGE, {376, 726, 466, 731, 2}},
-              {PART_BOX, VIOLET_EDGE, {374, 738, 464, 743, 2}}},
+              {PART_BOX, VIOLET_EDGE, {368, 664, 458, 669, 2}}, /* the slots of its sound */
+              {PART_BOX, VIOLET_EDGE, {366, 676, 456, 681, 2}},
+              {PART_BOX, VIOLET_EDGE, {364, 688, 454, 693, 2}},
+              {PART_BOX, VIOLET_EDGE, {362, 700, 452, 705, 2}},
+              {PART_BOX, VIOLET_EDGE, {360, 712, 450, 717, 2}}},
     .pad = {142, 566, 76, 26, PALE, PALE_EDGE, 0},
     .print = VIOLET_LIT,
     .big = {PALE, PALE_EDGE},
@@ -379,8 +379,8 @@ static const struct skin gray_side = {
                 {150, 385, 9, 22, VMU_BTN_SLEEP, "SLEEP"}}};
 
 /* the indigo one, as it was held */
-static const struct outline violet_side_all = {7, {{10, 22, 10}, {200, 12, 12}, {760, 12, 12}, {950, 22, 10}, {956, 520, 46}, {480, 546, 400}, {4, 520, 46}}};
-static const struct outline violet_side_shell = {9, {{9, 48, 8}, {190, 40, 14}, {236, 11, 14}, {724, 11, 14}, {770, 40, 14}, {951, 48, 8}, {956, 520, 46}, {480, 546, 400}, {4, 520, 46}}};
+static const struct outline violet_side_all = {9, {{10, 22, 10}, {200, 12, 12}, {760, 12, 12}, {950, 22, 10}, {954, 452, 26}, {738, 528, 70}, {480, 540, 180}, {222, 528, 70}, {6, 452, 26}}};
+static const struct outline violet_side_shell = {11, {{9, 48, 8}, {190, 40, 14}, {236, 11, 14}, {724, 11, 14}, {770, 40, 14}, {951, 48, 8}, {954, 452, 26}, {738, 528, 70}, {480, 540, 180}, {222, 528, 70}, {6, 452, 26}}};
 static const struct outline violet_side_glass = {5, {{224, 46, 16}, {736, 46, 16}, {726, 420, 36}, {480, 446, 205}, {234, 420, 36}}};
 static const struct skin violet_side = {
     .screen_x = 264, .screen_y = 76, .zoom = 9,
