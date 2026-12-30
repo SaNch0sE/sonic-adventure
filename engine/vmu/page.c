@@ -807,9 +807,6 @@ unsigned page_touched(struct page_kind kind, int x, int y)
     if (!body) {
         return !kind.upright && x > TURN_X - 62 && y > TURN_STANDING - 46 && y < TURN_STANDING + 46 ? PAGE_TURN : 0;
     }
-    if (!kind.upright) {
-        return 0;
-    }
     for (int i = 4; page_spot(kind, i, &spot); i++) {
         const int dx = x - spot.x, dy = y - spot.y, r = spot.r + FINGER;
 

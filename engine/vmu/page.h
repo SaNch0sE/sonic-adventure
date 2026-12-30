@@ -37,8 +37,7 @@ struct page_spot {
 };
 int page_spot(struct page_kind kind, int i, struct page_spot *out);
 
-/* what a finger at x, y touches: the VMU's buttons (VMU_BTN_* of vmu_core.h), or one of the port's own. the body's own
- * buttons are for the thumbs of an upright Vita: sideways they are a picture */
+/* what a finger at x, y touches: the VMU's buttons (VMU_BTN_* of vmu_core.h), or one of the port's own. */
 #define PAGE_TURN 0x100
 #define PAGE_SKIN 0x200
 #define PAGE_COLORS 0x400

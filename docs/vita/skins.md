@@ -49,7 +49,7 @@ Two things can follow a button: `slant LENGTH` makes it long and slanted, and `l
 
 `buttons shiny` or `buttons soft` chooses how they catch the light.
 
-The buttons have to lie apart from each other and off the screen. Upright they end above 790, and sideways above 464, where the hints begin. Sideways they are only a picture: they light up with the Vita's own buttons, and touch does nothing.
+The buttons have to lie apart from each other and off the screen. Upright they end above 790, and sideways above 464, where the hints begin. They work by touch both ways, and light up with the Vita's own buttons too.
 
 ## Shapes
 
