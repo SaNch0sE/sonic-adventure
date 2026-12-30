@@ -12,7 +12,7 @@
 #define SCREEN_W 960
 #define SCREEN_H 544
 #define SLOTS 4 /* as many as the pictures the GPU may still read: a change goes to the next one */
-#define PAPER 150 /* how solid the VMU's unlit pixels are over a picture */
+#define SCREEN_FOOT(bars) ((bars) < HUD_PAGE_W ? 120 + 3 * VMU_H : 150 + 2 * VMU_H) /* of the VMU's screen in its own place */
 
 /* vita2d's own, which its header leaves out: the program of a plain texture */
 extern SceGxmVertexProgram *_vita2d_textureVertexProgram;
@@ -33,8 +33,7 @@ static struct {
 static struct chao_stats page_chao;
 static struct {
     uint32_t count;
-    int color;
-    unsigned paper;
+    int color, visible;
 } screen_of;
 
 static void texture_of(SceGxmTexture *t, const void *at, int width, int height)
@@ -89,19 +88,19 @@ static void pages(const struct chao_stats *chao)
     page_chao = *chao;
 }
 
-static void screen(const struct hud_view *view, unsigned paper)
+static void screen(const struct hud_view *view, int visible)
 {
     static uint32_t made[VMU_W * VMU_H];
 
-    if (piece[SCREEN].at >= 0 && view->count == screen_of.count && view->color == screen_of.color &&
-        paper == screen_of.paper) {
+    if (piece[SCREEN].at >= 0 && view->count == screen_of.count && view->choice.color == screen_of.color &&
+        visible == screen_of.visible) {
         return;
     }
-    vmu_paint(view->picture, view->color, paper, made);
+    vmu_paint(view->picture, view->choice.color, visible, made);
     memcpy(slots[next(SCREEN)].screen, made, sizeof made);
     screen_of.count = view->count;
-    screen_of.color = view->color;
-    screen_of.paper = paper;
+    screen_of.color = view->choice.color;
+    screen_of.visible = visible;
 }
 
 static void lay(int which, float x, float y, float width, float height, void *(*room)(uint32_t bytes))
@@ -130,9 +129,7 @@ int hud_view_draw(const struct hud_view *view, float width, void *(*room)(uint32
     /* the middle of a bar in 4:3, and near the side in 16:9 */
     const float left = wide ? 20.0F : (float)((bars - HUD_PAGE_W) / 2);
     const float right = SCREEN_W - left - HUD_PAGE_W;
-    const int zoom = wide ? 3 : 2;
-    const float screen_w = (float)(VMU_W * zoom), screen_h = (float)(VMU_H * zoom);
-    const float screen_y = wide ? 120.0F : 150.0F;
+    const struct vmu_place at = vmu_place_of(&view->choice, (int)width);
     SceGxmContext *c = vita2d_get_context();
 
     if (!view->stats && !view->vmu) {
@@ -145,7 +142,7 @@ int hud_view_draw(const struct hud_view *view, float width, void *(*room)(uint32
         pages(&view->chao);
     }
     if (view->vmu) {
-        screen(view, wide ? PAPER : 255);
+        screen(view, vmu_visible_of(&view->choice, (int)width));
     }
     sceGxmSetViewport(c, SCREEN_W / 2.0F, SCREEN_W / 2.0F, SCREEN_H / 2.0F, -SCREEN_H / 2.0F, 0.5F, 0.5F);
     sceGxmSetRegionClip(c, SCE_GXM_REGION_CLIP_OUTSIDE, 0, 0, SCREEN_W - 1, SCREEN_H - 1);
@@ -156,10 +153,10 @@ int hud_view_draw(const struct hud_view *view, float width, void *(*room)(uint32
     sceGxmSetFragmentProgram(c, _vita2d_textureFragmentProgram);
     if (view->stats) {
         lay(SKILLS, left, 150.0F, HUD_PAGE_W, HUD_PAGE_H, room);
-        lay(LIKES, right, screen_y + screen_h + 12.0F, HUD_PAGE_W, HUD_PAGE_H, room);
+        lay(LIKES, right, (float)SCREEN_FOOT(bars) + 12.0F, HUD_PAGE_W, HUD_PAGE_H, room);
     }
     if (view->vmu) {
-        lay(SCREEN, wide ? SCREEN_W - left - screen_w : right + (HUD_PAGE_W - screen_w) / 2, screen_y, screen_w, screen_h, room);
+        lay(SCREEN, (float)at.x, (float)at.y, (float)(VMU_W * at.zoom), (float)(VMU_H * at.zoom), room);
     }
     return 1;
 }

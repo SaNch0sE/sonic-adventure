@@ -7,6 +7,9 @@
 
 #include "event/play.h"
 #include "main.h"
+#include "panel.h"
+
+static struct hud_view last; /* of play, for hud_view_held */
 
 /* in an area's play. a scene, a menu and a movie have nothing over them */
 static int in_play(void)
@@ -29,9 +32,47 @@ void hud_view_take(struct hud_view *out)
      * update on, blank at first */
     out->vmu = play && (port_hud.vmu || out->stats);
     port_vmu_shown = out->vmu;
-    if (out->vmu) {
-        out->color = port_hud.color;
-        out->count = count;
-        memcpy(out->picture, picture, sizeof out->picture);
+    out->choice = port_hud;
+    out->count = count;
+    memcpy(out->picture, picture, sizeof out->picture);
+    if (sa1_panel_opening()) {
+        out->stats = out->vmu = 0; /* the panel puts them on the frozen picture itself */
+    } else {
+        last = *out;
+    }
+}
+
+/* the letters VMU in a frame, a bit a pixel, for a screen the game has drawn nothing on */
+static void sample(uint8_t out[VMU_BYTES])
+{
+    static const char *const rows[] = {"#...#.#...#.#...#", "#...#.##.##.#...#", "#...#.#.#.#.#...#", "#...#.#...#.#...#",
+                                       "#...#.#...#.#...#", ".#.#..#...#.#...#", "..#...#...#..###."};
+
+    memset(out, 0, VMU_BYTES);
+    for (int y = 0; y < VMU_H; y++) {
+        for (int x = 0; x < VMU_W; x++) {
+            const int row = (y - 9) / 2, column = (x - 7) / 2;
+            const int letter = y >= 9 && row < 7 && x >= 7 && column < 17 && rows[row][column] == '#';
+            const int edge = ((x == 2 || x == VMU_W - 3) && y >= 2 && y < VMU_H - 2) ||
+                             ((y == 2 || y == VMU_H - 3) && x >= 2 && x < VMU_W - 2);
+
+            if (letter || edge) {
+                out[(y * VMU_W + x) / 8] |= (uint8_t)(0x80 >> x % 8);
+            }
+        }
+    }
+}
+
+void hud_view_held(struct hud_view *out, const struct hud_choice *choice, int always)
+{
+    static const uint8_t blank[VMU_BYTES];
+
+    *out = last;
+    out->choice = *choice;
+    out->stats = last.stats && choice->stats;
+    out->vmu = always || choice->vmu || out->stats;
+    if (!memcmp(out->picture, blank, sizeof blank)) {
+        sample(out->picture);
+        out->count = ~0U;
     }
 }

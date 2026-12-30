@@ -107,7 +107,7 @@ static void color_save(const char *path, int color)
 
     if (path) {
         settings_ini_load(path, &now);
-        now.hud.color = color;
+        now.hud.color = (int16_t)color;
         fprintf(stderr, "vmu: colors %s, %s\n", vmu_color_key(color), settings_ini_save(path, &now) ? "saved" : "not saved");
     }
 }
@@ -202,7 +202,7 @@ int vmu_play(const char *card, const char *settings, int seconds)
         longest = took > longest ? took : longest;
         if (shown != color || memcmp(picture, last, sizeof last) != 0) {
             vita2d_wait_rendering_done();
-            vmu_paint(picture, color, 255, pixels);
+            vmu_paint(picture, color, 100, pixels);
             copy_rows(screen, pixels, VMU_W, VMU_H);
             memcpy(last, picture, sizeof last);
             shown = color;

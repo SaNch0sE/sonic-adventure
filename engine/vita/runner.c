@@ -1044,6 +1044,7 @@ static int run(SceSize size, void *unused)
         if (native_picture_sink == gxm_picture) {
             native_panel_draw = gxm_hold_show;
             native_panel_graphics = 1;
+            native_touch = vita_touch;
             sa1_name_ask = keyboard_ask;
             sa1_name_poll = keyboard_poll;
             sa1_restart = restart;

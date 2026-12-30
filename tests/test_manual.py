@@ -63,7 +63,7 @@ class Manual(unittest.TestCase):
                 return [menus.get(name) or name for name in english]
             with self.subTest(code):
                 self.assertEqual([words['settings']], named('Settings'))
-                self.assertEqual([name for name, _ in words['tabs']], named('Display', 'Graphics', 'Controls', 'Saves'))
+                self.assertEqual([name for name, _ in words['tabs']], named('Display', 'Graphics', 'Controls', 'VMU', 'Saves'))
                 self.assertEqual([part[0] for part in words['picture']], named('Aspect ratio', 'Frame rate', 'Screen filter'))
                 self.assertEqual([words[name] for name in ('jump', 'action', 'grab', 'camera left', 'camera right')],
                                  named('Jump', 'Action', 'Grab, zoom', 'Camera left', 'Camera right'))

@@ -165,19 +165,43 @@ static void read_controls(struct controls *c, const struct parsed *k)
     }
 }
 
+/* a value's whole number, or -1 */
+static int whole(const char *from, const char *to)
+{
+    int value = 0;
+
+    if (from == to || to - from > 4)
+        return -1;
+    for (; from < to; from++) {
+        if (*from < '0' || *from > '9')
+            return -1;
+        value = value * 10 + *from - '0';
+    }
+    return value;
+}
+
 /* one [hud] key. another value leaves the default */
 static void read_hud(struct hud_choice *h, const struct parsed *k)
 {
     const int on = name_is(k->vs, k->ve, "on"), off = name_is(k->vs, k->ve, "off");
 
     if (name_is(k->ns, k->ne, "vmu") && (on || off))
-        h->vmu = (signed char)on;
+        h->vmu = (int16_t)on;
     else if (name_is(k->ns, k->ne, "chao_stats") && (on || off))
-        h->stats = (signed char)on;
+        h->stats = (int16_t)on;
     else if (name_is(k->ns, k->ne, "vmu_colors"))
         for (int i = 0; i < VMU_COLORS; i++)
             if (name_is(k->vs, k->ve, vmu_color_key(i)))
-                h->color = (signed char)i;
+                h->color = (int16_t)i;
+    const int number = whole(k->vs, k->ve);
+    if (name_is(k->ns, k->ne, "vmu_visible") && number >= VMU_VISIBLE_LEAST && number <= 100)
+        h->visible = (int16_t)number;
+    else if (name_is(k->ns, k->ne, "vmu_size") && number >= VMU_ZOOM_LEAST && number <= VMU_ZOOM_MOST)
+        h->zoom = (int16_t)number;
+    else if (name_is(k->ns, k->ne, "vmu_x") && number >= 0 && number <= 960)
+        h->x = (int16_t)number;
+    else if (name_is(k->ns, k->ne, "vmu_y") && number >= 0 && number <= 544)
+        h->y = (int16_t)number;
 }
 
 int settings_ini_load(const char *path, struct port_settings *out)
@@ -308,6 +332,14 @@ static void set_int(struct text *t, const char *sect, const char *key, int v)
     set_key(t, sect, key, num);
 }
 
+static void set_auto(struct text *t, const char *key, int given, int v)
+{
+    if (given)
+        set_int(t, "hud", key, v);
+    else
+        set_key(t, "hud", key, "auto");
+}
+
 static void write_settings(struct text *t, const struct port_settings *s)
 {
     char key[64];
@@ -327,6 +359,11 @@ static void write_settings(struct text *t, const struct port_settings *s)
     set_key(t, "hud", "vmu", s->hud.vmu ? "on" : "off");
     set_key(t, "hud", "vmu_colors", vmu_color_key(s->hud.color));
     set_key(t, "hud", "chao_stats", s->hud.stats ? "on" : "off");
+    /* auto: as the port has them, which a later version may better */
+    set_auto(t, "vmu_visible", s->hud.visible, s->hud.visible);
+    set_auto(t, "vmu_size", s->hud.zoom, s->hud.zoom);
+    set_auto(t, "vmu_x", s->hud.zoom, s->hud.x);
+    set_auto(t, "vmu_y", s->hud.zoom, s->hud.y);
 }
 
 int settings_ini_save(const char *path, const struct port_settings *s)

@@ -30,10 +30,46 @@ int main(void)
     CHECK(pdVmsLcdWrite1(PDD_PORT_A1, given) == PDD_LCDERR_OK);
     CHECK(!memcmp(vmu_picture(&after), given, sizeof given) && after == before + 1);
     /* the first pixel is the first byte's highest bit, the last the last byte's lowest */
-    vmu_paint(given, VMU_NIGHT, 255, out);
+    vmu_paint(given, VMU_NIGHT, 100, out);
     CHECK(out[0] == 0xff00deffU && out[1] == 0xff848400U && out[VMU_W * VMU_H - 1] == 0xff00deffU);
-    vmu_paint(given, VMU_MONO, 128, out);
-    CHECK(out[0] == 0xff000000U && out[1] == 0x80ffffffU);
+    vmu_paint(given, VMU_MONO, 60, out);
+    CHECK(out[0] == 0xff000000U && out[1] == 0x99ffffffU);
+    vmu_paint(given, VMU_MONO, 10, out);
+    CHECK(out[0] == 0x7f000000U && out[1] == 0x19ffffffU);
+    /* its own places: beside a 4:3 picture, and over a whole one's right side, half clear */
+    {
+        struct hud_choice h;
+        struct vmu_place at;
+
+        hud_defaults(&h);
+        at = vmu_place_of(&h, 726);
+        CHECK(at.zoom == 2 && at.x >= 843 && at.x + VMU_W * 2 <= 960 && vmu_visible_of(&h, 726) == 100);
+        at = vmu_place_of(&h, 960);
+        CHECK(at.zoom == 3 && at.x == 796 && at.y == 120 && vmu_visible_of(&h, 960) == 60);
+        /* the visibility goes from what is seen, by tens, and never to nothing */
+        vmu_visible_step(&h, 960, 1);
+        CHECK(h.visible == 70);
+        for (int i = 0; i < 12; i++) {
+            vmu_visible_step(&h, 960, -1);
+        }
+        CHECK(h.visible == VMU_VISIBLE_LEAST);
+        /* the player's place, whole on the screen at each size and from each corner */
+        for (int zoom = 0; zoom < 12; zoom++) {
+            for (int corner = 0; corner < 4; corner++) {
+                vmu_put(&h, 960, corner & 1 ? 2000 : -50, corner & 2 ? 2000 : -50, corner == 0);
+                at = vmu_place_of(&h, 960);
+                CHECK(at.x >= 0 && at.y >= 0 && at.x + VMU_W * at.zoom <= 960 && at.y + VMU_H * at.zoom <= 544);
+            }
+        }
+        CHECK(h.zoom == VMU_ZOOM_MOST);
+        for (int i = 0; i < 12; i++) {
+            vmu_put(&h, 960, h.x, h.y, -1);
+        }
+        CHECK(h.zoom == VMU_ZOOM_LEAST);
+        vmu_put(&h, 960, 300, 200, 3);
+        at = vmu_place_of(&h, 960);
+        CHECK(h.zoom == 4 && at.x == 300 - VMU_W * 2 && at.y == 200 - VMU_H * 2);
+    }
     /* each has a name of its own, and an unknown one is the screen's */
     for (int i = 0; i < VMU_COLORS; i++) {
         CHECK(vmu_color_key(i)[0] && vmu_color_label(i)[0] && vmu_pair_of(i).off != vmu_pair_of(i).lit);

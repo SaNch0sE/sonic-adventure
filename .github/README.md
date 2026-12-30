@@ -114,7 +114,7 @@ stick then leaves the camera alone, and only the left stick walks.
 
 Press **Select** on the title, in the menus or in play (play pauses first).
 Up/Down picks a line, Left/Right changes a value, **L** / **R** switch between
-the four tabs, and Circle or Select closes. A change applies as soon as the
+the five tabs, and Circle or Select closes. A change applies as soon as the
 menu closes, with no restart. The menu isn't available during cutscenes and
 movies.
 
@@ -124,9 +124,6 @@ movies.
 |---|---|
 | Aspect ratio | 4:3 (original), 16:9 |
 | Frame rate | 30 fps (original), 60 fps |
-| Chao stats | On, Off: the numbers of the Chao you hold or stand near |
-| VMU screen | Off, On: the picture the game draws on the controller's memory card. A Chao's numbers bring it along in the gardens |
-| VMU colors | Original, Black and white, and six palettes like a Game Boy Color's |
 
 Menus, movies and attract demos always show 4:3, as on the Dreamcast.
 
@@ -162,6 +159,8 @@ writes and you can also edit by hand:
     chao_stats = on      ; on or off
     vmu = off            ; on or off
     vmu_colors = lcd     ; lcd, mono, brown, red, blue, green, pastel, night
+    vmu_visible = auto   ; auto or 10-100
+    vmu_size = auto      ; auto or 1-10, and vmu_x and vmu_y for its middle
 
     [graphics]
     filter = slot-mask   ; off, trinitron, slot-mask, shadow-mask or sharp
@@ -189,6 +188,17 @@ walking, or the D-pad, with the right stick off. Left and right turn it, and up
 and down look around while you stand still or zoom in the Chao garden. A side
 of the right stick that you gave to a button keeps that button. **Reset to
 default** puts everything back.
+
+**VMU**
+
+| Setting | Values |
+|---|---|
+| VMU screen | Off, On: the picture the game draws on the controller's memory card. A Chao's numbers bring it along in the gardens |
+| Colors | Original, Black and white, and six palettes like a Game Boy Color's |
+| Visibility | 10-100 % |
+| Placement | **Cross** hides the menu, and you put the screen where you like: touch to move it (or the D-pad, for a fine touch), **L** makes it smaller and **R** bigger, **Cross** confirms and **Circle** puts it back |
+| Chao stats | On, Off: the numbers of the Chao you hold or stand near |
+| Reset to default | **Cross** puts all of these back |
 
 **Saves**
 

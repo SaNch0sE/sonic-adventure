@@ -19,8 +19,8 @@
  * and the panel then opens only if the stage is paused; else it is refused.
  * the panel closes on Circle or Select, and leaves the game's pause screen up.
  *
- * where native_panel_graphics is set (the Vita), the panel has four tabs,
- * Display, Graphics, Controls and Saves (saves.h), and a development build puts Debug (debug.h) ahead
+ * where native_panel_graphics is set (the Vita), the panel has five tabs,
+ * Display, Graphics, Controls, VMU and Saves (saves.h), and a development build puts Debug (debug.h) ahead
  * of them. it opens on the first, R goes to the next and L back. the game,
  * frozen, never sees those presses. Graphics and Controls edit copies of
  * port_filter and port_controls, which the close keeps where they changed.
@@ -34,12 +34,13 @@
 /* the vsyncs the game runs between its pause and the panel's opening */
 #define PANEL_PAUSE_VSYNCS 30
 #define PANEL_ROWS 8
-#define PANEL_TABS 5
+#define PANEL_TABS 6
 
-enum panel_page { PAGE_DEBUG, PAGE_DISPLAY, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_SAVES };
+enum panel_page { PAGE_DEBUG, PAGE_DISPLAY, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_VMU, PAGE_SAVES };
 
 struct filter_choice;
 struct controls;
+struct hud_choice;
 struct saves_view;
 
 /* what the panel shows: its tabs and the one shown, its rows' labels and
@@ -59,6 +60,8 @@ struct panel_view {
     const struct controls *controls;
     int column;
     const struct saves_view *saves; /* the Saves tab's, in place of the rows */
+    const struct hud_choice *hud; /* the VMU tab's working choice, to show over the picture. null on the others */
+    int placing; /* 1 while the player puts the VMU's screen somewhere: it, its corners and the hint alone show */
     const char *hint;
 };
 
@@ -72,6 +75,10 @@ extern int native_panel_graphics;
 int sa1_panel_vsync(uint32_t port_and_dc_held);
 /* the panel as it stands, for a host to draw */
 const struct panel_view *sa1_panel_view(void);
+/* 1 from Select to the panel's opening: what lies over the game leaves the picture, which the panel then shows clean */
+int sa1_panel_opening(void);
+/* the width of the game's picture on the screen, which the VMU's place goes by. a host sets it */
+extern int native_picture_width;
 /* a host's draw of the frozen picture with the panel over it, at each vsync
  * the panel holds the game. it returns 0 when it cannot draw at all (the
  * host then aborts the panel); a vsync it skips still returns 1. null where

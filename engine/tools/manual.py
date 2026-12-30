@@ -197,8 +197,8 @@ def settings(p):
     x = p.key(x + 8, p.y + 16, 'R')
     p.text(x + 14, p.y, p.words['l r'])
     p.y += 62
-    p.rows(p.words['tabs'], 170)
-    p.y += 14
+    p.rows(p.words['tabs'], 170, 40)
+    p.y += 8
     p.lines(*p.words['settings notes'], colour=SOFT)
 
 

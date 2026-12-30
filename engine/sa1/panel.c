@@ -31,8 +31,9 @@
 
 enum panel_state { PANEL_CLOSED, PANEL_PAUSING, PANEL_OPEN };
 
-/* the last three where native_panel_graphics is set: a PC draws none of them */
-enum { ROW_ASPECT, ROW_RATE, ROW_STATS, ROW_VMU, ROW_VMU_COLORS, DISPLAY_ROWS };
+enum { ROW_ASPECT, ROW_RATE, DISPLAY_ROWS };
+/* the VMU tab's */
+enum { ROW_VMU, ROW_VMU_COLORS, ROW_VMU_VISIBLE, ROW_VMU_PLACE, ROW_STATS, ROW_VMU_RESET, VMU_ROWS };
 
 /* a Graphics row's place in the tab: the filter, a tuning row (its
  * enum filter_row), or the reset */
@@ -47,6 +48,7 @@ static const char *const rates[] = {TR("30 fps (original)"), TR("60 fps")};
 
 int (*native_panel_draw)(const struct panel_view *view);
 int native_panel_graphics;
+int native_picture_width = 960;
 
 static enum panel_state state;
 static enum panel_page pages[PANEL_TABS];
@@ -56,6 +58,9 @@ static int paused;
 static int aspect, aspect_at_open;
 static int fast, fast_at_open;
 static struct hud_choice hud; /* a copy of port_hud */
+/* while the VMU's screen is placed: what it was before, and where the finger holds it from its middle */
+static struct hud_choice before_placing;
+static int touching, grip_x, grip_y;
 /* the Graphics tab's copy of port_filter, and what each of its rows shows */
 static struct filter_choice work;
 /* the Controls tab's copy of port_controls */
@@ -73,7 +78,7 @@ static struct panel_view shown = {
     .title = "Settings",
     .tabs = 1,
     .page = PAGE_DISPLAY,
-    .rows = ROW_STATS,
+    .rows = DISPLAY_ROWS,
     .label = {"Aspect ratio", "Frame rate"},
     .bar = {-1, -1, -1, -1, -1, -1, -1, -1},
     .graphics = &work,
@@ -123,8 +128,9 @@ static void lay_out(void)
                  : shown.page == PAGE_DEBUG  ? DEBUG_ROWS
                  : shown.page == PAGE_CONTROLS ? CONTROLS_ROWS
                  : shown.page == PAGE_SAVES ? 1
-                 : native_panel_graphics    ? DISPLAY_ROWS
-                                             : ROW_STATS;
+                 : shown.page == PAGE_VMU ? VMU_ROWS
+                                          : DISPLAY_ROWS;
+    shown.hud = shown.page == PAGE_VMU ? &hud : NULL;
     if (shown.cursor >= shown.rows) {
         shown.cursor = shown.rows - 1;
     }
@@ -134,6 +140,10 @@ static void lay_out(void)
         shown.hint = tr("L/R: tab   D-pad: choose   Cross: set or clear   Circle/Select: close");
     } else if (shown.tabs == 1) {
         shown.hint = tr("Left/Right: change   Circle/Select: close");
+    } else if (shown.placing) {
+        shown.hint = tr("Touch to move, L(-) and R(+) to resize, X to confirm, O to cancel");
+    } else if (shown.page == PAGE_VMU) {
+        shown.hint = tr("L/R: tab   Left/Right: change   Cross: choose   Circle/Select: close");
     } else if (shown.page == PAGE_GRAPHICS) {
         shown.hint = tr("L/R: tab   Left/Right: change   Cross: reset   Circle/Select: close");
     } else {
@@ -145,7 +155,7 @@ static void close_panel(void);
 
 static void switch_tab(int tab)
 {
-    static const char *const names[] = {"debug", "display", "graphics", "controls", "saves"};
+    static const char *const names[] = {"debug", "display", "graphics", "controls", "vmu", "saves"};
 
     if (tab < 0 || tab >= shown.tabs) {
         return;
@@ -182,6 +192,8 @@ static void open_panel(void)
         pages[shown.tabs++] = PAGE_GRAPHICS;
         shown.tab_name[shown.tabs] = tr("Controls");
         pages[shown.tabs++] = PAGE_CONTROLS;
+        shown.tab_name[shown.tabs] = "VMU";
+        pages[shown.tabs++] = PAGE_VMU;
         if (native_card_path()) {
             shown.tab_name[shown.tabs] = tr("Saves");
             pages[shown.tabs++] = PAGE_SAVES;
@@ -269,10 +281,96 @@ static void keep_hud(void)
         return;
     }
     port_hud = hud;
-    fprintf(stderr, "panel: VMU %s, %s, Chao stats %s\n", hud.vmu ? "on" : "off", vmu_color_key(hud.color),
-            hud.stats ? "on" : "off");
+    fprintf(stderr, "panel: VMU %s, %s, visible %d, size %d at %d %d, Chao stats %s\n", hud.vmu ? "on" : "off",
+            vmu_color_key(hud.color), hud.visible, hud.zoom, hud.x, hud.y, hud.stats ? "on" : "off");
     if (sa1_hud_changed) {
         sa1_hud_changed(&port_hud);
+    }
+}
+
+static void place_end(void)
+{
+    shown.placing = 0;
+    if (native_touch) {
+        native_touch(0, NULL, NULL);
+    }
+    lay_out();
+}
+
+static void place_begin(void)
+{
+    before_placing = hud;
+    shown.placing = 1;
+    touching = 0;
+    lay_out();
+}
+
+/* a vsync of the placing. a finger on the screen's own picture holds it there, and elsewhere brings its middle. the
+ * d-pad moves it too, for a fine touch */
+static void place(uint32_t held, uint32_t press)
+{
+    const struct vmu_place at = vmu_place_of(&hud, native_picture_width);
+    int x = at.x + VMU_W * at.zoom / 2, y = at.y + VMU_H * at.zoom / 2, finger_x = 0, finger_y = 0;
+    const int touched = native_touch && native_touch(1, &finger_x, &finger_y);
+    const int bigger = (press & PDD_DGT_TR ? 1 : 0) - (press & PDD_DGT_TL ? 1 : 0);
+
+    if (press & PDD_DGT_TB) {
+        hud = before_placing;
+        place_end();
+        return;
+    }
+    if (press & PDD_DGT_TA) {
+        place_end();
+        return;
+    }
+    if (touched && !touching) {
+        const int on = finger_x >= at.x && finger_x < at.x + VMU_W * at.zoom && finger_y >= at.y &&
+                       finger_y < at.y + VMU_H * at.zoom;
+
+        grip_x = on ? x - finger_x : 0;
+        grip_y = on ? y - finger_y : 0;
+    }
+    touching = touched;
+    if (touched) {
+        x = finger_x + grip_x;
+        y = finger_y + grip_y;
+    }
+    x += 3 * ((held & PDD_DGT_KR ? 1 : 0) - (held & PDD_DGT_KL ? 1 : 0));
+    y += 3 * ((held & PDD_DGT_KD ? 1 : 0) - (held & PDD_DGT_KU ? 1 : 0));
+    if (touched || bigger || held & (PDD_DGT_KU | PDD_DGT_KD | PDD_DGT_KL | PDD_DGT_KR)) {
+        vmu_put(&hud, native_picture_width, x, y, bigger);
+    }
+}
+
+static void vmu_press(uint32_t press)
+{
+    const int step = (press & PDD_DGT_KR ? 1 : 0) - (press & PDD_DGT_KL ? 1 : 0);
+
+    switch (shown.cursor) {
+    case ROW_VMU:
+        hud.vmu ^= step != 0;
+        break;
+    case ROW_VMU_COLORS:
+        hud.color = (int16_t)((hud.color + VMU_COLORS + step) % VMU_COLORS);
+        break;
+    case ROW_VMU_VISIBLE:
+        if (step) {
+            vmu_visible_step(&hud, native_picture_width, step);
+        }
+        break;
+    case ROW_VMU_PLACE:
+        if (press & PDD_DGT_TA) {
+            place_begin();
+        }
+        break;
+    case ROW_STATS:
+        hud.stats ^= step != 0;
+        break;
+    case ROW_VMU_RESET:
+        if (press & PDD_DGT_TA) {
+            hud_defaults(&hud);
+        }
+        break;
     }
 }
 
@@ -284,6 +382,10 @@ static void close_panel(void)
     char what[96] = "kept";
 
     state = PANEL_CLOSED;
+    if (shown.placing) { /* closed by its host: the place is not confirmed */
+        hud = before_placing;
+        place_end();
+    }
     if (changed) {
         sa1_wide_set(aspect);
         if (sa1_wide_changed) {
@@ -445,6 +547,10 @@ int sa1_panel_vsync(uint32_t held)
     case PANEL_OPEN:
         break;
     }
+    if (shown.placing) {
+        place(held, press);
+        return 1;
+    }
     if (shown.page == PAGE_SAVES && saves_vsync(press)) {
         return 1;
     }
@@ -484,6 +590,8 @@ int sa1_panel_vsync(uint32_t held)
         }
     } else if (shown.page == PAGE_CONTROLS) {
         controls_press(press);
+    } else if (shown.page == PAGE_VMU) {
+        vmu_press(press);
     } else if (shown.page == PAGE_SAVES) {
         return 1; /* saves_vsync had them */
     } else if (shown.cursor == ROW_ASPECT) {
@@ -497,16 +605,13 @@ int sa1_panel_vsync(uint32_t held)
         if (press & (PDD_DGT_KL | PDD_DGT_KR)) {
             fast = !fast;
         }
-    } else if (shown.cursor == ROW_STATS) {
-        hud.stats ^= (press & (PDD_DGT_KL | PDD_DGT_KR)) != 0;
-    } else if (shown.cursor == ROW_VMU) {
-        hud.vmu ^= (press & (PDD_DGT_KL | PDD_DGT_KR)) != 0;
-    } else if (shown.cursor == ROW_VMU_COLORS) {
-        const int step = (press & PDD_DGT_KR ? 1 : 0) - (press & PDD_DGT_KL ? 1 : 0);
-
-        hud.color = (signed char)((hud.color + VMU_COLORS + step) % VMU_COLORS);
     }
     return 1;
+}
+
+int sa1_panel_opening(void)
+{
+    return state == PANEL_PAUSING;
 }
 
 void sa1_panel_abort(void)
@@ -542,8 +647,32 @@ static void graphics_view(void)
     }
 }
 
+/* the VMU tab's */
+static void vmu_view(void)
+{
+    static const char *const labels[VMU_ROWS] = {TR("VMU screen"), TR("Colors"),     TR("Visibility"),
+                                                 TR("Placement"),  TR("Chao stats"), TR("Reset to default")};
+    const int visible = vmu_visible_of(&hud, native_picture_width);
+
+    for (int i = 0; i < VMU_ROWS; i++) {
+        shown.label[i] = tr(labels[i]);
+        shown.value[i] = NULL;
+        shown.bar[i] = -1;
+    }
+    shown.value[ROW_VMU] = tr(hud.vmu ? TR("On") : TR("Off"));
+    shown.value[ROW_VMU_COLORS] = tr(vmu_color_label(hud.color));
+    snprintf(numbers[ROW_VMU_VISIBLE], sizeof numbers[0], "%d%%", visible);
+    shown.value[ROW_VMU_VISIBLE] = numbers[ROW_VMU_VISIBLE];
+    shown.bar[ROW_VMU_VISIBLE] = visible;
+    shown.value[ROW_STATS] = tr(hud.stats ? TR("On") : TR("Off"));
+}
+
 const struct panel_view *sa1_panel_view(void)
 {
+    if (shown.page == PAGE_VMU) {
+        vmu_view();
+        return &shown;
+    }
     if (shown.page == PAGE_GRAPHICS) {
         graphics_view();
         return &shown;
@@ -575,12 +704,6 @@ const struct panel_view *sa1_panel_view(void)
     shown.value[ROW_ASPECT] = tr(aspects[aspect]);
     shown.label[ROW_RATE] = tr("Frame rate");
     shown.value[ROW_RATE] = tr(rates[fast]);
-    shown.label[ROW_STATS] = tr("Chao stats");
-    shown.value[ROW_STATS] = tr(hud.stats ? TR("On") : TR("Off"));
-    shown.label[ROW_VMU] = tr("VMU screen");
-    shown.value[ROW_VMU] = tr(hud.vmu ? TR("On") : TR("Off"));
-    shown.label[ROW_VMU_COLORS] = tr("VMU colors");
-    shown.value[ROW_VMU_COLORS] = tr(vmu_color_label(hud.color));
     for (int i = 0; i < DISPLAY_ROWS; i++) {
         shown.bar[i] = -1;
         shown.fixed[i] = 0;

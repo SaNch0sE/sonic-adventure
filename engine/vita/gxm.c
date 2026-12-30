@@ -1978,6 +1978,7 @@ static int hold_begin(void)
     }
     hold_width = picture_width > 0 ? picture_width : (float)SCREEN_W;
     hold_x = (SCREEN_W - hold_width) / 2.0F;
+    native_picture_width = (int)hold_width;
     hold_shows = side_shows = 0;
     hold_drawing = side_drawing = 0;
     hold_plain = 0;
@@ -2458,6 +2459,32 @@ static void saves_box(const struct panel_view *view)
     }
 }
 
+static struct hud_view hold_hud;
+static void *hold_room(uint32_t bytes)
+{
+    return vita2d_pool_memalign(bytes, 16);
+}
+
+/* the VMU's screen being placed: its four corners in the loading screen's blue, and what to do, at the bottom */
+#define CORNER_LONG 22
+#define CORNER_THICK 4
+#define CORNER_BLUE 0xffe08a1aU
+static void placing_marks(const struct panel_view *view)
+{
+    const struct vmu_place at = vmu_place_of(view->hud, (int)hold_width);
+    const int w = VMU_W * at.zoom, h = VMU_H * at.zoom, wide = panel_width(panel_font, 1.1F, view->hint);
+
+    for (int i = 0; i < 4; i++) {
+        const int right = i & 1, low = i >> 1;
+        const float x = (float)(at.x + (right ? w : -CORNER_THICK)), y = (float)(at.y + (low ? h : -CORNER_THICK));
+
+        vita2d_draw_rectangle(right ? x + CORNER_THICK - CORNER_LONG : x, y, CORNER_LONG, CORNER_THICK, CORNER_BLUE);
+        vita2d_draw_rectangle(x, low ? y + CORNER_THICK - CORNER_LONG : y, CORNER_THICK, CORNER_LONG, CORNER_BLUE);
+    }
+    vita2d_draw_rectangle(0, SCREEN_H - 44, SCREEN_W, 44, 0xb3000000U);
+    panel_text(panel_font, (SCREEN_W - wide) / 2, SCREEN_H - 15, 0xffffffffU, 1.1F, view->hint);
+}
+
 int gxm_hold_show(const struct panel_view *view)
 {
     const struct filter_choice *choice = view->graphics;
@@ -2498,7 +2525,13 @@ int gxm_hold_show(const struct panel_view *view)
     if (!through || !filter_present(hold_x, hold_width, choice)) {
         vita2d_draw_texture(hold_source, 0, 0);
     }
-    if (graphics) {
+    if (view->hud) {
+        hud_view_held(&hold_hud, view->hud, view->placing);
+        hud_view_draw(&hold_hud, hold_width, hold_room);
+    }
+    if (view->placing) {
+        placing_marks(view);
+    } else if (graphics || view->page == PAGE_VMU) {
         graphics_box(view);
     } else if (view->page == PAGE_CONTROLS) {
         controls_box(view);
