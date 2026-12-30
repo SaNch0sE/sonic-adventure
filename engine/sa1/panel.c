@@ -41,7 +41,7 @@ enum { ROW_FILTER = -1, ROW_RESET = -2 };
 
 static const char *const aspects[] = {TR("4:3 (original)"), "16:9"};
 #define ASPECTS (int)(sizeof aspects / sizeof aspects[0])
-static const char *const rates[] = {TR("30 fps (original)"), TR("60 fps (experimental)")};
+static const char *const rates[] = {TR("30 fps (original)"), TR("60 fps")};
 
 int (*native_panel_draw)(const struct panel_view *view);
 int native_panel_graphics;

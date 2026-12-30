@@ -13,7 +13,7 @@
     {"en": "Frame rate", "to": "Bildrate"},
     {"en": "4:3 (original)", "to": "4:3 (Original)"},
     {"en": "30 fps (original)", "to": "30 fps (Original)"},
-    {"en": "60 fps (experimental)", "to": "60 fps (Test)"},
+    {"en": "60 fps", "to": "60 fps"},
     {"en": "Screen filter", "to": "Bildfilter"},
     {"en": "Reset to default", "to": "Zurücksetzen"},
     {"en": "Off", "to": "Aus"},
@@ -422,7 +422,7 @@
       ["Format", "4:3 ist das Original. 16:9 füllt im Spiel den Bildschirm.", "Menüs und Filme bleiben 4:3."],
       [
         "Bildrate",
-        "30 fps ist das Original. 60 fps ist flüssiger, aber ein Test.",
+        "30 fps ist das Original. 60 fps ist flüssiger.",
         "An schweren Stellen geht es kurz auf 30 zurück."
       ],
       [

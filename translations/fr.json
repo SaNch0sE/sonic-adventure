@@ -13,7 +13,7 @@
     {"en": "Frame rate", "to": "Cadence"},
     {"en": "4:3 (original)", "to": "4:3 (origine)"},
     {"en": "30 fps (original)", "to": "30 i/s (origine)"},
-    {"en": "60 fps (experimental)", "to": "60 i/s (essai)"},
+    {"en": "60 fps", "to": "60 i/s"},
     {"en": "Screen filter", "to": "Filtre"},
     {"en": "Reset to default", "to": "Réinitialiser"},
     {"en": "Off", "to": "Non"},
@@ -426,7 +426,7 @@
       ["Format", "4:3 d’origine ou 16:9 en plein écran pendant le jeu.", "Menus et films en 4:3."],
       [
         "Cadence",
-        "30 i/s à l’origine. Le mode 60 i/s est expérimental.",
+        "30 i/s à l’origine. Le mode 60 i/s est plus fluide.",
         "Retour à 30 i/s dans les scènes complexes."
       ],
       [

@@ -119,7 +119,7 @@ movies.
 | Setting | Values |
 |---|---|
 | Aspect ratio | 4:3 (original), 16:9 |
-| Frame rate | 30 fps (original), 60 fps (experimental) |
+| Frame rate | 30 fps (original), 60 fps |
 
 Menus, movies and attract demos always show 4:3, as on the Dreamcast.
 
@@ -149,7 +149,7 @@ writes and you can also edit by hand:
 
     [video]
     aspect = 16:9        ; 4:3 (original) or 16:9
-    fps = 30             ; 30 (original) or 60 (experimental)
+    fps = 30             ; 30 (original) or 60
 
     [graphics]
     filter = slot-mask   ; off, trinitron, slot-mask, shadow-mask or sharp

@@ -13,7 +13,7 @@
     {"en": "Frame rate", "to": "Fluidez"},
     {"en": "4:3 (original)", "to": "4:3 (original)"},
     {"en": "30 fps (original)", "to": "30 fps (original)"},
-    {"en": "60 fps (experimental)", "to": "60 fps (prueba)"},
+    {"en": "60 fps", "to": "60 fps"},
     {"en": "Screen filter", "to": "Filtro"},
     {"en": "Reset to default", "to": "Restablecer"},
     {"en": "Off", "to": "No"},
@@ -426,7 +426,7 @@
       ["Formato", "4:3 es el original. 16:9 llena la pantalla al jugar.", "Los menús y los vídeos siguen en 4:3."],
       [
         "Fluidez",
-        "30 fps es el original. 60 fps es más fluido, a prueba.",
+        "30 fps es el original. 60 fps es más fluido.",
         "En zonas exigentes vuelve a 30 por un momento."
       ],
       [

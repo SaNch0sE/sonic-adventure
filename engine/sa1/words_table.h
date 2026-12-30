@@ -21,7 +21,7 @@ static const char *const rows[][LANGUAGES] = {
     {"Frame rate", "Bildrate", "Fluidez", "Cadence", NULL},
     {"4:3 (original)", "4:3 (Original)", "4:3 (original)", "4:3 (origine)", NULL},
     {"30 fps (original)", "30 fps (Original)", "30 fps (original)", "30 i/s (origine)", NULL},
-    {"60 fps (experimental)", "60 fps (Test)", "60 fps (prueba)", "60 i/s (essai)", NULL},
+    {"60 fps", "60 fps", "60 fps", "60 i/s", NULL},
     {"Screen filter", "Bildfilter", "Filtro", "Filtre", NULL},
     {"Reset to default", "Zurücksetzen", "Restablecer", "Réinitialiser", NULL},
     {"Off", "Aus", "No", "Non", NULL},
