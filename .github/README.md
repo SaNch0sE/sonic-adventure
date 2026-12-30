@@ -125,7 +125,7 @@ movies.
 | Aspect ratio | 4:3 (original), 16:9 |
 | Frame rate | 30 fps (original), 60 fps |
 | Chao stats | On, Off: the numbers of the Chao you hold or stand near |
-| VMU screen | Off, On: the picture the game draws on the controller's memory card |
+| VMU screen | Off, On: the picture the game draws on the controller's memory card. A Chao's numbers bring it along in the gardens |
 | VMU colors | Original, Black and white, and six palettes like a Game Boy Color's |
 
 Menus, movies and attract demos always show 4:3, as on the Dreamcast.
@@ -213,8 +213,10 @@ On the Dreamcast, a Chao could travel in the memory card, the VMU, and play
 4. To bring the Chao back, press the same machine's button in the garden with
    empty hands.
 
-The VMU uses the game's own save and keeps each change as the game does, with
-the save before it as `card.bin.old`. No VMU BIOS is needed. Linking two VMUs
+Leave with Start. The minigame saves how far your Chao has come as it closes,
+and the port has it do so every half minute as well, so closing the app from
+its LiveArea page loses that much at most. The VMU uses the game's own save,
+with the one before it as `card.bin.old`. No VMU BIOS is needed. Linking two VMUs
 isn't planned, so **Mating** and **Battle** only ask for a connection.
 
 ## Files on the Vita

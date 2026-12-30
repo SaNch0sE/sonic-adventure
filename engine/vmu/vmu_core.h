@@ -63,6 +63,8 @@ typedef struct VmuCore VmuCore;
 VmuCore *vmu_core_create(void);                  /* VMU_CORE_GAME_BYTES */
 VmuCore *vmu_core_create_sized(uint32_t flash_len);
 void     vmu_core_destroy(VmuCore *c);
+/* this port's own: to becomes what from is, and each runs on by itself. both have a card of the same size */
+void     vmu_core_copy(VmuCore *to, const VmuCore *from);
 
 /* the whole card (a VMU file system with the game at block 0); a shorter
  * image is padded with zeroes */

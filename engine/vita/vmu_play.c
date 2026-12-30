@@ -117,6 +117,10 @@ static const char *refusal(const char *card, enum session_found *found)
     const uint8_t *image;
 
     native_card_open(card);
+    if (native_card_check() == NATIVE_CARD_RESTORED) { /* the game says it too, but it would find a whole card now */
+        return tr("Your save was damaged or missing, so the game put back its backup copy.\n\nOnly what was saved last may "
+                  "be lost.\n\nStart the game again to play.");
+    }
     if (native_card_check() != NATIVE_CARD_FINE || !(image = native_card_image())) {
         return tr("The VMU can't read your save.\n\nStart the game first.");
     }
@@ -218,17 +222,18 @@ int vmu_play(const char *card, const char *settings, int seconds)
             break;
         }
     }
-    kept = session_close();
     silent_now = 1;
     if (sound >= 0) {
         sceKernelWaitThreadEnd(sound, NULL, NULL);
     }
     vita2d_wait_rendering_done();
+    /* the picture's memory stays for the question, which draws under the system's dialog */
+    while (!(kept = session_save()) && !seconds &&
+           notice_ask(tr("The VMU couldn't save your Chao.\n\nCheck the free space on your memory card.\n\nTry again?"))) {
+    }
+    session_close();
     fprintf(stderr, "vmu: ended after %u pictures, a step %u us at most, card %s\n", frames, (unsigned)longest,
             kept ? "kept" : "NOT kept");
     vita2d_fini();
-    if (!kept && !seconds) {
-        notice_show(tr("The VMU couldn't save your Chao.\n\nCheck the free space on your memory card."));
-    }
     return kept ? 0 : 2;
 }

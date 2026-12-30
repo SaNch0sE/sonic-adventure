@@ -20,11 +20,15 @@
 #define QUIET 500000U
 #define STEP 10000U
 #define LONGEST 250000U /* after a stall the VMU goes on from where it was */
+#define ROUTINE 30000000U /* between two saves of a minigame that goes on */
+#define PRESS 200000U
+#define LEAVING 3000000U /* the longest it takes to end itself */
 #define WAVE 183U /* the buzzer's count, in microseconds */
 
-static VmuCore *core;
+static VmuCore *core, *leaver;
 static session_store *keep;
-static uint32_t quiet;
+static uint32_t quiet, since;
+static uint8_t kept[SESSION_CARD]; /* the card as it was last kept */
 static unsigned held;
 static int waking, unkept;
 
@@ -78,13 +82,18 @@ enum session_found session_open(const uint8_t *card, session_store *store)
         return found;
     }
     core = vmu_core_create_sized(SESSION_CARD);
-    if (!core) {
+    leaver = vmu_core_create_sized(SESSION_CARD);
+    if (!core || !leaver) {
+        vmu_core_destroy(core);
+        vmu_core_destroy(leaver);
+        core = leaver = NULL;
         return SESSION_NO_MEMORY;
     }
+    memcpy(kept, card, sizeof kept);
     vmu_core_load_flash(core, card, SESSION_CARD);
     vmu_core_reset(core);
     keep = store;
-    quiet = 0;
+    quiet = since = 0;
     held = 0;
     waking = unkept = 0;
     return found;
@@ -99,6 +108,10 @@ int session_run(unsigned buttons, uint32_t microseconds)
 {
     uint32_t left = microseconds < LONGEST ? microseconds : LONGEST;
 
+    /* asleep it can't be asked for its progress, so that is kept before */
+    if (buttons & ~held & VMU_BTN_SLEEP && vmu_core_screen_on(core)) {
+        session_save();
+    }
     /* a VMU asleep takes only its sleep button. here any press is it, until it is let go */
     if (buttons & ~held && !vmu_core_screen_on(core)) {
         waking = 1;
@@ -112,13 +125,14 @@ int session_run(unsigned buttons, uint32_t microseconds)
         vmu_core_run(core, step);
         left -= step;
         quiet += step;
+        since += step;
         if (vmu_core_flash_dirty(core) >= 0) {
             vmu_core_flash_clean(core);
             unkept = 1;
             quiet = 0;
         }
     }
-    if (unkept && quiet >= QUIET) {
+    if ((unkept && quiet >= QUIET) || since >= ROUTINE) {
         session_save();
     }
     return vmu_core_bios_exit(core) < 0;
@@ -127,6 +141,9 @@ int session_run(unsigned buttons, uint32_t microseconds)
 void session_picture(uint8_t out[192])
 {
     memset(out, 0, 192);
+    if (!vmu_core_screen_on(core)) {
+        return; /* asleep: its memory still has the last picture */
+    }
     for (int i = 0; i < 48 * 32; i++) {
         out[i / 8] |= (uint8_t)(vmu_core_pixel(core, i % 48, i / 48) << (7 - i % 8));
     }
@@ -139,20 +156,54 @@ unsigned session_tone(void)
     return vmu_core_tone(core, &period, &low) ? period * WAVE : 0;
 }
 
+/* the card as it would be if the player left now, or NULL. the minigame writes how far the Chao has come only as it ends
+ * itself, since a VMU's battery keeps its memory. here that memory goes with the app. so a copy of the VMU is told to
+ * leave, and the player's own goes on */
+static const uint8_t *as_left(void)
+{
+    if (vmu_core_bios_exit(core) >= 0) {
+        return vmu_core_flash(core);
+    }
+    if (!vmu_core_screen_on(core)) {
+        return NULL;
+    }
+    vmu_core_copy(leaver, core);
+    vmu_core_set_buttons(leaver, 0);
+    vmu_core_run(leaver, STEP);
+    vmu_core_set_buttons(leaver, VMU_BTN_MODE);
+    for (uint32_t t = 0; t < LEAVING && vmu_core_bios_exit(leaver) < 0; t += STEP) {
+        if (t == PRESS) {
+            vmu_core_set_buttons(leaver, 0);
+        }
+        vmu_core_run(leaver, STEP);
+    }
+    return vmu_core_bios_exit(leaver) >= 0 ? vmu_core_flash(leaver) : NULL;
+}
+
 int session_save(void)
 {
-    if (unkept && keep(vmu_core_flash(core))) {
+    const uint8_t *card = as_left();
+
+    quiet = since = 0; /* a refused card waits as long again */
+    if (!card && unkept) {
+        card = vmu_core_flash(core); /* what it wrote by itself, at least */
+    }
+    if (card && memcmp(card, kept, sizeof kept) != 0) {
+        if (!keep(card)) {
+            unkept = 1;
+            return 0;
+        }
+        memcpy(kept, card, sizeof kept);
+    }
+    if (card) {
         unkept = 0;
     }
-    quiet = 0; /* a refused card waits as long again */
     return !unkept;
 }
 
-int session_close(void)
+void session_close(void)
 {
-    const int kept = session_save();
-
     vmu_core_destroy(core);
-    core = NULL;
-    return kept;
+    vmu_core_destroy(leaver);
+    core = leaver = NULL;
 }

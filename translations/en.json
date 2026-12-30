@@ -36,7 +36,7 @@
     "Colors",
     ["The VMU can't read your save.", "", "Start the game first."],
     ["There is no Chao on the VMU yet.", "", "In a Chao Garden, carry a Chao to the machine that sends it to the VMU. Then open the VMU again."],
-    ["The VMU couldn't save your Chao.", "", "Check the free space on your memory card."],
+    ["The VMU couldn't save your Chao.", "", "Check the free space on your memory card.", "", "Try again?"],
     "On",
     "Original",
     "Black and white",

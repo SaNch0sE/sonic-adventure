@@ -1,5 +1,5 @@
-/* engine/vmu/session.c: what a card holds, and a program on it that writes the Chao's record when A is pressed and ends
- * at B. the program is this test's own */
+/* engine/vmu/session.c: what a card holds, and a small program on it, which is
+ * this test's own */
 #include <stdio.h>
 #include <string.h>
 
@@ -42,10 +42,10 @@ static void make_card(void)
     }
     PUT(0x100, "\xb8\x0d\x21\x01\x00\xa0"); /* the BIOS's write, and back */
     PUT(0x1f0, "\xb8\x0d\x21\x01\xf0"); /* the BIOS's end */
-    PUT(0x400, "\x7c\x4c\xfd"        /* wait for A */
-               "\x22\x7d\x00\x22\x7e\x30\x22\x7f\x00\x22\x80\x02" /* bank 0, 0x3000, a first byte of 2 */
-               "\x20\x01\x00"
-               "\x7d\x4c\xfd"        /* wait for B */
+    /* A writes a 2 over the Chao's first byte, B ends it, and MODE writes how far it came, 0x77 at 0x4000, and ends it */
+    PUT(0x400, "\x9c\x4c\x08\x9e\x4c\x16\x9d\x4c\x22\x01\xf5"
+               "\x22\x7d\x00\x22\x7e\x30\x22\x7f\x00\x22\x80\x02\x20\x01\x00\x01\xe4"
+               "\x22\x7d\x00\x22\x7e\x40\x22\x7f\x00\x22\x80\x77\x20\x01\x00"
                "\x21\x01\xf0");
 }
 
@@ -77,26 +77,41 @@ int main(void)
     CHECK(stores == 0 && session_tone() == 0);
     session_picture(picture);
     CHECK(picture[0] == 0);
-    /* a change is kept half a second later, once */
+    /* a change is kept half a second later, with how far it came, as if the player had left. the game goes on */
     CHECK(session_run(VMU_BTN_A, 16667));
     CHECK(session_run(0, 16667) && stores == 0);
     for (int i = 0; i < 60; i++) {
         CHECK(session_run(0, 16667));
     }
-    CHECK(stores == 1 && kept[0x3000] == 2);
+    CHECK(stores == 1 && kept[0x3000] == 2 && kept[0x4000] == 0x77);
     kept[0x3000] = card[0x3000];
+    kept[0x4000] = 0;
     CHECK(!memcmp(kept, card, sizeof card)); /* and nothing else on it */
     CHECK(!session_run(VMU_BTN_B, 100000));
-    CHECK(session_close() && stores == 1);
+    session_close();
 
-    /* a change just before the end is kept by the close, and a refused one is offered again */
+    /* a player who changes nothing and never leaves: how far it came is kept within half a minute, and only once while
+     * it stays the same */
     CHECK(session_open(card, store) == SESSION_READY);
-    CHECK(session_run(VMU_BTN_A, 16667));
+    stores = 0;
+    for (int i = 0; i < 70 * 60; i++) {
+        CHECK(session_run(0, 16667));
+        CHECK(i > 60 * 29 || stores == 0);
+    }
+    CHECK(stores == 1 && kept[0x4000] == 0x77 && kept[0x3000] == 0);
+    session_close();
+
+    /* leaving writes, and is kept by a save asked for. a refused one is offered again */
+    CHECK(session_open(card, store) == SESSION_READY);
+    stores = 0;
+    CHECK(!session_run(VMU_BTN_MODE, 100000));
     refuse = 1;
-    CHECK(!session_save() && stores == 2);
+    CHECK(!session_save() && !session_save() && stores == 2);
     refuse = 0;
-    kept[0x3000] = 0;
-    CHECK(session_close() && stores == 3 && kept[0x3000] == 2);
+    kept[0x4000] = 0;
+    CHECK(session_save() && stores == 3 && kept[0x4000] == 0x77);
+    CHECK(session_save() && stores == 3);
+    session_close();
     puts(failed ? "vmu_session: failed" : "vmu_session: ok");
     return failed;
 }

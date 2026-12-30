@@ -1064,6 +1064,15 @@ void vmu_core_destroy(VmuCore *c)
     free(c);
 }
 
+/* a pointer into from, as the same place in to */
+#define MOVED(at) ((uint8_t *)to + ((const uint8_t *)(at) - (const uint8_t *)from))
+void vmu_core_copy(VmuCore *to, const VmuCore *from)
+{
+    memcpy(to, from, sizeof *from + from->flash_len);
+    to->flash = MOVED(from->flash);
+    for (int i = 0; i < 4; i++) to->seg[i] = MOVED(from->seg[i]);
+}
+
 void vmu_core_load_flash(VmuCore *c, const uint8_t *img, size_t bytes)
 {
     if (bytes > c->flash_len) bytes = c->flash_len;

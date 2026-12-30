@@ -36,7 +36,7 @@
     {"en": "Colors", "to": "Couleurs"},
     {"en": ["The VMU can't read your save.", "", "Start the game first."], "to": ["La VMU ne peut pas lire la sauvegarde.", "", "Lancez d'abord le jeu."]},
     {"en": ["There is no Chao on the VMU yet.", "", "In a Chao Garden, carry a Chao to the machine that sends it to the VMU. Then open the VMU again."], "to": ["Il n'y a pas encore de Chao sur la VMU.", "", "Dans un jardin Chao, portez un Chao jusqu'à la machine qui l'envoie sur la VMU. Rouvrez ensuite la VMU."]},
-    {"en": ["The VMU couldn't save your Chao.", "", "Check the free space on your memory card."], "to": ["La VMU n'a pas pu sauvegarder votre Chao.", "", "Vérifiez l'espace libre de la carte mémoire."]},
+    {"en": ["The VMU couldn't save your Chao.", "", "Check the free space on your memory card.", "", "Try again?"], "to": ["La VMU n'a pas pu sauvegarder votre Chao.", "", "Vérifiez l'espace libre de la carte mémoire.", "", "Réessayer ?"]},
     {"en": "On", "to": "Oui"},
     {"en": "Original", "to": "Original"},
     {"en": "Black and white", "to": "Noir et blanc"},

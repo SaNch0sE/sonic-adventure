@@ -28,9 +28,9 @@ int session_run(unsigned buttons, uint32_t microseconds);
 void session_picture(uint8_t out[192]);
 /* the beep's length of a wave in microseconds, or 0 for silence */
 unsigned session_tone(void);
-/* keep what isn't kept yet: 1 where nothing is left unkept */
+/* keep the card as it would be if the player left now: 1 where nothing is left unkept. a run does this by itself, twice
+ * a minute and half a second after a change of the minigame's own. ask it before session_close, which keeps nothing */
 int session_save(void);
-/* save and end. it gives what session_save does */
-int session_close(void);
+void session_close(void);
 
 #endif
