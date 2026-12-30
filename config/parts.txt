@@ -99,6 +99,7 @@ engine/sa1/sa_sa1.h            contract   picture
 engine/tests/                  tool       none
 engine/vita/                   backend    play
 engine/vita/math_check.c       tool       none
+engine/vmu/                    backend    play
 events/                        game       play
 events/shared/sdk/             sdk        play
 loader/                        game       play
