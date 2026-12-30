@@ -98,8 +98,29 @@ static void a_stick_presses_past_half_and_lets_go_later(void)
     CHECK(controls_stick(IN(INPUT_STICK_LEFT), 127, 0) == IN(INPUT_STICK_RIGHT));
 }
 
+static void the_right_sticks_sides_move_the_camera(void)
+{
+    struct controls c;
+
+    controls_defaults(&c);
+    CHECK(controls_camera_sides(&c, IN(INPUT_STICK_LEFT) | IN(INPUT_STICK_UP)) == (CAMERA_LEFT | CAMERA_UP));
+    CHECK(controls_camera_sides(&c, IN(INPUT_STICK_RIGHT) | IN(INPUT_STICK_DOWN)) == (CAMERA_RIGHT | CAMERA_DOWN));
+    CHECK(controls_camera_sides(&c, IN(INPUT_L) | IN(INPUT_CROSS)) == 0);
+    /* turned about in the tab, it turns the camera the other way alone */
+    controls_choose(&c, INPUT_STICK_LEFT, CONTROL_R);
+    controls_choose(&c, INPUT_STICK_RIGHT, CONTROL_L);
+    CHECK(controls_camera_sides(&c, IN(INPUT_STICK_LEFT)) == CAMERA_RIGHT);
+    CHECK(controls_camera_sides(&c, IN(INPUT_STICK_RIGHT)) == CAMERA_LEFT);
+    controls_choose(&c, INPUT_STICK_UP, CONTROL_X);
+    CHECK(controls_camera_sides(&c, IN(INPUT_STICK_UP)) == 0);
+    CHECK(!controls_idle(&c, INPUT_STICK_LEFT));
+    c.camera = CAMERA_D_PAD;
+    CHECK(controls_idle(&c, INPUT_STICK_LEFT) && !controls_idle(&c, INPUT_STICK_UP) && !controls_idle(&c, INPUT_L));
+}
+
 int main(void)
 {
+    the_right_sticks_sides_move_the_camera();
     defaults_are_the_pads_own();
     a_free_input_is_added();
     a_last_input_trades();

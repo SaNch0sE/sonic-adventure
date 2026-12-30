@@ -37,7 +37,7 @@
       ["Screen filter（画面フィルター）", "Trinitron、Slot mask、Shadow maskは昔のテレビ風です。", "Sharpは線をくっきりさせます。それぞれ調整できます。"]
     ],
     "table": "行はドリームキャスト、列はVitaのボタンです。",
-    "changing": [["方向キー", "ボタンを選ぶ"], ["×ボタン", "割り当てる、または外す"], ["Reset to default", "すべて最初の設定に戻す"]],
+    "changing": [["方向キー", "ボタンを選ぶ"], ["×ボタン", "割り当てる、または外す"], ["Camera", "右スティックか方向キーで動かす"], ["Reset to default", "すべて最初の設定に戻す"]],
     "changing note": "どの操作にも、ボタンが1つは残ります。",
     "list": [["Back up now", "", ""], ["Before Chaos 4", "24 Dec 2026", "20:15"], ["Backup 1", "23 Dec 2026", "18:40"]],
     "use": "使う",

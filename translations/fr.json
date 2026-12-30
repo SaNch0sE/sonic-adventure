@@ -31,6 +31,9 @@
     {"en": "Grab, zoom", "to": "Prise, zoom"},
     {"en": "Camera left", "to": "Caméra G"},
     {"en": "Camera right", "to": "Caméra D"},
+    {"en": "Camera", "to": "Caméra"},
+    {"en": "Right stick, D-pad walks", "to": "Stick droit, flèches : marcher"},
+    {"en": "D-pad, right stick off", "to": "Flèches, stick droit inactif"},
     {"en": "Left/Right: change   Circle/Select: close", "to": "G/D : régler   O/Select : fermer"},
     {
       "en": "L/R: tab   D-pad: choose   Cross: set or clear   Circle/Select: close",
@@ -436,7 +439,7 @@
       ]
     ],
     "table": "Lignes pour la Dreamcast, colonnes pour la Vita.",
-    "changing": [["Flèches", "Se déplacer"], ["Croix", "Activer ou non"], ["Réinitialiser", "Réglages initiaux"]],
+    "changing": [["Flèches", "Se déplacer"], ["Croix", "Activer ou non"], ["Caméra", "Sur le stick droit ou les flèches"], ["Réinitialiser", "Réglages initiaux"]],
     "changing note": "Chaque action garde au moins une touche.",
     "list": [["Copier", "", ""], ["Avant Chaos 4", "24 déc 2026", "20:15"], ["Copie 1", "23 déc 2026", "18:40"]],
     "use": "Charger",

@@ -10,13 +10,14 @@
 #define RELEASE 48
 
 struct controls port_controls = {{CONTROL_A, CONTROL_B, CONTROL_X, CONTROL_Y, CONTROL_L, CONTROL_R,
-                                  CONTROL_L, CONTROL_R, CONTROL_NONE, CONTROL_NONE}};
+                                  CONTROL_L, CONTROL_R, CONTROL_NONE, CONTROL_NONE}, CAMERA_RIGHT_STICK};
+int port_camera_sides = -1;
 void (*sa1_controls_changed)(const struct controls *c);
 
 void controls_defaults(struct controls *c)
 {
     *c = (struct controls){{CONTROL_A, CONTROL_B, CONTROL_X, CONTROL_Y, CONTROL_L, CONTROL_R,
-                            CONTROL_L, CONTROL_R, CONTROL_NONE, CONTROL_NONE}};
+                            CONTROL_L, CONTROL_R, CONTROL_NONE, CONTROL_NONE}, CAMERA_RIGHT_STICK};
 }
 
 /* the first input but one that gives a button, or -1 */
@@ -79,6 +80,50 @@ uint32_t controls_stick(uint32_t held, int x, int y)
         now |= push[side] >= (held & bit ? RELEASE : PRESS) ? bit : 0;
     }
     return now;
+}
+
+uint32_t controls_camera_inputs(const struct controls *c, uint32_t inputs)
+{
+    uint32_t sides = 0;
+
+    for (int i = INPUT_STICK_LEFT; i <= INPUT_STICK_DOWN; i++) {
+        if (c->to[i] == CONTROL_NONE || c->to[i] == CONTROL_L || c->to[i] == CONTROL_R) {
+            sides |= 1U << i;
+        }
+    }
+    return inputs & sides;
+}
+
+int controls_camera_sides(const struct controls *c, uint32_t inputs)
+{
+    const uint32_t held = controls_camera_inputs(c, inputs);
+    int sides = 0;
+
+    for (int side = 0; side < 4; side++) {
+        const int input = INPUT_STICK_LEFT + side;
+
+        if (held >> input & 1) {
+            sides |= c->to[input] == CONTROL_L   ? CAMERA_LEFT
+                     : c->to[input] == CONTROL_R ? CAMERA_RIGHT
+                                                 : CAMERA_LEFT << side;
+        }
+    }
+    return sides;
+}
+
+int controls_idle(const struct controls *c, int input)
+{
+    return c->camera == CAMERA_D_PAD && controls_camera_inputs(c, 1U << input) != 0;
+}
+
+const char *control_camera_key(int camera)
+{
+    return camera == CAMERA_D_PAD ? "d_pad" : "right_stick";
+}
+
+const char *control_camera_use(int camera)
+{
+    return camera == CAMERA_D_PAD ? TR("D-pad, right stick off") : TR("Right stick, D-pad walks");
 }
 
 const char *control_input_key(int input)

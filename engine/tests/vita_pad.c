@@ -123,10 +123,59 @@ static void a_tap_between_scans_is_held_for_one(void)
     CHECK(pad.on == 0 && native_pad_unmapped() == 0);
 }
 
+static void the_camera_is_the_sticks_and_the_d_pad_walks(void)
+{
+    sample(SCE_CTRL_UP, 128, 0);
+    scan();
+    CHECK(pad.y1 == -128 && pad.on == DC_UP && port_camera_sides == CAMERA_UP);
+    sample(0, 0, 128);
+    scan();
+    CHECK(pad.on == DC_L && port_camera_sides == CAMERA_LEFT);
+    hold(SCE_CTRL_LEFT);
+    CHECK(pad.x1 == -128 && port_camera_sides == 0);
+    /* a side given to a button is no longer the camera's */
+    controls_choose(&port_controls, INPUT_STICK_UP, CONTROL_A);
+    hold(0);
+    sample(0, 128, 0);
+    scan();
+    CHECK(pad.on == DC_A && port_camera_sides == 0);
+    controls_defaults(&port_controls);
+    hold(0);
+}
+
+static void the_d_pad_takes_the_camera_and_stops_walking(void)
+{
+    port_controls.camera = CAMERA_D_PAD;
+    hold(0);
+    hold(SCE_CTRL_UP | SCE_CTRL_LEFT);
+    CHECK(pad.x1 == 0 && pad.y1 == 0 && port_camera_sides == (CAMERA_UP | CAMERA_LEFT));
+    /* the menus still have it */
+    CHECK(pad.on == (DC_UP | DC_LEFT) && native_pad_unmapped() == (DC_UP | DC_LEFT));
+    /* the right stick's camera sides do nothing, a button's side does */
+    controls_choose(&port_controls, INPUT_STICK_UP, CONTROL_A);
+    hold(0);
+    sample(0, 0, 128);
+    scan();
+    CHECK(pad.on == 0 && port_camera_sides == 0);
+    sample(0, 128, 0);
+    scan();
+    CHECK(pad.on == DC_A);
+    /* L and R turn it as ever, and the left stick walks */
+    hold(SCE_CTRL_LTRIGGER);
+    CHECK(pad.on == DC_L);
+    queue[queued++] = (SceCtrlData){++now, 0, 0, 128, 128, 128};
+    scan();
+    CHECK(pad.x1 < -100);
+    controls_defaults(&port_controls);
+    hold(0);
+}
+
 int main(void)
 {
     vita_pad_open();
     hold(0);
+    the_camera_is_the_sticks_and_the_d_pad_walks();
+    the_d_pad_takes_the_camera_and_stops_walking();
     the_right_stick_turns_the_camera();
     l_and_r_are_the_triggers();
     a_mapped_button_leaves_the_panels_alone();

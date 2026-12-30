@@ -57,8 +57,10 @@ static int fast, fast_at_open;
 static struct filter_choice work;
 /* the Controls tab's copy of port_controls */
 static struct controls mapping;
-#define ROW_CONTROLS_RESET CONTROLS
-#define CONTROLS_ROWS (CONTROLS + 1)
+#define ROW_CONTROLS_CAMERA CONTROLS
+#define ROW_CONTROLS_RESET (CONTROLS + 1)
+#define CONTROLS_ROWS (CONTROLS + 2)
+_Static_assert(CONTROLS_ROWS <= PANEL_ROWS, "the Controls tab has too many rows");
 static int graphics_row[PANEL_ROWS];
 static char numbers[PANEL_ROWS][8];
 /* the game's L and R presses in the vsyncs after a close over its pause */
@@ -250,7 +252,7 @@ static void keep_controls(void)
     for (int i = 0; i < INPUTS; i++) {
         fprintf(stderr, " %s %s", control_input_key(i), control_button_key(mapping.to[i]));
     }
-    fprintf(stderr, "\n");
+    fprintf(stderr, " camera %s\n", control_camera_key(mapping.camera));
     if (sa1_controls_changed) {
         sa1_controls_changed(&port_controls);
     }
@@ -339,9 +341,15 @@ static void graphics_change(int step)
 }
 
 /* the Controls tab's grid: Left and Right go round a button's inputs, Cross
- * chooses the cell, or the reset */
+ * chooses the cell, or the reset. each of the three changes the camera's row */
 static void controls_press(uint32_t press)
 {
+    if (shown.cursor == ROW_CONTROLS_CAMERA) {
+        if (press & (PDD_DGT_KL | PDD_DGT_KR | PDD_DGT_TA)) {
+            mapping.camera = mapping.camera == CAMERA_D_PAD ? CAMERA_RIGHT_STICK : CAMERA_D_PAD;
+        }
+        return;
+    }
     if (press & PDD_DGT_KL) {
         shown.column = (shown.column + INPUTS - 1) % INPUTS;
     }
@@ -528,8 +536,10 @@ const struct panel_view *sa1_panel_view(void)
     }
     if (shown.page == PAGE_CONTROLS) {
         for (int i = 0; i < CONTROLS_ROWS; i++) {
-            shown.label[i] = tr(i == ROW_CONTROLS_RESET ? TR("Reset to default") : control_button_use(i));
-            shown.value[i] = NULL;
+            shown.label[i] = tr(i == ROW_CONTROLS_RESET    ? TR("Reset to default")
+                                : i == ROW_CONTROLS_CAMERA ? TR("Camera")
+                                                           : control_button_use(i));
+            shown.value[i] = i == ROW_CONTROLS_CAMERA ? tr(control_camera_use(mapping.camera)) : NULL;
             shown.bar[i] = -1;
         }
         return &shown;

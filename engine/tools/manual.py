@@ -220,9 +220,9 @@ def changing(p):
             if i == mine:
                 p.box((x - 24, y - 20, x + 24, y + 20), LINE, ACCENT if not row else None, 6)
             p.button(x, y, name)
-    p.y += 180
-    p.rows(w['changing'], 220, 38)
-    p.y += 8
+    p.y += 174
+    p.rows(w['changing'], 220, 33)
+    p.y += 4
     p.lines(w['changing note'], colour=SOFT)
 
 

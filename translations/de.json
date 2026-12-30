@@ -31,6 +31,9 @@
     {"en": "Grab, zoom", "to": "Greifen, Zoom"},
     {"en": "Camera left", "to": "Kamera L"},
     {"en": "Camera right", "to": "Kamera R"},
+    {"en": "Camera", "to": "Kamera"},
+    {"en": "Right stick, D-pad walks", "to": "Rechter Stick, Kreuz läuft"},
+    {"en": "D-pad, right stick off", "to": "Steuerkreuz, rechter Stick aus"},
     {"en": "Left/Right: change   Circle/Select: close", "to": "L/R: ändern   Kreis/Select: zu"},
     {
       "en": "L/R: tab   D-pad: choose   Cross: set or clear   Circle/Select: close",
@@ -432,7 +435,7 @@
       ]
     ],
     "table": "Zeilen: Tasten der Dreamcast. Spalten: Tasten der Vita.",
-    "changing": [["Steuerkreuz", "Taste wählen"], ["Kreuz", "Setzen oder löschen"], ["Zurücksetzen", "Alles wie am Anfang"]],
+    "changing": [["Steuerkreuz", "Taste wählen"], ["Kreuz", "Setzen oder löschen"], ["Kamera", "Auf dem rechten Stick oder dem Steuerkreuz"], ["Zurücksetzen", "Alles wie am Anfang"]],
     "changing note": "Jede Aktion behält mindestens eine Taste.",
     "list": [["Jetzt sichern", "", ""], ["Vor Chaos 4", "24 Dez 2026", "20:15"], ["Kopie 1", "23 Dez 2026", "18:40"]],
     "use": "Laden",

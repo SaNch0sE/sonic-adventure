@@ -299,6 +299,19 @@ engine-knuckles-heat: build/engine/tests/knuckles_heat
 	@$(call status,heat,Knuckles homes uncurled where a jump lets go his full charge)
 .PHONY: engine-knuckles-heat
 
+# the pad the camera's step reads, engine/sa1/camera_pad.c, on a host, as above.
+build/engine/tests/camera_pad: engine/tests/camera_pad.c engine/sa1/camera_pad.c engine/sa1/controls.h $(NATIVE_PRELUDE) \
+		engine/engine.mk $(ENGINE_CLANG)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -g -Wall -Wextra -Werror -DNONMATCHING $(REGION_CPP) -include engine/native/prelude.h \
+		-I$(ENGINE_INCLUDE) -Iengine/sa1 -Isrc -Imodules -I. -idirafter sdk/include -MD -MP -MF $@.d -o $@ $<
+-include build/engine/tests/camera_pad.d
+engine-test: engine-camera-pad
+engine-camera-pad: build/engine/tests/camera_pad
+	$(Q)build/engine/tests/camera_pad
+	@$(call status,camera,the right stick or the d-pad moves the camera alone)
+.PHONY: engine-camera-pad
+
 # the list of E-102's targets, src/object/target.c, on a host, as above.
 # tests/test_targets.py compiles it by the same flags for make test
 build/engine/tests/targets: engine/tests/targets.c src/object/target.c $(NATIVE_PRELUDE) engine/engine.mk $(ENGINE_CLANG)

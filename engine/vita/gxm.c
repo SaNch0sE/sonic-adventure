@@ -2212,7 +2212,7 @@ static void graphics_box(const struct panel_view *view)
 
 /* ---- the Controls tab: a row for each Dreamcast button, a column for each of the Vita's inputs ---- */
 #define GRID_W 880
-#define GRID_H 456
+#define GRID_H 496
 #define GRID_ROW 46
 #define CELL 56
 #define ICON 13.0F
@@ -2340,13 +2340,16 @@ static void controls_box(const struct panel_view *view)
 
         if (i >= CONTROLS) {
             panel_text(panel_font, (int)left + 40, (int)y + 8, color, 1.1F, view->label[i]);
+            if (view->value[i]) {
+                panel_text(panel_font, (int)left + 272, (int)y + 8, color, 1.1F, view->value[i]);
+            }
             continue;
         }
         control_icon(i, left + 54.0F, y);
         panel_text(panel_font, (int)left + 86, (int)y + 8, color, 1.1F, view->label[i]);
         for (int input = 0; input < INPUTS; input++) {
             const float x = left + 296.0F + (float)(input * CELL);
-            const int lit = view->controls->to[input] == i;
+            const int lit = view->controls->to[input] == i && !controls_idle(view->controls, input);
 
             if (lit) {
                 vita2d_draw_rectangle(x - 25.0F, y - 20.0F, 50.0F, 40.0F, 0xff504038U);

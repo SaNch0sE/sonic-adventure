@@ -98,13 +98,15 @@ app's LiveArea pictures on its first install.
 | Vita | Dreamcast |
 |---|---|
 | Cross / Circle / Square / Triangle | A / B / X / Y |
-| L / R, right stick left / right | L / R triggers (the camera) |
-| D-pad, left stick | D-pad, analog stick |
+| L / R, right stick left / right | L / R triggers (turn the camera) |
+| Right stick up / down | D-pad for the camera: look around while you stand still, zoom in the Chao garden |
+| Left stick, D-pad | analog stick (walk); the D-pad also moves in menus |
 | Start | Start |
 | Select | the port's settings menu (L / R switch its tabs) |
 
 The face buttons, L, R and the right stick can be changed in the settings
-menu's **Controls** tab.
+menu's **Controls** tab. It can also give the camera to the D-pad. The right
+stick then leaves the camera alone, and only the left stick walks.
 
 ## Settings
 
@@ -168,9 +170,15 @@ Each line is a Dreamcast button and each column one of the Vita's: the face
 buttons, L, R and the right stick's four directions. The D-pad moves over
 them, and **Cross** gives the line's button that input or takes it away.
 A button can have several inputs and never loses its last one: if a choice
-would take it, the two buttons trade. Start, Select, the D-pad and the left
-stick stay as they are, and so do the buttons of this menu itself. The game's
-own menus follow your choice. **Reset to default** puts everything back.
+would take it, the two buttons trade. Start, Select and the left stick stay as
+they are, and so do the buttons of this menu itself. The game's own menus
+follow your choice.
+
+**Camera** picks what moves the camera: the right stick, with the D-pad for
+walking, or the D-pad, with the right stick off. Left and right turn it, and up
+and down look around while you stand still or zoom in the Chao garden. A side
+of the right stick that you gave to a button keeps that button. **Reset to
+default** puts everything back.
 
 **Saves**
 

@@ -151,6 +151,11 @@ static void read_graphics(struct filter_choice *g, const struct parsed *k)
  * value leaves the input's default */
 static void read_controls(struct controls *c, const struct parsed *k)
 {
+    if (name_is(k->ns, k->ne, "camera")) {
+        for (int i = 0; i < CAMERAS; i++)
+            if (name_is(k->vs, k->ve, control_camera_key(i)))
+                c->camera = (signed char)i;
+    }
     for (int i = 0; i < INPUTS; i++) {
         if (!name_is(k->ns, k->ne, control_input_key(i)))
             continue;
@@ -299,6 +304,7 @@ static void write_settings(struct text *t, const struct port_settings *s)
             }
     for (int i = 0; i < INPUTS; i++)
         set_key(t, "controls", control_input_key(i), control_button_key(s->controls.to[i]));
+    set_key(t, "controls", "camera", control_camera_key(s->controls.camera));
 }
 
 int settings_ini_save(const char *path, const struct port_settings *s)

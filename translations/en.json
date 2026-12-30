@@ -31,6 +31,9 @@
     "Grab, zoom",
     "Camera left",
     "Camera right",
+    "Camera",
+    "Right stick, D-pad walks",
+    "D-pad, right stick off",
     "Left/Right: change   Circle/Select: close",
     "L/R: tab   D-pad: choose   Cross: set or clear   Circle/Select: close",
     "L/R: tab   Left/Right: change   Cross: reset   Circle/Select: close",
@@ -242,7 +245,7 @@
       ]
     ],
     "table": "Each line is a Dreamcast button. Each column is a Vita one.",
-    "changing": [["D-pad", "Go to a button"], ["Cross", "Set it, or clear it"], ["Reset to default", "Put everything back"]],
+    "changing": [["D-pad", "Go to a button"], ["Cross", "Set it, or clear it"], ["Camera", "On the right stick, or on the D-pad"], ["Reset to default", "Put everything back"]],
     "changing note": "One action can have several buttons, but always has one.",
     "list": [["Back up now", "", ""], ["Before Chaos 4", "24 Dec 2026", "20:15"], ["Backup 1", "23 Dec 2026", "18:40"]],
     "use": "Use",

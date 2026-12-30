@@ -84,7 +84,7 @@ These came from code written for the PC and Dreamcast ports, or from how those b
 | **Start** doesn't skip a scene in its first second | A tap meant for a menu skipped scenes nobody had seen | `a2756b1` |
 | The **L + R + D-pad** shortcuts do nothing | The game sees L, R and the D-pad as you hold them, as in the original. 16:9 and [60 fps](drawing.md#60-fps) are in the settings menu | `1cb1e17`, `4f9d8f3` |
 | **Select** pauses through the game's own pause | The menu can then never open in the middle of a frame or over a death | `5bfd875` |
-| The right stick turns the camera | The Dreamcast's pad had no second stick. It presses L and R, and the Controls tab can change it | `fe18b16` |
+| The right stick moves the camera, and the D-pad doesn't | The Dreamcast's D-pad looks around, and here it walks too, which ended the look at once. The camera now has a pad of its own ([`camera_pad.c`](../../engine/sa1/camera_pad.c)): the right stick, or the D-pad if you choose so | `fe18b16` |
 
 ## Lessons from porting
 

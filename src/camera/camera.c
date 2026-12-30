@@ -482,6 +482,9 @@ static void camera_task_step(struct task *task)
 #endif
         break;
     case CAMERA_TASK_RUN:
+#if defined(NONMATCHING) && !defined(DREAMCAST)
+        port_camera_pad(TRUE);
+#endif
         camera_step_count++;
         if (camera_action_state == ACTION_PLAYED) {
             camera_action_state = ACTION_NONE;
@@ -526,6 +529,9 @@ static void camera_task_step(struct task *task)
         if (camera_action_state == ACTION_ASKED) {
             camera_action_state = ACTION_PLAYED;
         }
+#if defined(NONMATCHING) && !defined(DREAMCAST)
+        port_camera_pad(FALSE);
+#endif
 #if REGION <= REGION_JAPAN
         break;
 #endif

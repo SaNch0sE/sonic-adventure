@@ -40,6 +40,10 @@ extern int port_toggles[TOGGLES];
  * or one of the PC's settings. a save's load leaves such a toggle as it
  * stands. outside the Dreamcast 60 fps is set so from boot */
 extern int port_chosen[TOGGLES];
+/* give the camera's step the pad as the port's controls have it, where on is
+ * TRUE, and put the pad back where it is FALSE. engine/sa1/camera_pad.c has it,
+ * and the Dreamcast none: its pad is the camera's own */
+void port_camera_pad(int on);
 /* fade a black curtain over the game in where on is TRUE, and out where it
  * is FALSE. while draw_off is TRUE it falls at once. the readout and the
  * note that names a toggle as it flips show over it */

@@ -2,7 +2,8 @@
  * the game's scans (engine/native/pads.c). the face buttons, L, R and the
  * right stick's four sides give what the settings' Controls tab says
  * (../sa1/controls.h). Start, Select and the d-pad are fixed. the d-pad also
- * pushes the stick to its end, as play's input.cpp does. a button pressed and
+ * pushes the stick to its end, as play's input.cpp does, unless it has the
+ * camera. the sides of what has it go to camera_pad.c. a button pressed and
  * let go between two scans is held for one scan, so a short tap still reaches
  * the game */
 #include <math.h>
@@ -96,6 +97,16 @@ static void stick(uint8_t vx, uint8_t vy, int16_t *x, int16_t *y)
     *y = (int16_t)lrintf(fy * k);
 }
 
+/* the camera's sides, from the right stick's inputs or the d-pad's bits */
+static int camera_sides(uint32_t inputs, uint32_t held)
+{
+    if (port_controls.camera != CAMERA_D_PAD) {
+        return controls_camera_sides(&port_controls, inputs);
+    }
+    return (held & DC_LEFT ? CAMERA_LEFT : 0) | (held & DC_RIGHT ? CAMERA_RIGHT : 0) |
+           (held & DC_UP ? CAMERA_UP : 0) | (held & DC_DOWN ? CAMERA_DOWN : 0);
+}
+
 static uint64_t last_seen;
 static uint32_t last_held;
 /* the pad unmapped, for the settings panel; the inputs held, and those that
@@ -140,7 +151,11 @@ static void read_pad(void *record)
         }
         inputs = inputs_held(newest->buttons) | controls_stick(last_inputs, sticks[2], sticks[3]);
         muted &= inputs;
-        held = (plain_now & ~MAPPED) | mapped(inputs & ~muted);
+        held = inputs & ~muted;
+        if (port_controls.camera == CAMERA_D_PAD) {
+            held &= ~controls_camera_inputs(&port_controls, held);
+        }
+        held = (plain_now & ~MAPPED) | mapped(held);
     }
     pad->x1 = sticks[0];
     pad->y1 = sticks[1];
@@ -150,11 +165,14 @@ static void read_pad(void *record)
     held |= between & ~last_held;
     plain = plain_now | (plain_between & ~plain);
     last_inputs = inputs;
-    if (held & (DC_LEFT | DC_RIGHT)) {
-        pad->x1 = held & DC_LEFT ? -128 : 127;
-    }
-    if (held & (DC_UP | DC_DOWN)) {
-        pad->y1 = held & DC_UP ? -128 : 127;
+    port_camera_sides = camera_sides(inputs & ~muted, held);
+    if (port_controls.camera != CAMERA_D_PAD) {
+        if (held & (DC_LEFT | DC_RIGHT)) {
+            pad->x1 = held & DC_LEFT ? -128 : 127;
+        }
+        if (held & (DC_UP | DC_DOWN)) {
+            pad->y1 = held & DC_UP ? -128 : 127;
+        }
     }
     pad->l = held & DC_L ? 255 : 0;
     pad->r = held & DC_R ? 255 : 0;

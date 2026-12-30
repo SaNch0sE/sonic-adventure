@@ -478,6 +478,7 @@ static void controls_round_trip(void)
     put("[video]\naspect = 4:3\n[other]\ncross = B\n");
     controls_choose(&s.controls, INPUT_CIRCLE, CONTROL_A);
     controls_choose(&s.controls, INPUT_STICK_LEFT, CONTROL_L);
+    s.controls.camera = CAMERA_D_PAD;
     CHECK(settings_ini_save(PATH, &s) == 1);
     CHECK(settings_ini_load(PATH, &back) == 1);
     CHECK(!memcmp(&s.controls, &back.controls, sizeof s.controls));

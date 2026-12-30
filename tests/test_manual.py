@@ -67,7 +67,8 @@ class Manual(unittest.TestCase):
                 self.assertEqual([part[0] for part in words['picture']], named('Aspect ratio', 'Frame rate', 'Screen filter'))
                 self.assertEqual([words[name] for name in ('jump', 'action', 'grab', 'camera left', 'camera right')],
                                  named('Jump', 'Action', 'Grab, zoom', 'Camera left', 'Camera right'))
-                self.assertEqual([words['changing'][2][0], words['list'][0][0]], named('Reset to default', 'Back up now'))
+                self.assertEqual([row[0] for row in words['changing'][2:]] + [words['list'][0][0]],
+                                 named('Camera', 'Reset to default', 'Back up now'))
                 self.assertIn(named('Before switching')[0], words['saves'][3])
 
     def test_the_japanese_guide_has_the_menus_english_names(self):

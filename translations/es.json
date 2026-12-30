@@ -31,6 +31,9 @@
     {"en": "Grab, zoom", "to": "Agarrar, zoom"},
     {"en": "Camera left", "to": "Cámara izq."},
     {"en": "Camera right", "to": "Cámara der."},
+    {"en": "Camera", "to": "Cámara"},
+    {"en": "Right stick, D-pad walks", "to": "Stick derecho, la cruceta anda"},
+    {"en": "D-pad, right stick off", "to": "Cruceta, sin stick derecho"},
     {"en": "Left/Right: change   Circle/Select: close", "to": "Izq./Der.: cambiar   Círculo/Select: cerrar"},
     {
       "en": "L/R: tab   D-pad: choose   Cross: set or clear   Circle/Select: close",
@@ -436,7 +439,7 @@
       ]
     ],
     "table": "Cada fila es un botón de Dreamcast; cada columna, de Vita.",
-    "changing": [["Cruceta", "Ir a un botón"], ["Equis", "Ponerlo o quitarlo"], ["Restablecer", "Dejarlo todo como al principio"]],
+    "changing": [["Cruceta", "Ir a un botón"], ["Equis", "Ponerlo o quitarlo"], ["Cámara", "En el stick derecho o en la cruceta"], ["Restablecer", "Dejarlo todo como al principio"]],
     "changing note": "Cada acción conserva al menos un botón.",
     "list": [["Copiar ahora", "", ""], ["Antes de Chaos 4", "24 dic 2026", "20:15"], ["Copia 1", "23 dic 2026", "18:40"]],
     "use": "Cargar",
