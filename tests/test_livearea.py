@@ -98,7 +98,7 @@ class Pictures(unittest.TestCase):
             self.assertEqual((im.format, im.mode, im.size), ('PNG', 'P', (60, 100)))
             self.assertEqual(im.convert('RGBA').getpixel((30, 50)), (255, 255, 255, 255))
         text = (out / 'template.xml').read_text()
-        self.assertIn('<image>vmu.png</image>', text)
+        self.assertIn('<frame id="frame2"><liveitem>\n\t\t<image>vmu.png</image>', text, 'right of the start button')
         self.assertIn('<target>psla:vmu</target>', text)
 
     def test_a_missing_picture_is_named(self):

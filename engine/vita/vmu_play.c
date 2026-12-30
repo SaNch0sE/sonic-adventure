@@ -1,7 +1,7 @@
 /* see vmu_play.h. the game isn't in memory here, so its card has one user at a time */
 #include "vmu_play.h"
 
-#include <psp2/apputil.h>
+#include <psp2/appmgr.h>
 #include <psp2/audioout.h>
 #include <psp2/ctrl.h>
 #include <psp2/kernel/processmgr.h>
@@ -29,25 +29,19 @@
 #define HINTS 6
 #define HINT_Y 484
 
-#define LIVEAREA_EVENT 0x05 /* SceAppUtilAppEventParam's type for a target of the LiveArea page */
 #define GRAIN 512
 #define RATE 48000
 #define LOUD 2600
 
+/* the page's button gives its target as the app's parameter, where any other start gives psgm:play?titleid= */
+#define TARGET "psla:vmu"
 int vmu_asked(void)
 {
-    SceAppUtilAppEventParam event;
-    char words[1024] = "";
-    int result;
+    static char words[1025]; /* as long as the system's longest */
+    const int result = sceAppMgrGetAppParam(words);
 
-    memset(&event, 0, sizeof event);
-    result = sceAppUtilReceiveAppEvent(&event);
-    if (result >= 0 && event.type == LIVEAREA_EVENT) {
-        sceAppUtilAppEventParseLiveArea(&event, words);
-        words[sizeof words - 1] = 0;
-    }
-    fprintf(stderr, "start: event %#x type %#x '%s'\n", (unsigned)result, (unsigned)event.type, words);
-    return !strcmp(words, "vmu");
+    fprintf(stderr, "start: %#x '%s'\n", (unsigned)result, words);
+    return result >= 0 && !strcmp(words, TARGET);
 }
 
 /* the beep: a square wave, as the VMU's buzzer gives */

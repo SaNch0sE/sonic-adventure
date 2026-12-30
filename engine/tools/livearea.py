@@ -32,11 +32,12 @@ LOGO = 'ICO_ADV.GIF'
 MARGIN = 10
 CARDS = 'AVA_VMSSEL.PRS'  # the save screen's textures, in the game's folder of the disc
 CARD_SIZE = (128, 256)  # the memory card's, which no other texture there has
+# style a1 puts frame1 left of the start button and frame2 right of it
 TEMPLATE = '''<?xml version="1.0" encoding="utf-8"?>
-<livearea style="a1" format-ver="01.00" content-rev="3">
+<livearea style="a1" format-ver="01.00" content-rev="5">
 \t<livearea-background><image>bg0.png</image></livearea-background>
 \t<gate><startup-image>startup.png</startup-image></gate>
-\t<frame id="frame1"><liveitem>
+\t<frame id="frame2"><liveitem>
 \t\t<image>vmu.png</image>
 \t\t<target>psla:vmu</target>
 \t</liveitem></frame>
