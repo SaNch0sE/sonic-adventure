@@ -63,7 +63,9 @@ int main(void)
     hud_page_skills(&s, other);
     CHECK(memcmp(page, other, sizeof page));
     hud_page_likes(&s, page);
-    CHECK(page[HUD_PAGE_H - 1][0] == 0);
+    for (int x = 0; x < HUD_PAGE_W; x++) {
+        CHECK(page[HUD_PAGE_H - 1][x] == 0);
+    }
     /* a button's two lines end where the VMU's screen cuts the page */
     hud_page_button("Triangle", "Colors", page);
     lit = 0;

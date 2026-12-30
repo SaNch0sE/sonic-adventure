@@ -8,7 +8,7 @@
 
 /* each is as wide as a 4:3 picture's bar on the Vita's screen, less a margin */
 #define HUD_PAGE_W 112
-#define HUD_PAGE_H 176
+#define HUD_PAGE_H 184
 #define HUD_PAGE_GAP 4 /* the least between a label and its number */
 /* a Chao's name and skills, and its like for each character. a pixel is
  * 0xAABBGGRR, not multiplied by its alpha. each letter has a dark edge, so that
