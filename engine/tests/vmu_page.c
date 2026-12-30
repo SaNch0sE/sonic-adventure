@@ -27,6 +27,19 @@ static void one_kind(int upright, int skin)
     unsigned found = 0;
 
     CHECK(at.x >= 0 && at.y >= 0 && at.x + VMU_W * at.zoom <= w && at.y + VMU_H * at.zoom <= h && at.zoom >= 8);
+    if (body) {
+        const struct skin *of = skin_of(upright, skin);
+        int parts = 0, buttons = 0;
+
+        while (parts < SKIN_PARTS && of->parts[parts].kind != PART_END) {
+            CHECK((of->parts[parts].kind == PART_WORDS) == (of->parts[parts].words != NULL));
+            parts++;
+        }
+        while (buttons < 5 && of->buttons[buttons].button) {
+            buttons++;
+        }
+        CHECK(parts > 0 && parts < SKIN_PARTS && of->parts[0].kind == PART_BODY && buttons == 4); /* each list ends */
+    }
     page_draw(kind, page);
     CHECK((page[(h - 1) * w] == 0xff000000U) == body); /* black around a skin */
     for (int i = 0; page_spot(kind, i, &spot); i++) {
@@ -53,7 +66,7 @@ static void one_kind(int upright, int skin)
     }
     CHECK((found & (PAGE_TURN | PAGE_SKIN | PAGE_COLORS)) == (PAGE_TURN | PAGE_SKIN | PAGE_COLORS));
     CHECK(found & VMU_BTN_MODE && found & VMU_BTN_SLEEP);
-    CHECK(memcmp(page, other, sizeof page) != 0 || !body);
+    CHECK(memcmp(page, other, sizeof page) != 0);
     memcpy(other, page, sizeof page);
 }
 

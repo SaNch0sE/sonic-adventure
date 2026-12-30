@@ -13,31 +13,45 @@
 enum part_kind {
     PART_END,
     /* left, top, right, end, then the radius of the upper corners, the lower left and the lower right one, and how much
-     * the top and the bottom bow out in the middle */
+     * the top and the bottom bow out in the middle. where the radiuses are below 0, each
+     * is a straight cut that long, and there is no bow. the parts after it stay on it */
     PART_BODY,
-    PART_BOX,   /* left, top, right, end, the corners' radius. nothing of it is drawn outside the last body */
+    PART_BOX,   /* left, top, right, end, the corners' radius */
     PART_ROUND, /* its middle x, y and its radius */
-    PART_PILL,  /* from x, y to x, y, and half its width: a slanted line with round ends */
+    PART_PILL,  /* from x, y to x, y, and half its width: a line with round ends */
+    PART_FOUR,  /* four corners x, y, one after another, and a radius that lies around them */
+    PART_WINDOW, /* a PART_FOUR that PART_BAND goes by */
+    /* light on the plastic, or shadow where its color is dark. how strong is in percent, in its middle */
+    PART_LIGHT, /* a soft oval: its middle x, y, its two radii, how strong, and its turn in degrees */
+    PART_BAND,  /* a soft line around the window: how far from it, how wide, how strong above, below, left and right */
+    PART_RIM,   /* along the body's edge, inside: how wide, how strong */
+    PART_DOTS,  /* holes: the first's middle x, y, how many beside and below another, the step, their radius */
+    PART_WORDS, /* words: their middle x, their top y, 0 small or 1 large, and how much they lean in percent */
 };
 struct part {
     enum part_kind kind;
     uint32_t color;
-    int16_t of[8];
+    int16_t of[9];
+    const char *words;
 };
 
 struct skin_button {
     int16_t x, y, r;
     int16_t pill; /* 0 a round one, else half the length of a slanted one, r its half width */
     unsigned button; /* VMU_BTN_* */
-    const char *print; /* the word on the body beneath it */
+    const char *print; /* the word on the body */
+    int16_t print_x, print_y; /* its middle and top from the button's middle, or 0, 0 for right beneath it */
+    uint32_t color; /* its own, or 0 for the skin's */
 };
 struct skin {
     int16_t screen_x, screen_y, zoom; /* the VMU's screen, 48x32 of so many pixels each */
-    struct part parts[24]; /* in their order, up to PART_END */
+#define SKIN_PARTS 72
+    struct part parts[SKIN_PARTS]; /* in their order, up to PART_END */
     struct {
-        int16_t x, y, r, arm; /* the cross: its middle, its length and half its arms' width */
+        int16_t x, y, r, arm; /* the cross: its middle, its length and half its arms' width, 0 where parts draw it */
         uint32_t color, edge, arrows;
     } pad;
+    int glossy; /* 1 where the buttons and the pad are shiny */
     uint32_t print; /* the words' color */
     struct {
         uint32_t color, edge;

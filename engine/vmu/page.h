@@ -10,7 +10,7 @@
 #define PAGE_LONG 960
 #define PAGE_SHORT 544
 #define PAGE_FOOT_UPRIGHT 790
-#define PAGE_FOOT_SIDEWAYS 470
+#define PAGE_FOOT_SIDEWAYS 464
 
 struct page_kind {
     int upright, skin; /* an enum vmu_skin (../sa1/vmu.h). one there is no body for this way is none */

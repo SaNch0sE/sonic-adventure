@@ -1,6 +1,7 @@
 /* see page.h. the body follows the shape of a VMU, drawn from nothing but the numbers here */
 #include "page.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "../sa1/hud_page.h"
@@ -22,6 +23,7 @@ struct canvas {
 /* the hints: two rows of four upright, and one of eight sideways */
 #define HINTS 8
 #define HINT_ROW 78
+#define HINT_SIDE 40 /* sideways, the row begins and ends this far in */
 #define HINT_TALL 52
 struct hint {
     const char *button, *does;
@@ -72,7 +74,7 @@ static int columns_of(struct page_kind kind)
 
 static int hint_top(struct page_kind kind)
 {
-    return !kind.upright ? 484 : body_of(kind) ? 796 : 520;
+    return !kind.upright ? (body_of(kind) ? 469 : 484) : body_of(kind) ? 796 : 520;
 }
 
 int page_next_skin(struct page_kind kind)
@@ -108,87 +110,108 @@ static uint32_t mix(uint32_t under, uint32_t over, unsigned cover)
     return out;
 }
 
-/* a shape: 1 where the point is in it. points are in quarters of a pixel, so that an edge is smooth */
-typedef int shape(int x, int y, const int *of);
+/* how far a point is from a shape's edge, less than 0 inside. an edge is as smooth as a pixel is wide */
+typedef float shape(float x, float y, const float *of);
 
-static void fill(struct canvas page, int left, int top, int right, int end, uint32_t color, shape *in,
-                 const int *of)
+static float round_away(float x, float y, const float *of)
 {
-    for (int y = top < 0 ? 0 : top; y < end && y < page.h; y++) {
-        for (int x = left < 0 ? 0 : left; x < right && x < page.w; x++) {
-            int hits = 0;
+    return sqrtf((x - of[0]) * (x - of[0]) + (y - of[1]) * (y - of[1])) - of[2];
+}
 
-            for (int k = 0; k < 16; k++) {
-                hits += in(x * 4 + k % 4, y * 4 + k / 4, of);
-            }
-            if (hits) {
-                uint32_t *at = &page.at[y * page.w + x];
+static float box_away(float x, float y, const float *of)
+{
+    const float dx = fabsf(x - (of[0] + of[2]) / 2) - (of[2] - of[0]) / 2 + of[4];
+    const float dy = fabsf(y - (of[1] + of[3]) / 2) - (of[3] - of[1]) / 2 + of[4];
 
-                *at = mix(*at, color, (unsigned)hits * 255 / 16);
+    return sqrtf(dx > 0 && dy > 0 ? dx * dx + dy * dy : 0) + (dx > 0 && dy > 0 ? 0 : dx > dy ? dx : dy) - of[4];
+}
+
+static float pill_away(float x, float y, const float *of)
+{
+    const float lx = of[2] - of[0], ly = of[3] - of[1], along = ((x - of[0]) * lx + (y - of[1]) * ly) / (lx * lx + ly * ly);
+    const float t = along < 0 ? 0 : along > 1 ? 1 : along;
+
+    return round_away(x, y, (const float[]){of[0] + lx * t, of[1] + ly * t, of[4]});
+}
+
+/* corners, and of[2 * corners] around them */
+static float corners_away(float x, float y, const float *of, int corners)
+{
+    float near = 1e9F;
+    int inside = 1;
+
+    for (int i = 0; i < corners; i++) {
+        const float *a = of + 2 * i, *b = of + 2 * ((i + 1) % corners);
+        const float away = pill_away(x, y, (const float[]){a[0], a[1], b[0], b[1], 0});
+
+        near = away < near ? away : near;
+        inside &= (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) >= 0;
+    }
+    return (inside ? -near : near) - of[2 * corners];
+}
+
+/* a corner's radius below 0 is a straight cut that long, with its two ends a little round */
+#define BLUNT 9
+static float body_away(float x, float y, const float *of)
+{
+    const float middle = (of[0] + of[2]) / 2, half = middle - of[0], across = (x - middle) / half;
+    const int high = y < (of[1] + of[3]) / 2;
+    const float bow = across * across * of[7];
+
+    if (of[4] < 0) {
+        /* the edges as far in as the ends are round. a cut's own ends move by less than half of that */
+        const float l = of[0] + BLUNT, t = of[1] + BLUNT, r = of[2] - BLUNT, e = of[3] - BLUNT, in = BLUNT * 0.5857864F;
+        const float up = -of[4] - in, left = -of[5] - in, right = -of[6] - in;
+
+        return corners_away(x, y, (const float[]){l + up, t, r - up, t, r, t + up, r, e - right, r - right, e, l + left, e, l, e - left,
+                                                  l, t + up, BLUNT}, 8);
+    }
+    return box_away(x, high ? y - bow : y + bow, (const float[]){of[0], of[1], of[2], of[3], high ? of[4] : x < middle ? of[5] : of[6]});
+}
+
+static float four_away(float x, float y, const float *of)
+{
+    return corners_away(x, y, of, 4);
+}
+
+static float three_away(float x, float y, const float *of)
+{
+    return corners_away(x, y, of, 3);
+}
+
+static float part_of(float value)
+{
+    return value < 0 ? 0 : value > 1 ? 1 : value;
+}
+
+static void tint(struct canvas page, int x, int y, uint32_t color, float cover)
+{
+    if (cover > 0.002F) {
+        page.at[y * page.w + x] = mix(page.at[y * page.w + x], color, (unsigned)(part_of(cover) * 255 + 0.5F));
+    }
+}
+
+/* the shape in color, where on, another shape, is too if there is one */
+static void fill(struct canvas page, float left, float top, float right, float end, uint32_t color, shape *away, const float *of,
+                 const float *on)
+{
+    for (int y = top > 0 ? (int)top : 0; y < (int)end + 1 && y < page.h; y++) {
+        for (int x = left > 0 ? (int)left : 0; x < (int)right + 1 && x < page.w; x++) {
+            const float px = (float)x + 0.5F, py = (float)y + 0.5F, cover = part_of(0.5F - away(px, py, of));
+
+            if (cover > 0) {
+                tint(page, x, y, color, on ? cover * part_of(0.5F - body_away(px, py, on)) : cover);
             }
         }
     }
 }
 
-static int in_round(int x, int y, const int *of)
+/* full in the middle, and nothing at 1 */
+static float soft(float away)
 {
-    const int dx = x - of[0] * 4, dy = y - of[1] * 4, r = of[2] * 4;
+    const float left = 1 - away * away;
 
-    return dx * dx + dy * dy < r * r;
-}
-
-/* left, top, right, end, and the corners' radius */
-static int in_box(int x, int y, const int *of)
-{
-    const int left = of[0] * 4, top = of[1] * 4, right = of[2] * 4, end = of[3] * 4, r = of[4] * 4;
-    int dx = 0, dy = 0;
-
-    if (x < left || y < top || x >= right || y >= end) {
-        return 0;
-    }
-    dx = x < left + r ? left + r - x : x >= right - r ? x - (right - r) : 0;
-    dy = y < top + r ? top + r - y : y >= end - r ? y - (end - r) : 0;
-    return dx * dx + dy * dy < r * r || !dx || !dy;
-}
-
-/* PART_BODY's */
-static int in_body(int x, int y, const int *of)
-{
-    const int left = of[0] * 4, right = of[2] * 4, middle = (left + right) / 2, half = middle - left;
-    const long long dx = x - middle;
-    const int bow = (int)(dx * dx * of[7] * 4 / ((long long)half * half));
-    const int high = y < (of[1] + of[3]) * 2;
-    int at = high ? y - bow : y + bow, r, side, up;
-
-    if (x < left || x >= right || at < of[1] * 4 || at >= of[3] * 4) {
-        return 0;
-    }
-    r = (high ? of[4] : x < middle ? of[5] : of[6]) * 4;
-    side = x < middle ? left + r - x : x - (right - r);
-    up = high ? of[1] * 4 + r - at : at - (of[3] * 4 - r);
-    return side <= 0 || up <= 0 || side * side + up * up < r * r;
-}
-
-/* PART_PILL's */
-static int in_pill(int x, int y, const int *of)
-{
-    const long long ax = of[0] * 4, ay = of[1] * 4, bx = of[2] * 4, by = of[3] * 4, r = of[4] * 4;
-    const long long lx = bx - ax, ly = by - ay, long2 = lx * lx + ly * ly;
-    long long t = (x - ax) * lx + (y - ay) * ly, dx, dy;
-
-    t = t < 0 ? 0 : t > long2 ? long2 : t;
-    dx = (x - ax) * long2 - lx * t; /* each times the length's square, so that nothing is rounded */
-    dy = (y - ay) * long2 - ly * t;
-    return dx / long2 * (dx / long2) + dy / long2 * (dy / long2) < r * r;
-}
-
-/* a triangle whose tip is of[0], of[1], of[2] long, toward of[3], of[4] */
-static int in_arrow(int x, int y, const int *of)
-{
-    const int dx = of[0] * 4 - x, dy = of[1] * 4 - y;
-    const int along = dx * of[3] + dy * of[4], across = dx * of[4] + dy * of[3];
-
-    return along >= 0 && along < of[2] * 4 && across <= along && -across <= along;
+    return left > 0 ? left * left : 0;
 }
 
 static void lay_words(struct canvas page, int middle, int top, const char *button, const char *does)
@@ -205,60 +228,126 @@ static void lay_words(struct canvas page, int middle, int top, const char *butto
     }
 }
 
-/* a word as printed on the body: its letters alone, without the edge that hints have */
-static void print(struct canvas page, int middle, int top, const char *word, uint32_t color)
+/* a word as printed on the body: its letters alone, without the edge that hints have. lean: in percent, as italics */
+static void print(struct canvas page, int middle, int top, const char *word, int large, int lean, uint32_t color)
 {
     static uint8_t cover[HUD_PAGE_H][HUD_PAGE_W];
 
-    hud_text_cover(strlen(word) == 1, word, cover);
-    for (int y = 0; y < 26; y++) {
-        for (int x = 0; x < HUD_PAGE_W; x++) {
-            const int px = middle - HUD_PAGE_W / 2 + x;
+    hud_text_cover(large, word, cover);
+    for (int y = 0; y < 26 && top + y < page.h; y++) {
+        const float shift = (float)(13 - y) * (float)lean / 100;
+        const int whole = (int)floorf(shift);
 
-            if (px >= 0 && px < page.w && top + y < page.h) {
-                uint32_t *at = &page.at[(top + y) * page.w + px];
+        for (int x = 1; x < HUD_PAGE_W; x++) {
+            const int px = middle - HUD_PAGE_W / 2 + x + whole;
+            const float part = shift - (float)whole;
 
-                *at = mix(*at, color, cover[y][x]);
+            if (px >= 0 && px < page.w) {
+                tint(page, px, top + y, color, ((float)cover[y][x] * (1 - part) + (float)cover[y][x - 1] * part) / 255);
             }
         }
     }
 }
 
-static int least(int a, int b)
+static float least(float a, float b)
 {
     return a < b ? a : b;
 }
 
-static int most(int a, int b)
+static float most(float a, float b)
 {
     return a > b ? a : b;
 }
 
-static void draw_part(struct canvas page, const struct part *part, const struct part *body)
-{
-    int of[8];
+/* what the parts so far are on, and around */
+struct stand {
+    float body[9], window[9];
+};
 
-    for (int i = 0; i < 8; i++) {
+/* the kinds that are light: how much of their color each pixel of the body takes */
+static void draw_light(struct canvas page, const struct part *part, const float *of, const struct stand *stand)
+{
+    const float turn = of[5] * 3.14159265F / 180, c = cosf(turn), s = sinf(turn), reach = most(of[2], of[3]);
+    const int oval = part->kind == PART_LIGHT;
+    const float left = oval ? of[0] - reach : stand->body[0], right = oval ? of[0] + reach : stand->body[2];
+    const float top = oval ? of[1] - reach : stand->body[1], end = oval ? of[1] + reach : stand->body[3];
+
+    for (int y = (int)most(top, stand->body[1]); y < (int)least(end, stand->body[3]) + 1 && y < page.h; y++) {
+        for (int x = (int)most(left, stand->body[0]); x < (int)least(right, stand->body[2]) + 1 && x < page.w; x++) {
+            const float px = (float)x + 0.5F, py = (float)y + 0.5F;
+            float strong = 0, edge;
+
+            if (oval) {
+                const float dx = px - of[0], dy = py - of[1], a = (dx * c + dy * s) / of[2], b = (dy * c - dx * s) / of[3];
+
+                strong = soft(sqrtf(a * a + b * b)) * of[4] / 100;
+            } else if (part->kind == PART_BAND) {
+                const float away = four_away(px, py, stand->window), wide = soft((away - of[0]) / of[1]);
+
+                if (away > 0 && wide > 0) {
+                    /* which side of the window it is on: the edge's slope there */
+                    const float sx = (four_away(px + 1, py, stand->window) - away), sy = (four_away(px, py + 1, stand->window) - away);
+
+                    strong = wide * ((sy < 0 ? of[2] : of[3]) * sy * sy + (sx < 0 ? of[4] : of[5]) * sx * sx) / 100;
+                }
+            } else {
+                strong = soft(-body_away(px, py, stand->body) / of[0]) * of[1] / 100;
+            }
+            if (strong > 0.002F && (edge = part_of(0.5F - body_away(px, py, stand->body))) > 0) {
+                tint(page, x, y, part->color, strong * edge);
+            }
+        }
+    }
+}
+
+static void draw_part(struct canvas page, const struct part *part, struct stand *stand)
+{
+    const float *on = stand->body[2] > 0 ? stand->body : NULL;
+    float of[9];
+
+    for (int i = 0; i < 9; i++) {
         of[i] = part->of[i];
     }
     switch (part->kind) {
     case PART_END:
         break;
     case PART_BODY:
-        fill(page, of[0], of[1] - 1, of[2], of[3] + 1, part->color, in_body, of);
+        memcpy(stand->body, of, sizeof of);
+        fill(page, of[0], of[1], of[2], of[3], part->color, body_away, of, NULL);
         break;
     case PART_BOX:
-        of[0] = most(of[0], body->of[0]);
-        of[2] = least(of[2], body->of[2]);
-        of[3] = least(of[3], body->of[3] - body->of[7]);
-        fill(page, of[0], of[1], of[2], of[3], part->color, in_box, of);
+        fill(page, of[0], of[1], of[2], of[3], part->color, box_away, of, on);
         break;
     case PART_ROUND:
-        fill(page, of[0] - of[2], of[1] - of[2], of[0] + of[2], of[1] + of[2], part->color, in_round, of);
+        fill(page, of[0] - of[2], of[1] - of[2], of[0] + of[2], of[1] + of[2], part->color, round_away, of, on);
         break;
     case PART_PILL:
         fill(page, least(of[0], of[2]) - of[4], least(of[1], of[3]) - of[4], most(of[0], of[2]) + of[4],
-             most(of[1], of[3]) + of[4], part->color, in_pill, of);
+             most(of[1], of[3]) + of[4], part->color, pill_away, of, on);
+        break;
+    case PART_WINDOW:
+        memcpy(stand->window, of, sizeof of);
+        /* fall through */
+    case PART_FOUR:
+        fill(page, least(least(of[0], of[2]), least(of[4], of[6])) - of[8], least(least(of[1], of[3]), least(of[5], of[7])) - of[8],
+             most(most(of[0], of[2]), most(of[4], of[6])) + of[8], most(most(of[1], of[3]), most(of[5], of[7])) + of[8],
+             part->color, four_away, of, on);
+        break;
+    case PART_LIGHT:
+    case PART_BAND:
+    case PART_RIM:
+        draw_light(page, part, of, stand);
+        break;
+    case PART_DOTS:
+        for (int i = 0; i < part->of[2] * part->of[3]; i++) {
+            const float x = of[0] + (float)(i % part->of[2]) * of[4], y = of[1] + (float)(i / part->of[2]) * of[4], r = of[5];
+
+            fill(page, x - r, y - r + 1, x + r, y + r + 1, RGB(0x6a, 0x6b, 0x74), round_away, (const float[]){x + 0.7F, y + 1, r}, on);
+            fill(page, x - r, y - r, x + r, y + r, part->color, round_away, (const float[]){x, y, r}, on);
+        }
+        break;
+    case PART_WORDS:
+        print(page, part->of[0], part->of[1], part->words, part->of[2], part->of[3], part->color);
         break;
     }
 }
@@ -266,47 +355,83 @@ static void draw_part(struct canvas page, const struct part *part, const struct 
 static void draw_pad(struct canvas page, const struct skin *skin)
 {
     static const int ways[4][2] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
-    const int x = skin->pad.x, y = skin->pad.y, r = skin->pad.r, arm = skin->pad.arm, room = r + 4;
+    const float x = skin->pad.x, y = skin->pad.y, r = skin->pad.r, arm = skin->pad.arm, room = r + 4;
 
-    for (int e = 3; e >= 0; e -= 3) {
-        const uint32_t color = e ? skin->pad.edge : skin->pad.color;
-
-        fill(page, x - room, y - room, x + room, y + room, color, in_box,
-             (const int[]){x - arm - e, y - r - e, x + arm + e, y + r + e, 10});
-        fill(page, x - room, y - room, x + room, y + room, color, in_box,
-             (const int[]){x - r - e, y - arm - e, x + r + e, y + arm + e, 10});
+    if (!skin->pad.arrows) {
+        return; /* its parts have it whole */
     }
-    fill(page, x - arm, y - arm, x + arm, y + arm, skin->pad.color, in_round, (const int[]){x, y, arm * 2});
+    for (float e = 3; e >= 0; e -= 3) {
+        const uint32_t color = e > 0 ? skin->pad.edge : skin->pad.color;
+
+        fill(page, x - room, y - room, x + room, y + room, color, box_away,
+             (const float[]){x - arm - e, y - r - e, x + arm + e, y + r + e, 10}, NULL);
+        fill(page, x - room, y - room, x + room, y + room, color, box_away,
+             (const float[]){x - r - e, y - arm - e, x + r + e, y + arm + e, 10}, NULL);
+    }
+    fill(page, x - arm, y - arm, x + arm, y + arm, skin->pad.color, box_away, (const float[]){x - arm, y - arm, x + arm, y + arm, 0}, NULL);
     for (int i = 0; i < 4; i++) {
-        fill(page, x - r, y - r, x + r, y + r, skin->pad.arrows, in_arrow,
-             (const int[]){x + ways[i][0] * (r - 10), y + ways[i][1] * (r - 10), 14, ways[i][0], ways[i][1]});
+        const float dx = (float)ways[i][0], dy = (float)ways[i][1], tip = r - 10, foot = r - 24;
+
+        /* the corners go round clockwise */
+        fill(page, x - r, y - r, x + r, y + r, skin->pad.arrows, three_away,
+             (const float[]){x + dx * tip, y + dy * tip, x + dx * foot - dy * 14, y + dy * foot + dx * 14,
+                             x + dx * foot + dy * 14, y + dy * foot - dx * 14, 0}, NULL);
+    }
+}
+
+/* a shiny button's light: a bright line along its upper edge, and a window's reflection low on the right */
+static void shine(struct canvas page, float bx, float by, float r)
+{
+    for (int y = (int)(by - r); y < (int)(by + r) + 1; y++) {
+        for (int x = (int)(bx - r); x < (int)(bx + r) + 1; x++) {
+            const float dx = ((float)x + 0.5F - bx) / r, dy = ((float)y + 0.5F - by) / r, away = sqrtf(dx * dx + dy * dy);
+
+            if (away < 1 && x >= 0 && x < page.w && y >= 0 && y < page.h) {
+                const float line = soft((away - 0.84F) / 0.1F) * part_of(-dy * 0.9F - dx * 0.35F) * 0.85F;
+                const float round_low = soft((away - 0.8F) / 0.35F) * part_of(dy) * 0.16F;
+                const float window = part_of((0.24F - fabsf(dx - 0.2F - (dy - 0.5F) * 0.25F)) * r / 2) *
+                                     part_of((0.2F - fabsf(dy - 0.52F)) * r / 2) * 0.72F;
+
+                tint(page, x, y, RGB(0xff, 0xff, 0xff), most(most(line, round_low), window));
+            }
+        }
     }
 }
 
 static void draw_button(struct canvas page, const struct skin *skin, const struct skin_button *b)
 {
     const int big = b->button == VMU_BTN_A || b->button == VMU_BTN_B;
-    const uint32_t color = big ? skin->big.color : skin->small.color, edge = big ? skin->big.edge : skin->small.edge;
+    const uint32_t color = b->color ? b->color : big ? skin->big.color : skin->small.color;
+    const uint32_t edge = big ? skin->big.edge : skin->small.edge;
     /* a slanted one rises to the right by 4 in 9 */
-    const int dx = b->pill * 9 / 10, dy = b->pill * 4 / 10;
+    const float dx = (float)b->pill * 0.9F, dy = (float)b->pill * 0.4F, x = b->x, y = b->y, r = b->r;
 
-    for (int e = 0; e <= 3; e += 3) {
-        const struct part part = {PART_PILL, e ? color : edge, {(int16_t)(b->x - dx), (int16_t)(b->y + dy),
-                                  (int16_t)(b->x + dx), (int16_t)(b->y - dy), (int16_t)(b->r - e)}};
-        const struct part round = {PART_ROUND, part.color, {b->x, b->y, (int16_t)(b->r - e)}};
+    for (float e = 0; e <= 3; e += 3) {
+        const uint32_t with = e > 0 ? color : edge;
 
-        draw_part(page, b->pill ? &part : &round, NULL);
+        if (b->pill) {
+            fill(page, x - dx - r, y - dy - r, x + dx + r, y + dy + r, with, pill_away,
+                 (const float[]){x - dx, y + dy, x + dx, y - dy, r - e}, NULL);
+        } else {
+            fill(page, x - r, y - r, x + r, y + r, with, round_away, (const float[]){x, y, r - e}, NULL);
+        }
     }
-    print(page, b->x, b->y + dy + b->r + 4, b->print, skin->print);
+    if (skin->glossy && !b->pill) {
+        shine(page, x, y, r - 3);
+    }
+    if (b->print_x || b->print_y) {
+        print(page, b->x + b->print_x, b->y + b->print_y, b->print, strlen(b->print) == 1, 0, skin->print);
+    } else {
+        print(page, b->x, b->y + (int)dy + b->r + 4, b->print, strlen(b->print) == 1, 0, skin->print);
+    }
 }
 
 static void draw_body(struct canvas page, const struct skin *skin)
 {
-    const struct part *body = NULL;
+    struct stand stand = {{0}, {0}};
 
     for (const struct part *part = skin->parts; part->kind != PART_END; part++) {
-        body = part->kind == PART_BODY ? part : body;
-        draw_part(page, part, body);
+        draw_part(page, part, &stand);
     }
     draw_pad(page, skin);
     for (const struct skin_button *b = skin->buttons; b->button; b++) {
@@ -316,7 +441,8 @@ static void draw_body(struct canvas page, const struct skin *skin)
 
 static void box(struct canvas page, int left, int top, int right, int end, int radius, uint32_t color)
 {
-    fill(page, left, top, right, end, color, in_box, (const int[]){left, top, right, end, radius});
+    fill(page, (float)left, (float)top, (float)right, (float)end, color, box_away,
+         (const float[]){(float)left, (float)top, (float)right, (float)end, (float)radius}, NULL);
 }
 
 /* a small Vita, lying or standing, lit where it is the way in use */
@@ -334,7 +460,7 @@ void page_draw(struct page_kind kind, uint32_t *to)
     const struct canvas page = {to, width_of(kind), height_of(kind)};
     const struct page_screen at = page_screen(kind);
     const struct skin *body = body_of(kind);
-    const int columns = columns_of(kind), wide = page.w / columns;
+    const int columns = columns_of(kind), side = kind.upright ? 0 : HINT_SIDE, wide = (page.w - 2 * side) / columns;
 
     for (int i = 0; i < page.w * page.h; i++) {
         to[i] = body ? BLACK : PLAIN;
@@ -348,10 +474,19 @@ void page_draw(struct page_kind kind, uint32_t *to)
             little_vita(page, TURN_STANDING, 1, 0);
         }
     }
+    if (body && !kind.upright) { /* the hints lie on the body's chin, in a dark glass bar */
+        const float bar[5] = {HINT_SIDE - 6, 466, PAGE_LONG - HINT_SIDE + 6, 518, 16};
+
+        for (int y = (int)bar[1]; y < (int)bar[3] + 1; y++) {
+            for (int x = (int)bar[0]; x < (int)bar[2] + 1; x++) {
+                tint(page, x, y, BLACK, part_of(0.5F - box_away((float)x + 0.5F, (float)y + 0.5F, bar)) * 0.66F);
+            }
+        }
+    }
     for (int i = 0; i < HINTS; i++) {
         const struct hint *hint = &hints[kind.upright != 0][i];
 
-        lay_words(page, wide / 2 + i % columns * wide, hint_top(kind) + i / columns * HINT_ROW, tr(hint->button),
+        lay_words(page, side + wide / 2 + i % columns * wide, hint_top(kind) + i / columns * HINT_ROW, tr(hint->button),
                   tr(hint->does));
     }
 }
@@ -392,9 +527,11 @@ unsigned page_touched(struct page_kind kind, int x, int y)
         return 0;
     }
     if (y >= hint_top(kind) - 8) {
-        const int columns = columns_of(kind), i = (y - hint_top(kind) + 8) / HINT_ROW * columns + x / (width_of(kind) / columns);
+        const int columns = columns_of(kind), side = kind.upright ? 0 : HINT_SIDE;
+        const int row = (y - hint_top(kind) + 8) / HINT_ROW, column = (x - side) * columns / (width_of(kind) - 2 * side);
+        const int i = row * columns + column;
 
-        return i < HINTS ? hints[kind.upright != 0][i].touched : 0;
+        return x >= side && column < columns && i < HINTS ? hints[kind.upright != 0][i].touched : 0;
     }
     if (!body) {
         return !kind.upright && x > TURN_X - 62 && y > TURN_STANDING - 46 && y < TURN_STANDING + 46 ? PAGE_TURN : 0;
