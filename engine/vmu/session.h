@@ -10,7 +10,7 @@
 enum session_found {
     SESSION_READY,
     SESSION_NO_GAME, /* no Chao was ever put on this card */
-    SESSION_NO_CHAO, /* the minigame, with neither a Chao nor an egg in it */
+    SESSION_NO_CHAO, /* the minigame, with no Chao in it, or an egg alone */
     SESSION_NO_MEMORY
 };
 /* what a card holds for the VMU */

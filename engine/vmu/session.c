@@ -15,8 +15,7 @@
 /* the machine's mark in the game's first block, and after it where the Chao's block starts. the egg's is the next */
 #define MARK_AT 0x1e0U
 #define MARK "CHAO ACCEPT"
-#define CHAO_TYPES 8 /* a record's first byte: the Chao and the egg are below it */
-#define CHAO_PARTNER 9
+#define CHAO_EGG 7 /* a record's first byte: each kind of Chao is below it */
 /* a save is several writes, so the card is kept once none has come for this long */
 #define QUIET 500000U
 #define STEP 10000U
@@ -55,11 +54,6 @@ static unsigned game_blocks(const uint8_t *card)
     return 0;
 }
 
-static int someone(uint8_t type)
-{
-    return (type & 0x7f) < CHAO_TYPES || (type & 0x7f) == CHAO_PARTNER;
-}
-
 enum session_found session_look(const uint8_t *card)
 {
     const unsigned size = game_blocks(card) * BLOCK;
@@ -72,7 +66,8 @@ enum session_found session_look(const uint8_t *card)
     if (!chao || chao + 2 * BLOCK > size) {
         return SESSION_NO_GAME;
     }
-    return someone(card[chao]) || someone(card[chao + BLOCK]) ? SESSION_READY : SESSION_NO_CHAO;
+    /* beside an egg alone the minigame only says that there are no Chao */
+    return (card[chao] & 0x7f) < CHAO_EGG ? SESSION_READY : SESSION_NO_CHAO;
 }
 
 enum session_found session_open(const uint8_t *card, session_store *store)

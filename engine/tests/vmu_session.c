@@ -58,7 +58,8 @@ int main(void)
     card[0x3000] = 8;
     CHECK(session_look(card) == SESSION_NO_CHAO);
     card[0x3200] = 7; /* an egg alone */
-    CHECK(session_look(card) == SESSION_READY);
+    CHECK(session_look(card) == SESSION_NO_CHAO);
+    card[0x3000] = 0;
     card[0x1e0] = 'X'; /* another game's */
     CHECK(session_look(card) == SESSION_NO_GAME);
     memset(card, 0xff, sizeof card);
