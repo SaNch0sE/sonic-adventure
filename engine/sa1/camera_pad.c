@@ -23,8 +23,13 @@ static Uint32 word(int sides, int looking, Uint32 on)
     held |= sides & CAMERA_UP ? PDD_DGT_KU : 0;
     held |= sides & CAMERA_DOWN ? PDD_DGT_KD : 0;
     /* a look round turns by the d-pad's sides, anything else by L and R */
-    held |= sides & CAMERA_LEFT ? looking ? PDD_DGT_KL : PDD_DGT_TL : 0;
-    held |= sides & CAMERA_RIGHT ? looking ? PDD_DGT_KR : PDD_DGT_TR : 0;
+    if (looking) {
+        held |= sides & CAMERA_LEFT ? PDD_DGT_KL : 0;
+        held |= sides & CAMERA_RIGHT ? PDD_DGT_KR : 0;
+    } else {
+        held |= sides & CAMERA_TURN_LEFT ? PDD_DGT_TL : 0;
+        held |= sides & CAMERA_TURN_RIGHT ? PDD_DGT_TR : 0;
+    }
     return held;
 }
 

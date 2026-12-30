@@ -94,21 +94,20 @@ uint32_t controls_camera_inputs(const struct controls *c, uint32_t inputs)
     return inputs & sides;
 }
 
-int controls_camera_sides(const struct controls *c, uint32_t inputs)
+int controls_camera_turn(const struct controls *c, int sides)
 {
-    const uint32_t held = controls_camera_inputs(c, inputs);
-    int sides = 0;
+    int turn = 0;
 
-    for (int side = 0; side < 4; side++) {
-        const int input = INPUT_STICK_LEFT + side;
+    for (int side = 0; side < 2; side++) {
+        const int to = c->to[INPUT_STICK_LEFT + side];
 
-        if (held >> input & 1) {
-            sides |= c->to[input] == CONTROL_L   ? CAMERA_LEFT
-                     : c->to[input] == CONTROL_R ? CAMERA_RIGHT
-                                                 : CAMERA_LEFT << side;
+        if (sides >> side & 1) {
+            turn |= to == CONTROL_L   ? CAMERA_TURN_LEFT
+                    : to == CONTROL_R ? CAMERA_TURN_RIGHT
+                                      : CAMERA_TURN_LEFT << side;
         }
     }
-    return sides;
+    return sides | turn;
 }
 
 int controls_idle(const struct controls *c, int input)

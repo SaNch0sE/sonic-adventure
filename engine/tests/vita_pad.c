@@ -130,7 +130,16 @@ static void the_camera_is_the_sticks_and_the_d_pad_walks(void)
     CHECK(pad.y1 == -128 && pad.on == DC_UP && port_camera_sides == CAMERA_UP);
     sample(0, 0, 128);
     scan();
-    CHECK(pad.on == DC_L && port_camera_sides == CAMERA_LEFT);
+    CHECK(pad.on == DC_L && port_camera_sides == (CAMERA_LEFT | CAMERA_TURN_LEFT));
+    /* a player's own settings: L and R, and the stick's sides, the other way about */
+    port_controls.to[INPUT_L] = port_controls.to[INPUT_STICK_LEFT] = CONTROL_R;
+    port_controls.to[INPUT_R] = port_controls.to[INPUT_STICK_RIGHT] = CONTROL_L;
+    hold(0);
+    sample(0, 0, 128);
+    scan();
+    CHECK(pad.on == DC_R && port_camera_sides == (CAMERA_LEFT | CAMERA_TURN_RIGHT));
+    controls_defaults(&port_controls);
+    hold(0);
     hold(SCE_CTRL_LEFT);
     CHECK(pad.x1 == -128 && port_camera_sides == 0);
     /* a side given to a button is no longer the camera's */
@@ -148,7 +157,7 @@ static void the_d_pad_takes_the_camera_and_stops_walking(void)
     port_controls.camera = CAMERA_D_PAD;
     hold(0);
     hold(SCE_CTRL_UP | SCE_CTRL_LEFT);
-    CHECK(pad.x1 == 0 && pad.y1 == 0 && port_camera_sides == (CAMERA_UP | CAMERA_LEFT));
+    CHECK(pad.x1 == 0 && pad.y1 == 0 && port_camera_sides == (CAMERA_UP | CAMERA_LEFT | CAMERA_TURN_LEFT));
     /* the menus still have it */
     CHECK(pad.on == (DC_UP | DC_LEFT) && native_pad_unmapped() == (DC_UP | DC_LEFT));
     /* the right stick's camera sides do nothing, a button's side does */

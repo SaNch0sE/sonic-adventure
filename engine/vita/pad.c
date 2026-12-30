@@ -100,11 +100,13 @@ static void stick(uint8_t vx, uint8_t vy, int16_t *x, int16_t *y)
 /* the camera's sides, from the right stick's inputs or the d-pad's bits */
 static int camera_sides(uint32_t inputs, uint32_t held)
 {
-    if (port_controls.camera != CAMERA_D_PAD) {
-        return controls_camera_sides(&port_controls, inputs);
+    int sides = (int)(controls_camera_inputs(&port_controls, inputs) >> INPUT_STICK_LEFT);
+
+    if (port_controls.camera == CAMERA_D_PAD) {
+        sides = (held & DC_LEFT ? CAMERA_LEFT : 0) | (held & DC_RIGHT ? CAMERA_RIGHT : 0) |
+                (held & DC_UP ? CAMERA_UP : 0) | (held & DC_DOWN ? CAMERA_DOWN : 0);
     }
-    return (held & DC_LEFT ? CAMERA_LEFT : 0) | (held & DC_RIGHT ? CAMERA_RIGHT : 0) |
-           (held & DC_UP ? CAMERA_UP : 0) | (held & DC_DOWN ? CAMERA_DOWN : 0);
+    return controls_camera_turn(&port_controls, sides);
 }
 
 static uint64_t last_seen;

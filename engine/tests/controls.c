@@ -103,16 +103,16 @@ static void the_right_sticks_sides_move_the_camera(void)
     struct controls c;
 
     controls_defaults(&c);
-    CHECK(controls_camera_sides(&c, IN(INPUT_STICK_LEFT) | IN(INPUT_STICK_UP)) == (CAMERA_LEFT | CAMERA_UP));
-    CHECK(controls_camera_sides(&c, IN(INPUT_STICK_RIGHT) | IN(INPUT_STICK_DOWN)) == (CAMERA_RIGHT | CAMERA_DOWN));
-    CHECK(controls_camera_sides(&c, IN(INPUT_L) | IN(INPUT_CROSS)) == 0);
-    /* turned about in the tab, it turns the camera the other way alone */
+    CHECK(controls_camera_inputs(&c, IN(INPUT_L) | IN(INPUT_STICK_UP)) == IN(INPUT_STICK_UP));
+    CHECK(controls_camera_turn(&c, CAMERA_LEFT | CAMERA_UP) == (CAMERA_LEFT | CAMERA_UP | CAMERA_TURN_LEFT));
+    CHECK(controls_camera_turn(&c, CAMERA_RIGHT) == (CAMERA_RIGHT | CAMERA_TURN_RIGHT));
+    /* turned about in the tab: it turns the other way alone, and still looks its own way */
     controls_choose(&c, INPUT_STICK_LEFT, CONTROL_R);
     controls_choose(&c, INPUT_STICK_RIGHT, CONTROL_L);
-    CHECK(controls_camera_sides(&c, IN(INPUT_STICK_LEFT)) == CAMERA_RIGHT);
-    CHECK(controls_camera_sides(&c, IN(INPUT_STICK_RIGHT)) == CAMERA_LEFT);
+    CHECK(controls_camera_turn(&c, CAMERA_LEFT) == (CAMERA_LEFT | CAMERA_TURN_RIGHT));
+    CHECK(controls_camera_turn(&c, CAMERA_RIGHT) == (CAMERA_RIGHT | CAMERA_TURN_LEFT));
     controls_choose(&c, INPUT_STICK_UP, CONTROL_X);
-    CHECK(controls_camera_sides(&c, IN(INPUT_STICK_UP)) == 0);
+    CHECK(controls_camera_inputs(&c, IN(INPUT_STICK_UP)) == 0);
     CHECK(!controls_idle(&c, INPUT_STICK_LEFT));
     c.camera = CAMERA_D_PAD;
     CHECK(controls_idle(&c, INPUT_STICK_LEFT) && !controls_idle(&c, INPUT_STICK_UP) && !controls_idle(&c, INPUT_L));

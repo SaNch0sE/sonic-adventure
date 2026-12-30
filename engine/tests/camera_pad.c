@@ -68,15 +68,18 @@ int main(void)
     p = step(0, CAMERA_UP);
     CHECK(p.on == PDD_DGT_KU && p.press == 0);
     /* left and right turn as L and R do, the triggers' depth with them */
-    p = step(PDD_DGT_KL, CAMERA_LEFT);
+    p = step(PDD_DGT_KL, CAMERA_LEFT | CAMERA_TURN_LEFT);
     CHECK(p.on == PDD_DGT_TL && p.l == 255 && p.r == 0);
-    p = step(0, CAMERA_RIGHT);
+    p = step(0, CAMERA_RIGHT | CAMERA_TURN_RIGHT);
     CHECK(p.on == PDD_DGT_TR && p.r == 255 && p.l == 0);
+    /* a stick turned about in the Controls tab holds R at its left, and L with it would undo the turn */
+    p = step(PDD_DGT_TR, CAMERA_LEFT | CAMERA_TURN_RIGHT);
+    CHECK((p.on & TURN) == PDD_DGT_TR && p.l == 0);
     /* and L itself still does */
     CHECK(step(PDD_DGT_TL, 0).on == PDD_DGT_TL);
     /* a look round turns by the d-pad's own sides */
     mode = CAMERA_MODE_SURVEY;
-    CHECK(step(0, CAMERA_LEFT | CAMERA_DOWN).on == (PDD_DGT_KL | PDD_DGT_KD));
+    CHECK(step(0, CAMERA_LEFT | CAMERA_DOWN | CAMERA_TURN_RIGHT).on == (PDD_DGT_KL | PDD_DGT_KD));
     mode = CAMERA_MODE_FOLLOW;
     /* in an event the pads move nothing, and what is still held after it is no press */
     enabled = FALSE;

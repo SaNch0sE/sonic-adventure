@@ -23,8 +23,13 @@ struct controls {
     signed char camera; /* an enum control_camera */
 };
 
-/* the four sides of what moves the camera */
-enum { CAMERA_LEFT = 1, CAMERA_RIGHT = 2, CAMERA_UP = 4, CAMERA_DOWN = 8 };
+/* the four sides of what moves the camera, for a look round, and which of L
+ * and R its left and right are, for a turn. a player may have those two the
+ * other way about in the tab, and a look to the left is still one */
+enum {
+    CAMERA_LEFT = 1, CAMERA_RIGHT = 2, CAMERA_UP = 4, CAMERA_DOWN = 8,
+    CAMERA_TURN_LEFT = 16, CAMERA_TURN_RIGHT = 32
+};
 /* the sides held, for camera_pad.c, or -1 where no live pad tells them and
  * the camera takes the pad as it is */
 extern int port_camera_sides;
@@ -48,9 +53,9 @@ uint32_t controls_stick(uint32_t held, int x, int y);
 /* those of inputs that are the right stick's sides and move the camera: not
  * the ones given to a button other than L or R */
 uint32_t controls_camera_inputs(const struct controls *c, uint32_t inputs);
-/* the camera's sides that the right stick's inputs hold: a side set to L or R
- * turns that way, and one set to nothing moves the camera its own way */
-int controls_camera_sides(const struct controls *c, uint32_t inputs);
+/* the camera's sides and turn for sides held, CAMERA_LEFT to CAMERA_DOWN. a
+ * turn goes by what the tab gives the right stick's left and right */
+int controls_camera_turn(const struct controls *c, int sides);
 /* whether an input does nothing now: the right stick's, as the d-pad has the
  * camera */
 int controls_idle(const struct controls *c, int input);
