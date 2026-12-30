@@ -306,13 +306,6 @@ The port stands on these projects. Thank you to everyone behind them.
   framework kubridge runs in
 - [pl_mpeg](https://github.com/phoboslab/pl_mpeg) by phoboslab: the movies'
   MPEG-1 decoder (MIT)
-- [libevmu](https://github.com/gyrovorbis/libevmu) by Falco Girgis: the VMU
-  emulator, in the plain C form made for
-  [PSP2DC](https://github.com/pleft/PSP2DC) by pleft and
-  [VMZero](https://github.com/bjmc/vmzero) by Brendan
-  McCollam (MIT, [license](../engine/vmu/LICENSE))
-- [SameBoy](https://github.com/LIJI32/SameBoy) by Lior Halphon: where the Game
-  Boy Color's palettes were checked
 - [Open Sans](https://fonts.google.com/specimen/Open+Sans) by Steve Matteson:
   the letters of the Chao's numbers (SIL Open Font License 1.1)
 - [crt-lottes and CRTS](https://github.com/libretro/glsl-shaders/tree/master/crt/shaders)
@@ -320,6 +313,18 @@ The port stands on these projects. Thank you to everyone behind them.
   (public domain)
 - [crt-hyllian](https://github.com/libretro/glsl-shaders/tree/master/crt/shaders/hyllian)
   by Hyllian: the Sharp screen filter (MIT)
+
+**The VMU emulator**, which plays Chao Adventure
+
+- [libevmu](https://github.com/gyrovorbis/libevmu) by Falco Girgis: the
+  emulator itself, the core of ElysianVMU (MIT)
+- [PSP2DC](https://github.com/pleft/PSP2DC) by pleft and its contributors: its
+  form in plain C (MIT)
+- [VMZero](https://github.com/bjmc/vmzero) by Brendan McCollam: the version in
+  this port, which can wake a sleeping VMU (MIT,
+  [license](../engine/vmu/LICENSE))
+- [SameBoy](https://github.com/LIJI32/SameBoy) by Lior Halphon: where the Game
+  Boy Color's palettes were checked
 
 **On the PC** (the Linux build used to test the port)
 
