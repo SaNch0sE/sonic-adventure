@@ -341,13 +341,26 @@ engine-chao-stats: build/engine/tests/chao_stats
 build/engine/tests/vmu_session: engine/tests/vmu_session.c engine/vmu/session.c engine/vmu/session.h engine/vmu/vmu_core.c \
 		engine/vmu/vmu_core.h engine/engine.mk $(ENGINE_CLANG)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(NATIVE_CC) -std=gnu17 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Iengine/vmu -o $@ $< \
+	$(Q)$(NATIVE_CC) -std=gnu17 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Iengine/vmu -o $@ $< \
 		engine/vmu/session.c engine/vmu/vmu_core.c
 engine-test: engine-vmu-session
 engine-vmu-session: build/engine/tests/vmu_session
 	$(Q)build/engine/tests/vmu_session
 	@$(call status,vmu,a Chao on the card$(comma) played and kept)
 .PHONY: engine-vmu-session
+
+# the VMU by itself held upright, engine/vmu/page.c: each skin's buttons under a finger, and the words in each language
+build/engine/tests/vmu_page: engine/tests/vmu_page.c engine/vmu/page.c engine/vmu/page.h engine/vmu/skins.c engine/vmu/skins.h \
+		engine/sa1/hud_page.c engine/sa1/hud_page.h engine/sa1/hud_font.h engine/sa1/hud.c engine/sa1/vmu.h engine/sa1/words.c \
+		engine/sa1/words_table.h engine/engine.mk $(ENGINE_CLANG)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Iengine/vmu -Iengine/sa1 -Iengine/include \
+		-Iengine/native -o $@ $< engine/vmu/page.c engine/vmu/skins.c engine/sa1/hud_page.c engine/sa1/hud.c engine/sa1/words.c
+engine-test: engine-vmu-page
+engine-vmu-page: build/engine/tests/vmu_page
+	$(Q)build/engine/tests/vmu_page
+	@$(call status,vmu,the VMU held upright$(comma) in each skin)
+.PHONY: engine-vmu-page
 
 # the panels over the game, engine/sa1/hud_page.c, with each language's words
 build/engine/tests/hud_page: engine/tests/hud_page.c engine/sa1/hud_page.c engine/sa1/hud_page.h engine/sa1/hud_font.h \

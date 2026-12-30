@@ -493,7 +493,7 @@ static void hud_round_trip(void)
     const char *name = "hud_round_trip";
     struct port_settings s = made(1), back;
 
-    s.hud = (struct hud_choice){.vmu = 1, .color = VMU_NIGHT, .stats = 0, .visible = 30, .zoom = 5, .x = 700, .y = 90};
+    s.hud = (struct hud_choice){.vmu = 1, .color = VMU_NIGHT, .stats = 0, .visible = 30, .upright = 1, .skin = VMU_SKIN_VIOLET, .zoom = 5, .x = 700, .y = 90};
     put("[video]\naspect = 4:3\n");
     CHECK(settings_ini_save(PATH, &s) && settings_ini_load(PATH, &back));
     CHECK(!memcmp(&s.hud, &back.hud, sizeof s.hud));

@@ -368,7 +368,11 @@ static void vmu_press(uint32_t press)
         break;
     case ROW_VMU_RESET:
         if (press & PDD_DGT_TA) {
+            const struct hud_choice before = hud;
+
             hud_defaults(&hud);
+            hud.upright = before.upright; /* the VMU's own, chosen where it is by itself */
+            hud.skin = before.skin;
         }
         break;
     }

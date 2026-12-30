@@ -30,11 +30,15 @@ struct vmu_pair {
 struct vmu_pair vmu_pair_of(int color);
 const char *vmu_color_key(int color); /* the settings file's name */
 const char *vmu_color_label(int color); /* the panel's, in English */
+/* the bodies around the screen of the VMU by itself, held upright (engine/vmu/skins.c has their shapes) */
+enum vmu_skin { VMU_SKIN_OFF, VMU_SKIN_VMU, VMU_SKIN_GRAY, VMU_SKIN_VIOLET, VMU_SKINS };
+const char *vmu_skin_key(int skin); /* the settings file's name */
 /* what the player has shown over the game: the VMU's screen in every area, its
  * color, and the numbers of a Chao in the gardens, the screen beside them */
 struct hud_choice {
     int16_t vmu, color, stats;
     int16_t visible; /* in percent, or 0: as the place it lies in has it */
+    int16_t upright, skin; /* the VMU by itself: held upright, and its enum vmu_skin then */
     int16_t zoom, x, y; /* the screen's pixels to one of its own, and its middle on the Vita's screen. zoom 0: its own place */
 };
 #define VMU_VISIBLE_LEAST 10

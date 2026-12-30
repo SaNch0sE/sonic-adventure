@@ -6,5 +6,7 @@
 void vita_pad_open(void);
 /* vmu.h's native_touch (touch.c) */
 int vita_touch(int on, int *x, int *y);
+/* each finger on the screen, at most so many: how many there are. vita_touch(1, ...) has it watch */
+int vita_fingers(int at[][2], int most);
 
 #endif

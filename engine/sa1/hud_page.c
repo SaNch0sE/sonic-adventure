@@ -171,3 +171,10 @@ void hud_page_button(const char *button, const char *does, uint32_t page[HUD_PAG
     put(size, (HUD_PAGE_W - hud_text_width(size, does)) / 2, TOP + 18, WHITE, does);
     finish(page);
 }
+
+void hud_text_cover(int size, const char *text, uint8_t cover[HUD_PAGE_H][HUD_PAGE_W])
+{
+    memset(&ink, 0, sizeof ink);
+    put(size, (HUD_PAGE_W - hud_text_width(size, text)) / 2, 0, WHITE, text);
+    memcpy(cover, ink.cover, sizeof ink.cover);
+}

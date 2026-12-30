@@ -3,13 +3,13 @@
 
 #include "words.h"
 
-struct hud_choice port_hud = {.vmu = 1, .stats = 1};
+struct hud_choice port_hud = {.vmu = 1, .stats = 1, .skin = VMU_SKIN_VMU};
 void (*sa1_hud_changed)(const struct hud_choice *h);
 int (*native_touch)(int on, int *x, int *y);
 
 void hud_defaults(struct hud_choice *h)
 {
-    *h = (struct hud_choice){.vmu = 1, .color = VMU_LCD, .stats = 1};
+    *h = (struct hud_choice){.vmu = 1, .color = VMU_LCD, .stats = 1, .skin = VMU_SKIN_VMU};
 }
 
 static const struct {
@@ -25,6 +25,14 @@ static const struct {
     [VMU_PASTEL] = {{0xffffa5, 0x9494ff}, "pastel", TR("Pastel")},
     [VMU_NIGHT] = {{0x008484, 0xffde00}, "night", TR("Night")},
 };
+
+const char *vmu_skin_key(int skin)
+{
+    static const char *const keys[VMU_SKINS] = {
+        [VMU_SKIN_OFF] = "off", [VMU_SKIN_VMU] = "vmu", [VMU_SKIN_GRAY] = "gray", [VMU_SKIN_VIOLET] = "violet"};
+
+    return keys[skin > 0 && skin < VMU_SKINS ? skin : VMU_SKIN_OFF];
+}
 
 static int known(int color)
 {

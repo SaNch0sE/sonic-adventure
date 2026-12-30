@@ -189,10 +189,16 @@ static void read_hud(struct hud_choice *h, const struct parsed *k)
         h->vmu = (int16_t)on;
     else if (name_is(k->ns, k->ne, "chao_stats") && (on || off))
         h->stats = (int16_t)on;
+    else if (name_is(k->ns, k->ne, "vmu_upright") && (on || off))
+        h->upright = (int16_t)on;
     else if (name_is(k->ns, k->ne, "vmu_colors"))
         for (int i = 0; i < VMU_COLORS; i++)
             if (name_is(k->vs, k->ve, vmu_color_key(i)))
                 h->color = (int16_t)i;
+    if (name_is(k->ns, k->ne, "vmu_skin"))
+        for (int i = 0; i < VMU_SKINS; i++)
+            if (name_is(k->vs, k->ve, vmu_skin_key(i)))
+                h->skin = (int16_t)i;
     const int number = whole(k->vs, k->ve);
     if (name_is(k->ns, k->ne, "vmu_visible") && number >= VMU_VISIBLE_LEAST && number <= 100)
         h->visible = (int16_t)number;
@@ -359,6 +365,8 @@ static void write_settings(struct text *t, const struct port_settings *s)
     set_key(t, "hud", "vmu", s->hud.vmu ? "on" : "off");
     set_key(t, "hud", "vmu_colors", vmu_color_key(s->hud.color));
     set_key(t, "hud", "chao_stats", s->hud.stats ? "on" : "off");
+    set_key(t, "hud", "vmu_upright", s->hud.upright ? "on" : "off");
+    set_key(t, "hud", "vmu_skin", vmu_skin_key(s->hud.skin));
     /* auto: as the port has them, which a later version may better */
     set_auto(t, "vmu_visible", s->hud.visible, s->hud.visible);
     set_auto(t, "vmu_size", s->hud.zoom, s->hud.zoom);

@@ -17,6 +17,8 @@ void hud_page_skills(const struct chao_stats *s, uint32_t page[HUD_PAGE_H][HUD_P
 void hud_page_likes(const struct chao_stats *s, uint32_t page[HUD_PAGE_H][HUD_PAGE_W]);
 /* a button and what it does, on two lines at the page's top, in the middle */
 void hud_page_button(const char *button, const char *does, uint32_t page[HUD_PAGE_H][HUD_PAGE_W]);
+/* a text's letters alone, in the middle of the page's top: how much of each pixel they cover */
+void hud_text_cover(int size, const char *text, uint8_t cover[HUD_PAGE_H][HUD_PAGE_W]);
 /* how wide a text is at a size, 0 the small and 1 the large */
 int hud_text_width(int size, const char *text);
 
