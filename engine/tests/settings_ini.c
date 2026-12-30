@@ -499,7 +499,7 @@ static void hud_round_trip(void)
     CHECK(!memcmp(&s.hud, &back.hud, sizeof s.hud));
     put("[hud]\nvmu = maybe\nvmu_colors = plaid\nchao_stats = OFF\n");
     settings_ini_load(PATH, &back);
-    CHECK(back.hud.vmu == 0 && back.hud.color == VMU_LCD && back.hud.stats == 0);
+    CHECK(back.hud.vmu == 1 && back.hud.color == VMU_LCD && back.hud.stats == 0);
     /* its own place, and an older file's, is written and read as none */
     s.hud = (struct hud_choice){.stats = 1};
     CHECK(settings_ini_save(PATH, &s) && settings_ini_load(PATH, &back) && !memcmp(&s.hud, &back.hud, sizeof s.hud));

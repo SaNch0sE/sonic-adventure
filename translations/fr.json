@@ -472,7 +472,7 @@
     "table": "Lignes pour la Dreamcast, colonnes pour la Vita.",
     "changing": [["Flèches", "Se déplacer"], ["Croix", "Activer ou non"], ["Caméra", "Sur le stick droit ou les flèches"], ["Réinitialiser", "Réglages initiaux"]],
     "changing note": "Chaque action garde au moins une touche.",
-    "vmu": [["En jeu", "Le Chao porté ou tout proche affiche ses valeurs.", "Options, VMU : les masquer, ou montrer l’écran VMU."], ["Chao Adventure", "Au jardin Chao, portez un Chao à la machine de la VMU.", "Fermez le jeu et touchez la VMU dans sa LiveArea."], ["Retour au jardin", "Appuyez sur la même machine, les mains vides.", "On ne peut pas relier deux VMU (Mating et Battle)."]],
+    "vmu": [["En jeu", "Le Chao porté ou tout proche affiche ses valeurs.", "Options, VMU : les masquer, ou masquer l’écran VMU."], ["Chao Adventure", "Au jardin Chao, portez un Chao à la machine de la VMU.", "Fermez le jeu et touchez la VMU dans sa LiveArea."], ["Retour au jardin", "Appuyez sur la même machine, les mains vides.", "On ne peut pas relier deux VMU (Mating et Battle)."]],
     "list": [["Copier", "", ""], ["Avant Chaos 4", "24 déc 2026", "20:15"], ["Copie 1", "23 déc 2026", "18:40"]],
     "use": "Charger",
     "rename": "Renommer",

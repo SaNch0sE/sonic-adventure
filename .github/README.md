@@ -157,7 +157,7 @@ writes and you can also edit by hand:
 
     [hud]
     chao_stats = on      ; on or off
-    vmu = off            ; on or off
+    vmu = on             ; on or off
     vmu_colors = lcd     ; lcd, mono, brown, red, blue, green, pastel, night
     vmu_visible = auto   ; auto or 10-100
     vmu_size = auto      ; auto or 1-10, and vmu_x and vmu_y for its middle
@@ -193,7 +193,7 @@ default** puts everything back.
 
 | Setting | Values |
 |---|---|
-| VMU screen | Off, On: the picture the game draws on the controller's memory card. A Chao's numbers bring it along in the gardens |
+| VMU screen | On, Off: the picture the game draws on the controller's memory card. A Chao's numbers bring it along in the gardens, even when it is off |
 | Colors | Original, Black and white, and six palettes like a Game Boy Color's |
 | Visibility | 10-100 % |
 | Placement | **Cross** hides the menu, and you put the screen where you like: touch to move it (or the D-pad, for a fine touch), **L** makes it smaller and **R** bigger, **Cross** confirms and **Circle** puts it back |

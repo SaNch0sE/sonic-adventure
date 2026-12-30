@@ -3,13 +3,13 @@
 
 #include "words.h"
 
-struct hud_choice port_hud = {.stats = 1};
+struct hud_choice port_hud = {.vmu = 1, .stats = 1};
 void (*sa1_hud_changed)(const struct hud_choice *h);
 int (*native_touch)(int on, int *x, int *y);
 
 void hud_defaults(struct hud_choice *h)
 {
-    *h = (struct hud_choice){.vmu = 0, .color = VMU_LCD, .stats = 1};
+    *h = (struct hud_choice){.vmu = 1, .color = VMU_LCD, .stats = 1};
 }
 
 static const struct {

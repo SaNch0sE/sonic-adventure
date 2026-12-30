@@ -472,7 +472,7 @@
     "table": "Cada fila es un botón de Dreamcast; cada columna, de Vita.",
     "changing": [["Cruceta", "Ir a un botón"], ["Equis", "Ponerlo o quitarlo"], ["Cámara", "En el stick derecho o en la cruceta"], ["Restablecer", "Dejarlo todo como al principio"]],
     "changing note": "Cada acción conserva al menos un botón.",
-    "vmu": [["Al jugar", "El Chao que llevas o tienes cerca muestra sus números.", "En Ajustes, VMU: quitarlos, o ver la pantalla de la VMU."], ["Chao Adventure", "En un jardín Chao, lleva un Chao a la máquina de la VMU.", "Cierra el juego y toca la VMU en su LiveArea."], ["De vuelta al jardín", "Pulsa la misma máquina con las manos vacías.", "No se pueden unir dos VMU (Mating y Battle)."]],
+    "vmu": [["Al jugar", "El Chao que llevas o tienes cerca muestra sus números.", "En Ajustes, VMU: quitarlos, o quitar la pantalla de la VMU."], ["Chao Adventure", "En un jardín Chao, lleva un Chao a la máquina de la VMU.", "Cierra el juego y toca la VMU en su LiveArea."], ["De vuelta al jardín", "Pulsa la misma máquina con las manos vacías.", "No se pueden unir dos VMU (Mating y Battle)."]],
     "list": [["Copiar ahora", "", ""], ["Antes de Chaos 4", "24 dic 2026", "20:15"], ["Copia 1", "23 dic 2026", "18:40"]],
     "use": "Cargar",
     "rename": "Renombrar",
