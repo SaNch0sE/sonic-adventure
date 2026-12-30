@@ -105,29 +105,36 @@ static void row(int y, const char *label, int number, uint32_t color)
     put(1, HUD_PAGE_W - EDGE - width, y, color, digits);
 }
 
-/* the page from the ink: the letters over an edge that fades within EDGE pixels */
+/* the page from the ink: the letters over an edge that fades within EDGE pixels. the edge is spread from the pixels a
+ * letter covers, a tenth of the page, which the Vita's core does in a fraction of a look round every pixel */
 static void finish(uint32_t page[HUD_PAGE_H][HUD_PAGE_W])
 {
     static const uint8_t near[EDGE + 1][EDGE + 1] = {{255, 230, 110}, {230, 190, 70}, {110, 70, 0}};
+    static uint8_t edge[HUD_PAGE_H][HUD_PAGE_W];
 
+    memset(edge, 0, sizeof edge);
     for (int y = 0; y < HUD_PAGE_H; y++) {
         for (int x = 0; x < HUD_PAGE_W; x++) {
-            unsigned edge = 0, cover = ink.cover[y][x], alpha;
-            uint32_t color = 0;
+            const unsigned cover = ink.cover[y][x];
 
-            for (int j = -EDGE; j <= EDGE; j++) {
+            for (int j = -EDGE; cover && j <= EDGE; j++) {
                 for (int i = -EDGE; i <= EDGE; i++) {
                     const int px = x + i, py = y + j;
+                    const unsigned dark = cover * near[j < 0 ? -j : j][i < 0 ? -i : i] / 255U;
 
-                    if (px >= 0 && px < HUD_PAGE_W && py >= 0 && py < HUD_PAGE_H && ink.cover[py][px]) {
-                        const unsigned dark = ink.cover[py][px] * near[j < 0 ? -j : j][i < 0 ? -i : i] / 255U;
-
-                        edge = dark > edge ? dark : edge;
+                    if (px >= 0 && px < HUD_PAGE_W && py >= 0 && py < HUD_PAGE_H && dark > edge[py][px]) {
+                        edge[py][px] = (uint8_t)dark;
                     }
                 }
             }
-            alpha = cover + edge * (255 - cover) / 255;
-            for (int c = 0; c < 24 && alpha; c += 8) {
+        }
+    }
+    for (int y = 0; y < HUD_PAGE_H; y++) {
+        for (int x = 0; x < HUD_PAGE_W; x++) {
+            const unsigned cover = ink.cover[y][x], alpha = cover + edge[y][x] * (255 - cover) / 255;
+            uint32_t color = 0;
+
+            for (int c = 0; c < 24 && cover; c += 8) {
                 color |= (ink.color[y][x] >> c & 255) * cover / alpha << c;
             }
             page[y][x] = alpha << 24 | color;
