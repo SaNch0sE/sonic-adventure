@@ -1,0 +1,101 @@
+/* engine/vmu/session.c: what a card holds, and a program on it that writes the Chao's record when A is pressed and ends
+ * at B. the program is this test's own */
+#include <stdio.h>
+#include <string.h>
+
+#include "session.h"
+#include "vmu_core.h"
+
+static int failed;
+#define CHECK(x) ((x) ? (void)0 : (void)(failed = 1, fprintf(stderr, "vmu_session: line %d: %s\n", __LINE__, #x)))
+
+static uint8_t card[SESSION_CARD], kept[SESSION_CARD];
+static int stores, refuse;
+
+static int store(const uint8_t *image)
+{
+    stores++;
+    if (!refuse) {
+        memcpy(kept, image, sizeof kept);
+    }
+    return !refuse;
+}
+
+static void put(unsigned at, const char *bytes, unsigned count)
+{
+    memcpy(card + at, bytes, count);
+}
+#define PUT(at, bytes) put(at, bytes, sizeof bytes - 1)
+
+static void make_card(void)
+{
+    memset(card, 0, sizeof card);
+    PUT(255 * 512 + 0x46, "\xfe\x00\x01\x00\xfd\x00\x0d\x00"); /* the FAT, and 13 blocks of directory to 253 */
+    PUT(241 * 512, "\xcc\x00\x00\x00SONICADV__VM");
+    PUT(241 * 512 + 24, "\x80\x00\x01\x00"); /* 128 blocks, the header in the second */
+    PUT(0x1e0, "CHAO ACCEPT\0\x00\x30");
+    card[0x3000] = 0;
+    card[0x3200] = 8;
+    PUT(0, "\x21\x04\x00"); /* jump to 0x400 */
+    for (int at = 3; at < 0x50; at += 8) {
+        card[at] = 0xb0; /* each interrupt returns */
+    }
+    PUT(0x100, "\xb8\x0d\x21\x01\x00\xa0"); /* the BIOS's write, and back */
+    PUT(0x1f0, "\xb8\x0d\x21\x01\xf0"); /* the BIOS's end */
+    PUT(0x400, "\x7c\x4c\xfd"        /* wait for A */
+               "\x22\x7d\x00\x22\x7e\x30\x22\x7f\x00\x22\x80\x02" /* bank 0, 0x3000, a first byte of 2 */
+               "\x20\x01\x00"
+               "\x7d\x4c\xfd"        /* wait for B */
+               "\x21\x01\xf0");
+}
+
+int main(void)
+{
+    uint8_t picture[192];
+
+    make_card();
+    CHECK(session_look(card) == SESSION_READY);
+    card[0x3000] = 8;
+    CHECK(session_look(card) == SESSION_NO_CHAO);
+    card[0x3200] = 7; /* an egg alone */
+    CHECK(session_look(card) == SESSION_READY);
+    card[0x1e0] = 'X'; /* another game's */
+    CHECK(session_look(card) == SESSION_NO_GAME);
+    memset(card, 0xff, sizeof card);
+    CHECK(session_look(card) == SESSION_NO_GAME);
+    memset(card, 0, sizeof card);
+    CHECK(session_open(card, store) == SESSION_NO_GAME);
+
+    /* nothing is kept while nothing changes */
+    make_card();
+    CHECK(session_open(card, store) == SESSION_READY);
+    session_clock(2026, 12, 30, 16, 0, 0);
+    for (int i = 0; i < 120; i++) {
+        CHECK(session_run(0, 16667));
+    }
+    CHECK(stores == 0 && session_tone() == 0);
+    session_picture(picture);
+    CHECK(picture[0] == 0);
+    /* a change is kept half a second later, once */
+    CHECK(session_run(VMU_BTN_A, 16667));
+    CHECK(session_run(0, 16667) && stores == 0);
+    for (int i = 0; i < 60; i++) {
+        CHECK(session_run(0, 16667));
+    }
+    CHECK(stores == 1 && kept[0x3000] == 2);
+    kept[0x3000] = card[0x3000];
+    CHECK(!memcmp(kept, card, sizeof card)); /* and nothing else on it */
+    CHECK(!session_run(VMU_BTN_B, 100000));
+    CHECK(session_close() && stores == 1);
+
+    /* a change just before the end is kept by the close, and a refused one is offered again */
+    CHECK(session_open(card, store) == SESSION_READY);
+    CHECK(session_run(VMU_BTN_A, 16667));
+    refuse = 1;
+    CHECK(!session_save() && stores == 2);
+    refuse = 0;
+    kept[0x3000] = 0;
+    CHECK(session_close() && stores == 3 && kept[0x3000] == 2);
+    puts(failed ? "vmu_session: failed" : "vmu_session: ok");
+    return failed;
+}
