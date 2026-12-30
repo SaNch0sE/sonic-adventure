@@ -31,6 +31,7 @@
  *                  defaults
  *   scanlines=N mask=N curve=N brightness=N   that filter's tuning, 0 to 100, over its defaults
  *   lines=N        that filter's line count, 240 or 480
+ *   vmu=20         the VMU alone for 20 seconds, on card='s card, without the game
  *   gputime=1      after each picture's swap wait for the GPU and log the wait, a line each 120 pictures. it holds the
  *                  draw thread, so it perturbs the pace: for GPU timing alone
  *
@@ -66,6 +67,7 @@
 #include "notice.h"
 #include "saves.h"
 #include "stopped.h"
+#include "vmu_play.h"
 #include "about.h"
 #include "pad.h"
 #include "pace.h"
@@ -722,6 +724,8 @@ static int filter_named(const char *name)
     return FILTER_OFF;
 }
 
+static int vmu_alone; /* run.txt's: the VMU for so many seconds, without the game */
+
 static void settings(void)
 {
     char line[320];
@@ -757,6 +761,7 @@ static void settings(void)
         else if (!strcmp(line, "settings")) snprintf(settings_file, sizeof settings_file, "%s", value);
         else if (!strcmp(line, "language")) words_use(atoi(value));
         else if (!strcmp(line, "pad")) live_pad = atoi(value);
+        else if (!strcmp(line, "vmu")) vmu_alone = atoi(value);
         else if (!strcmp(line, "soundlog")) sound_log = atoi(value);
         else if (!strcmp(line, "movie")) native_movie_list = atoi(value);
         else if (!strcmp(line, "gamedata")) snprintf(gamedata, sizeof gamedata, "%s", value);
@@ -950,6 +955,13 @@ static int run(SceSize size, void *unused)
             scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(), cpu);
     if (playing) {
         disc_list(DIRECTORY "/disk", stderr);
+    }
+    if (vmu_alone || (playing && vmu_asked())) {
+        const int result = vmu_play(card, settings_file[0] ? settings_file : NULL, vmu_alone);
+
+        fprintf(stderr, "end: %d\n", result);
+        fflush(stderr);
+        sceKernelExitProcess(result);
     }
     check_needs();
     memset((void *)RAM, 0, RAM_SIZE + WINDOW_SIZE);

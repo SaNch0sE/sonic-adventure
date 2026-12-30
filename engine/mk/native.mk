@@ -229,7 +229,7 @@ NATIVE_GAME_C := $(sort $(filter src/%.c modules/%.c events/%.c,$(shell awk '!/^
 # The Vita has a runner of its own, with its symbols and its disc, under
 # engine/vita/, and no survey
 NATIVE_SHIM_C := $(if $(NATIVE_VITA),$(filter-out engine/native/runner.c engine/native/symbols.c engine/native/mirrors.c engine/native/spare.c,\
-	$(wildcard engine/native/*.c)) $(wildcard engine/vita/*.c),$(wildcard engine/native/*.c) \
+	$(wildcard engine/native/*.c)) $(wildcard engine/vita/*.c) $(wildcard engine/vmu/*.c),$(wildcard engine/native/*.c) \
 	$(if $(NATIVE_ROUNDS_TWICE),engine/vita/sine.c))
 # The game adapter, which turns the game's draws into the contracts' records.
 # It reads Ninja's state by the game's own headers, as the slice compiles
@@ -353,6 +353,11 @@ $(NATIVE)/obj/engine/vita/%.o: engine/vita/%.c engine/tools/vita.py $(wildcard e
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) $(filter-out $(PLAY_MATH_INCLUDE) -fprofile-use=%,$(if $(filter $(NATIVE_DRAWING),$*),$(subst $(NATIVE_ROUNDING),,$(NATIVE_HOST_CFLAGS)),$(NATIVE_HOST_CFLAGS))) $(if $(filter %/math_check.o,$@),,$(NATIVE_VITA_MATH)) -O2 -Iengine/vita -I$(dir $(PLAY_MATH_SINE)) -Wall $(if $(GAMEDATA_OPAQUE),-DGAMEDATA_STAND_IN) -c -o $@ $<
+# the VMU by itself, which shares no memory with the game
+$(NATIVE)/obj/engine/vmu/%.o: engine/vmu/%.c $(wildcard engine/vmu/*.h) $(NATIVE_MK)
+	@$(call status,native,$<)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) $(filter-out $(PLAY_MATH_INCLUDE) -fprofile-use=%,$(NATIVE_HOST_CFLAGS)) -O2 -Wall -c -o $@ $<
 # The movies' MPEG-1 decoder, pl_mpeg's one header, fetched at the commit
 # tools/SHA256SUMS sums, under the MIT licence the header gives. It keeps the
 # receipt of its pin, as engine.mk says, which the movie's object waits on
@@ -815,7 +820,7 @@ $(NATIVE)/sa1.elf: $(NATIVE_LINK_OBJ) $(NATIVE)/stubs.o $(NATIVE_LINKED) $(NATIV
 # python3 engine/tools/livearea.py orig build/livearea
 NATIVE_LIVEAREA ?= build/livearea
 NATIVE_LIVEAREA_FILES = $(if $(wildcard $(NATIVE_LIVEAREA)/template.xml),-a $(NATIVE_LIVEAREA)/icon0.png=sce_sys/icon0.png \
-	$(foreach f,bg0.png startup.png template.xml,-a $(NATIVE_LIVEAREA)/$(f)=sce_sys/livearea/contents/$(f)))
+	$(foreach f,bg0.png startup.png vmu.png template.xml,-a $(NATIVE_LIVEAREA)/$(f)=sce_sys/livearea/contents/$(f)))
 # the guide the LiveArea page opens, drawn by engine/tools/manual.py and kept in the tree: English, and a folder for each
 # other language
 NATIVE_MANUAL = $(sort $(wildcard engine/vita/manual/*.png engine/vita/manual/*/*.png))

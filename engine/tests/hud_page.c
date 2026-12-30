@@ -21,6 +21,10 @@ const char *chao_stats_player(int like)
     return like == 2 ? "Knuckles" : "Big";
 }
 
+/* the VMU's own buttons, vmu_play.c's */
+static const char *const hints[] = {TR("D-pad"), TR("Move"), TR("Cross"), TR("Circle"), TR("Start"), TR("Close"), TR("Select"),
+                                    TR("Sleep"), TR("Triangle"), TR("Colors")};
+
 int main(void)
 {
     static uint32_t page[HUD_PAGE_H][HUD_PAGE_W], other[HUD_PAGE_H][HUD_PAGE_W];
@@ -32,6 +36,9 @@ int main(void)
         words_use(languages[i]);
         for (int k = 0; k < CHAO_STATS_SKILLS; k++) {
             CHECK(hud_text_width(0, tr(skills[k])) + hud_text_width(1, "9999") + HUD_PAGE_GAP <= HUD_PAGE_W - 4);
+        }
+        for (unsigned k = 0; k < sizeof hints / sizeof *hints; k++) {
+            CHECK(hud_text_width(0, tr(hints[k])) <= HUD_PAGE_W - 4);
         }
         CHECK(hud_text_width(1, tr("No name")) <= HUD_PAGE_W - 4 && hud_text_width(1, tr("Likes")) <= HUD_PAGE_W - 4);
     }
@@ -57,6 +64,16 @@ int main(void)
     CHECK(memcmp(page, other, sizeof page));
     hud_page_likes(&s, page);
     CHECK(page[HUD_PAGE_H - 1][0] == 0);
+    /* a button's two lines end where the VMU's screen cuts the page */
+    hud_page_button("Triangle", "Colors", page);
+    lit = 0;
+    for (int y = 0; y < HUD_PAGE_H; y++) {
+        for (int x = 0; x < HUD_PAGE_W; x++) {
+            CHECK(y < 52 || page[y][x] == 0);
+            lit += page[y][x] == 0xffffffffU;
+        }
+    }
+    CHECK(lit > 50);
     if (!failures) {
         printf("hud_page: ok\n");
     }

@@ -161,3 +161,13 @@ void hud_page_likes(const struct chao_stats *s, uint32_t page[HUD_PAGE_H][HUD_PA
     }
     finish(page);
 }
+
+void hud_page_button(const char *button, const char *does, uint32_t page[HUD_PAGE_H][HUD_PAGE_W])
+{
+    const int size = hud_text_width(1, does) <= HUD_PAGE_W - 2 * EDGE;
+
+    memset(&ink, 0, sizeof ink);
+    put(0, (HUD_PAGE_W - hud_text_width(0, button)) / 2, TOP, SOFT, button);
+    put(size, (HUD_PAGE_W - hud_text_width(size, does)) / 2, TOP + 18, WHITE, does);
+    finish(page);
+}
