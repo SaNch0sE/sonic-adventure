@@ -98,6 +98,8 @@ def home_screen(disc, folder):
     for path in disc.files:
         if '/' not in path and path.rsplit('.', 1)[-1] in ('GIF', 'JPG'):
             (art / path).write_bytes(disc.read(path))
+        elif path.rsplit('/', 1)[-1] == livearea.CARDS:
+            (art / livearea.CARDS).write_bytes(disc.read(path))
     out = Path(folder) / 'livearea'
     out.mkdir()
     livearea.make(art, out)
@@ -132,7 +134,7 @@ def main(argv):
             z.write(KIT / 'eboot.bin', 'eboot.bin')
             z.write(KIT / 'names.txt', 'names.txt')
             z.write(pictures / 'icon0.png', 'sce_sys/icon0.png')
-            for name in ('bg0.png', 'startup.png', 'template.xml'):
+            for name in ('bg0.png', 'startup.png', 'vmu.png', 'template.xml'):
                 z.write(pictures / name, f'sce_sys/livearea/contents/{name}')
             add_manual(z)
             z.writestr('gamedata.bin', data)

@@ -1,6 +1,7 @@
 """livearea.py: the Vita home screen's pictures, made from a disc's own homepage art. The tests make stand-ins for the
 disc's pictures, so no game art is in the tree."""
 import importlib
+import struct
 import sys
 import tempfile
 import unittest
@@ -26,12 +27,29 @@ def figure(path, size, colour):
     im.save(path, transparency=0)
 
 
+def packed(data):
+    """data, whole eights of bytes, as a PRS file of literals alone"""
+    return b''.join(b'\xff' + data[i:i + 8] for i in range(0, len(data), 8)) + b'\x02\0\0'
+
+
+def cards():
+    """the save screen's textures: another one, then a white card, 60x100, in the middle of a clear field"""
+    texels = bytearray(128 * 256 * 2)
+    for y in range(78, 178):
+        for x in range(34, 94):
+            struct.pack_into('<H', texels, 2 * (y * 128 + x), 0xffff)
+    chunk = b''.join(b'PVRT' + struct.pack('<IBBxxHH', 8 + len(t), 2, 9, w, h) + t
+                     for w, h, t in ((8, 8, bytes(128)), (128, 256, bytes(texels))))
+    return packed(b'PVMH' + bytes(28) + chunk)
+
+
 def disc(folder):
     """a folder as the disc's: the water, the logo and the six heroes"""
     Image.new('RGB', (640, 480), (20, 90, 230)).save(folder / 'SP_BG_E.JPG')
     figure(folder / 'ICO_ADV.GIF', (256, 120), (230, 120, 40))
     for i, name in enumerate(HEROES):
         figure(folder / f'{name}.GIF', (300 + 10 * i, 360), (200, 40 * i, 60))
+    (folder / 'AVA_VMSSEL.PRS').write_bytes(cards())
 
 
 @unittest.skipIf(Image is None, 'Pillow is not installed')
@@ -73,6 +91,15 @@ class Pictures(unittest.TestCase):
         self.assertGreater(rgb.getpixel((140, 79))[0], 200, 'the logo is in the middle')
         corner = rgb.getpixel((2, 2))
         self.assertGreater(corner[2], corner[0] + 100, 'the water is at the corner')
+
+    def test_the_memory_card_is_a_button_without_its_clear_field(self):
+        out = self.make()
+        with Image.open(out / 'vmu.png') as im:
+            self.assertEqual((im.format, im.mode, im.size), ('PNG', 'P', (60, 100)))
+            self.assertEqual(im.convert('RGBA').getpixel((30, 50)), (255, 255, 255, 255))
+        text = (out / 'template.xml').read_text()
+        self.assertIn('<image>vmu.png</image>', text)
+        self.assertIn('<target>psla:vmu</target>', text)
 
     def test_a_missing_picture_is_named(self):
         temp = tempfile.TemporaryDirectory()
