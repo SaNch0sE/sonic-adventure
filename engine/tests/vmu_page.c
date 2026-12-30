@@ -37,7 +37,14 @@ static void one_kind(int upright, int skin)
             CHECK((part->kind == PART_WORDS) == (part->words != NULL));
             CHECK(!part->words || hud_text_width(part->of[2], part->words) <= HUD_PAGE_W - 4); /* whole, not cut */
             CHECK(part->kind != PART_SHAPE || part->outline);
-            CHECK(!part->outline || (part->outline->count >= 3 && part->outline->count <= OUTLINE_CORNERS));
+            for (int i = 0; part->outline && i < part->outline->count; i++) {
+                const int16_t *a = part->outline->at[i], *b = part->outline->at[(i + 1) % part->outline->count];
+
+                /* two bends share an edge that is long enough for both, and no corner is left out of the count */
+                CHECK(part->outline->count >= 3 && part->outline->count <= OUTLINE_CORNERS);
+                CHECK((a[2] + b[2]) * (a[2] + b[2]) <= (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]));
+                CHECK(part->outline->count == OUTLINE_CORNERS || !part->outline->at[part->outline->count][0]);
+            }
             parts++;
         }
         while (buttons < 5 && of->buttons[buttons].button) {

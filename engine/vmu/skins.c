@@ -10,59 +10,121 @@
 #define WHITE RGB(0xff, 0xff, 0xff)
 #define NIGHT RGB(0x00, 0x00, 0x00)
 
-/* white with violet buttons, as the memory card itself */
+/* white with grey blue buttons and its black plugs, as the memory card itself */
+#define CARD RGB(0xec, 0xec, 0xea)
+#define CARD_EDGE RGB(0xa8, 0xa9, 0xac)
+#define CARD_SEAM RGB(0xcd, 0xce, 0xd0)
+#define CARD_PRINT RGB(0x6c, 0x6e, 0x74)
+#define PLUG RGB(0x34, 0x34, 0x38)
+#define STEEL RGB(0x96, 0xa8, 0xc2)
+#define STEEL_EDGE RGB(0x6b, 0x7c, 0x98)
+#define STEEL_LOW RGB(0x7c, 0x8e, 0xaa)
+/* a round pad with its cross in it, one piece */
+#define STEEL_PAD(x, y, r) \
+    {PART_LIGHT, NIGHT, {(x), (y) + 6, (r) + 12, (r) + 12, 55, 0}}, \
+    {PART_ROUND, STEEL_EDGE, {(x), (y), (r)}}, \
+    {PART_ROUND, STEEL_LOW, {(x), (y), (r) - 3}}
+
+static const struct outline vmu_all = {11, {{102, 12, 4}, {442, 12, 4}, {443, 34, 6}, {504, 36, 10}, {528, 56, 14}, {520, 746, 34}, {272, 790, 212}, {24, 746, 34}, {16, 56, 14},
+    {40, 36, 10}, {101, 34, 6}}};
+static const struct outline vmu_shell = {6, {{17, 52, 12}, {272, 34, 240}, {527, 52, 12}, {520, 744, 34}, {272, 788, 212}, {24, 744, 34}}};
 static const struct skin vmu = {
-    .screen_x = 56, .screen_y = 158, .zoom = 9,
-    .parts = {{PART_BODY, RGB(0xc6, 0xc9, 0xd2), {16, 12, 528, 772, 34, 34, 34, 16}},
-              {PART_BODY, RGB(0xf0, 0xf1, 0xf4), {20, 16, 524, 768, 32, 32, 32, 16}},
-              {PART_BOX, RGB(0xd6, 0xd8, 0xdf), {0, 94, 544, 98, 0}}, /* the cap's seam, and the sides' */
-              {PART_BOX, RGB(0xd6, 0xd8, 0xdf), {36, 98, 38, 780, 0}},
-              {PART_BOX, RGB(0xd6, 0xd8, 0xdf), {506, 98, 508, 780, 0}},
-              {PART_ROUND, RGB(0xd6, 0xd8, 0xdf), {272, 54, 30}},
-              {PART_ROUND, RGB(0xc6, 0xc9, 0xd2), {272, 54, 26}},
-              {PART_BOX, RGB(0xc6, 0xc9, 0xd2), {44, 136, 500, 468, 16}}, /* the window */
-              {PART_BOX, RGB(0x5c, 0x66, 0x64), {47, 139, 497, 465, 13}},
-              {PART_ROUND, RGB(0xd6, 0xd8, 0xdf), {146, 626, 94}}}, /* the pad's dish */
-    .pad = {146, 626, 82, 27, RGB(0x8f, 0x86, 0xbd), RGB(0x6f, 0x66, 0x9e), RGB(0x5b, 0x53, 0x88)},
-    .print = RGB(0x5a, 0x5e, 0x6c),
-    .big = {RGB(0x8f, 0x86, 0xbd), RGB(0x6f, 0x66, 0x9e)},
-    .small = {RGB(0x8f, 0x86, 0xbd), RGB(0x6f, 0x66, 0x9e)},
-    .buttons = {{312, 664, 42, 0, VMU_BTN_A, "A"},
-                {436, 610, 42, 0, VMU_BTN_B, "B"},
-                {278, 540, 17, 0, VMU_BTN_MODE, "MODE"},
-                {372, 540, 17, 0, VMU_BTN_SLEEP, "SLEEP"}}};
+    .screen_x = 80, .screen_y = 174, .zoom = 8,
+    .parts = {{PART_BODY, CARD_EDGE, {16, 10, 530, 778}, NULL, &vmu_all},
+              {PART_BOX, PLUG, {104, 0, 268, 60, 5}}, /* its two plugs */
+              {PART_BOX, PLUG, {274, 0, 440, 60, 5}},
+              {PART_BOX, RGB(0x52, 0x52, 0x58), {108, 15, 264, 18, 1}},
+              {PART_BOX, RGB(0x52, 0x52, 0x58), {278, 15, 436, 18, 1}},
+              {PART_SHAPE, CARD_EDGE, {0}, NULL, &vmu_shell},
+              {PART_SHAPE, CARD, {3}, NULL, &vmu_shell},
+              {PART_LIGHT, WHITE, {272, 44, 260, 16, 90, 0}},
+              {PART_LIGHT, NIGHT, {272, 780, 320, 60, 22, 0}},
+              {PART_BOX, CARD_SEAM, {52, 40, 54, 780, 0}}, /* the seams at its sides */
+              {PART_BOX, CARD_SEAM, {490, 40, 492, 780, 0}},
+              {PART_BOX, WHITE, {54, 40, 56, 780, 0}},
+              {PART_BOX, WHITE, {492, 40, 494, 780, 0}},
+              {PART_LIGHT, RGB(0x80, 0x82, 0x88), {272, 52, 62, 52, 34, 0}}, /* the thumb's hollow */
+              {PART_ROUND, CARD, {272, 34, 48}},
+              {PART_ROUND, CARD_PRINT, {202, 130, 12}}, /* a mark of its own: a Chao's ball */
+              {PART_ROUND, CARD, {202, 130, 8}},
+              {PART_ROUND, CARD_PRINT, {202, 130, 3}},
+              {PART_WORDS, CARD_PRINT, {268, 118, 1, 0}, "Chaocast"},
+              {PART_BOX, RGB(0x9a, 0x9c, 0xa0), {72, 166, 472, 438, 9}}, /* the screen's edge in the body */
+              {PART_BOX, RGB(0x5a, 0x66, 0x62), {75, 169, 469, 435, 6}},
+              STEEL_PAD(142, 580, 84)},
+    .pad = {142, 580, 66, 25, STEEL, STEEL_EDGE, 0},
+    .print = CARD_PRINT,
+    .big = {STEEL, STEEL_EDGE},
+    .small = {STEEL, STEEL_EDGE},
+    .buttons = {{320, 640, 42, 0, VMU_BTN_A, "A"},
+                {438, 610, 42, 0, VMU_BTN_B, "B"},
+                {392, 516, 19, 0, VMU_BTN_MODE, "MODE", 0, -43, 0},
+                {292, 526, 19, 0, VMU_BTN_SLEEP, "SLEEP", 0, -43, 0}}};
 
-/* a grey brick with a black cross and wine red buttons, a cut lower corner and slots for its sound */
+/* a warm grey brick with a black cross and wine red buttons, a cut lower corner and slots for its sound */
+#define BRICK RGB(0xc9, 0xc4, 0xbf)
+#define BRICK_EDGE RGB(0x93, 0x8e, 0x8a)
+#define BRICK_LOW RGB(0xac, 0xa7, 0xa2)
+#define BRICK_LIT RGB(0xe6, 0xe2, 0xde)
+#define MAUVE RGB(0x86, 0x83, 0x92)
+#define MAUVE_EDGE RGB(0x67, 0x64, 0x74)
+#define WINE RGB(0xa2, 0x1c, 0x5c)
+#define WINE_EDGE RGB(0x74, 0x12, 0x40)
+#define INK RGB(0x35, 0x38, 0x94)
+#define RUBBER RGB(0x92, 0x8e, 0x96)
+#define RUBBER_EDGE RGB(0x6c, 0x68, 0x70)
+#define CROSS RGB(0x26, 0x28, 0x2a)
+#define CROSS_EDGE RGB(0x10, 0x11, 0x12)
+#define CHALK RGB(0xe0, 0xde, 0xe6)
+
+/* the window, whose lower right corner is the round one */
+static const struct outline gray_glass = {4, {{38, 52, 10}, {506, 52, 10}, {506, 416, 76}, {38, 416, 10}}};
 static const struct skin gray = {
-    .screen_x = 80, .screen_y = 96, .zoom = 8,
-    .parts = {{PART_BODY, RGB(0x9c, 0x9b, 0x98), {16, 10, 528, 774, 18, 18, 96, 0}},
-              {PART_BODY, RGB(0xc9, 0xc8, 0xc3), {20, 14, 524, 770, 15, 15, 92, 0}},
-              {PART_BOX, RGB(0xb2, 0xb1, 0xac), {20, 36, 524, 39, 0}}, /* the grooves of its back */
-              {PART_BOX, RGB(0xb2, 0xb1, 0xac), {60, 14, 63, 36, 0}},
-              {PART_BOX, RGB(0xb2, 0xb1, 0xac), {481, 14, 484, 36, 0}},
-              {PART_BOX, RGB(0x5f, 0x60, 0x72), {44, 56, 500, 384, 22}}, /* the window, with its two lines and a light */
-              {PART_BOX, RGB(0x8c, 0x24, 0x4c), {66, 70, 478, 73, 0}},
-              {PART_BOX, RGB(0x2c, 0x2f, 0x7a), {66, 78, 478, 81, 0}},
-              {PART_ROUND, RGB(0xd8, 0x2a, 0x3a), {62, 190, 6}},
-              {PART_ROUND, RGB(0xbc, 0xbb, 0xb6), {138, 560, 98}},
-              {PART_PILL, RGB(0xbc, 0xbb, 0xb6), {318, 608, 442, 550, 54}}, /* the bed of the two buttons */
-              {PART_PILL, RGB(0x9c, 0x9b, 0x98), {352, 752, 378, 706, 5}},
-              {PART_PILL, RGB(0x9c, 0x9b, 0x98), {378, 752, 404, 706, 5}},
-              {PART_PILL, RGB(0x9c, 0x9b, 0x98), {404, 752, 430, 706, 5}},
-              {PART_PILL, RGB(0x9c, 0x9b, 0x98), {430, 745, 453, 706, 5}},
-              {PART_PILL, RGB(0x9c, 0x9b, 0x98), {456, 734, 473, 706, 5}}},
-    .pad = {138, 560, 80, 27, RGB(0x2b, 0x2b, 0x30), RGB(0x17, 0x17, 0x1b), RGB(0x4a, 0x4a, 0x52)},
-    .print = RGB(0x3c, 0x3e, 0x7c),
-    .big = {RGB(0xa1, 0x2a, 0x55), RGB(0x78, 0x1b, 0x3d)},
-    .small = {RGB(0x8a, 0x89, 0x8c), RGB(0x70, 0x6f, 0x73)},
-    .buttons = {{318, 608, 42, 0, VMU_BTN_A, "A"},
-                {442, 550, 42, 0, VMU_BTN_B, "B"},
-                {148, 706, 9, 26, VMU_BTN_MODE, "MODE"},
-                {248, 706, 9, 26, VMU_BTN_SLEEP, "SLEEP"}}};
+    .screen_x = 104, .screen_y = 112, .zoom = 8,
+    .parts = {{PART_BODY, BRICK_EDGE, {16, 10, 528, 774, 12, 14, 92, 0}},
+              {PART_BODY, BRICK, {19, 13, 525, 771, 10, 12, 89, 0}},
+              {PART_BOX, BRICK_LIT, {24, 14, 520, 16, 1}},
+              {PART_BOX, BRICK_LOW, {19, 38, 525, 40, 0}}, /* the ridge of its back, with two notches */
+              {PART_BOX, BRICK_LIT, {19, 40, 525, 42, 0}},
+              {PART_BOX, BRICK_LOW, {66, 13, 69, 38, 0}},
+              {PART_BOX, BRICK_LOW, {475, 13, 478, 38, 0}},
+              {PART_LIGHT, NIGHT, {540, 420, 40, 460, 24, 0}},
+              {PART_SHAPE, MAUVE_EDGE, {0}, NULL, &gray_glass},
+              {PART_SHAPE, MAUVE, {2}, NULL, &gray_glass},
+              {PART_BOX, WINE, {56, 74, 138, 77, 0}}, /* two lines left and right of what it is proud of */
+              {PART_BOX, INK, {56, 81, 138, 84, 0}},
+              {PART_BOX, WINE, {412, 74, 490, 77, 0}},
+              {PART_BOX, INK, {412, 81, 490, 84, 0}},
+              {PART_WORDS, CHALK, {217, 70, 0, 0}, "CHAO MATRIX"},
+              {PART_WORDS, CHALK, {322, 70, 0, 0}, "WITH TINY BEEPS"},
+              {PART_ROUND, MAUVE_EDGE, {71, 196, 7}},
+              {PART_ROUND, RGB(0xe0, 0x2c, 0x3c), {71, 196, 5}},
+              {PART_WORDS, CHALK, {71, 206, 0, 0}, "BATT."},
+              {PART_BOX, RGB(0x55, 0x53, 0x62), {101, 109, 491, 371, 2}},
+              {PART_WORDS, INK, {78, 424, 1, 16}, "CHAO"},
+              {PART_WORDS, INK, {128, 424, 1, 16}, "BOY"},
+              {PART_LIGHT, NIGHT, {140, 566, 92, 92, 26, 0}},
+              {PART_PILL, BRICK_LOW, {150, 709, 194, 689, 15}}, /* the beds of the two small ones */
+              {PART_PILL, BRICK_LOW, {250, 709, 294, 689, 15}},
+              {PART_PILL, BRICK_EDGE, {350, 752, 366, 700, 6}}, /* the slots of its sound, one blind */
+              {PART_PILL, RGB(0x4e, 0x4a, 0x48), {372, 752, 388, 700, 5}},
+              {PART_PILL, RGB(0x4e, 0x4a, 0x48), {394, 752, 410, 700, 5}},
+              {PART_PILL, RGB(0x4e, 0x4a, 0x48), {416, 750, 431, 700, 5}},
+              {PART_PILL, RGB(0x4e, 0x4a, 0x48), {438, 742, 451, 700, 5}},
+              {PART_PILL, RGB(0x4e, 0x4a, 0x48), {460, 730, 469, 700, 5}}},
+    .pad = {140, 566, 76, 26, CROSS, CROSS_EDGE, 0},
+    .print = INK,
+    .big = {WINE, WINE_EDGE},
+    .small = {RUBBER, RUBBER_EDGE},
+    .buttons = {{322, 602, 41, 0, VMU_BTN_A, "A"},
+                {440, 556, 41, 0, VMU_BTN_B, "B"},
+                {172, 699, 10, 24, VMU_BTN_MODE, "MODE"},
+                {272, 699, 10, 24, VMU_BTN_SLEEP, "SLEEP"}}};
 
-/* indigo with a raised middle, pale caps around its shoulders and its lower corners, and a smoky glass */
+/* indigo with a raised middle between two pale shoulder buttons, and a smoky glass. it is hardly round at the top, and a
+ * little at its foot */
 #define VIOLET RGB(0x57, 0x43, 0xa6)
-#define VIOLET_EDGE RGB(0x35, 0x27, 0x70)
+#define VIOLET_EDGE RGB(0x32, 0x24, 0x6c)
 #define VIOLET_LOW RGB(0x45, 0x34, 0x8a)
 #define VIOLET_LIT RGB(0x9a, 0x88, 0xe4)
 #define PALE RGB(0xd6, 0xd6, 0xd4)
@@ -71,42 +133,41 @@ static const struct skin gray = {
 #define SMOKE_EDGE RGB(0x12, 0x13, 0x14)
 #define SILVER RGB(0xd8, 0xd8, 0xda)
 
-/* upright: the caps and all, the indigo shell on them, and the glass */
-static const struct outline violet_all = {20, 16, {{150, 28}, {394, 28}, {430, 40}, {486, 44}, {508, 74}, {512, 180}, {510, 420},
-    {512, 640}, {506, 704}, {470, 740}, {400, 750}, {272, 758}, {144, 750}, {74, 740}, {38, 704}, {32, 640}, {34, 420}, {32, 180},
-    {36, 74}, {58, 44}}};
-static const struct outline violet_shell = {20, 14, {{152, 28}, {392, 28}, {424, 42}, {458, 52}, {486, 86}, {498, 180}, {500, 420},
-    {498, 620}, {484, 690}, {452, 728}, {398, 746}, {272, 754}, {146, 746}, {92, 728}, {60, 690}, {46, 620}, {44, 420}, {46, 180},
-    {58, 86}, {86, 52}}};
-static const struct outline violet_glass = {11, 26, {{84, 100}, {460, 100}, {472, 112}, {474, 380}, {462, 408}, {380, 420}, {272, 424},
-    {164, 420}, {82, 408}, {70, 380}, {72, 112}}};
+/* with the shoulder buttons, the shell alone, and the glass */
+static const struct outline violet_all = {5, {{16, 15, 10}, {528, 15, 10}, {526, 758, 46}, {272, 786, 206}, {18, 758, 46}}};
+static const struct outline violet_shell = {9, {{15, 40, 8}, {120, 38, 12}, {146, 13, 12}, {398, 13, 12}, {424, 38, 12}, {529, 40, 8}, {526, 758, 46}, {272, 786, 206}, {18, 758, 46}}};
+static const struct outline violet_glass = {5, {{48, 82, 16}, {496, 82, 16}, {490, 420, 36}, {272, 450, 180}, {54, 420, 36}}};
 static const struct skin violet = {
-    .screen_x = 80, .screen_y = 104, .zoom = 8,
-    .parts = {{PART_BODY, PALE, {14, 10, 530, 776}, NULL, &violet_all},
-              {PART_RIM, RGB(0x60, 0x60, 0x64), {12, 60}},
+    .screen_x = 80, .screen_y = 106, .zoom = 8,
+    .parts = {{PART_BODY, VIOLET_EDGE, {14, 10, 530, 778}, NULL, &violet_all},
+              {PART_BOX, PALE_EDGE, {18, 12, 150, 50, 6}}, /* the shoulder buttons */
+              {PART_BOX, PALE, {20, 15, 150, 50, 5}},
+              {PART_BOX, PALE_EDGE, {394, 12, 526, 50, 6}},
+              {PART_BOX, PALE, {394, 15, 524, 50, 5}},
               {PART_SHAPE, VIOLET_EDGE, {0}, NULL, &violet_shell},
               {PART_SHAPE, VIOLET, {3}, NULL, &violet_shell},
-              {PART_LIGHT, VIOLET_LIT, {272, 22, 210, 14, 80, 0}}, /* light on its upper edge and its flanks */
-              {PART_LIGHT, VIOLET_LIT, {70, 470, 60, 150, 26, 8}},
-              {PART_LIGHT, NIGHT, {272, 772, 300, 74, 42, 0}},
-              {PART_LIGHT, NIGHT, {512, 560, 60, 240, 26, 0}},
-              {PART_PILL, VIOLET_LOW, {244, 44, 300, 44, 12}}, /* the oval of its maker, here a Chao's */
-              {PART_PILL, VIOLET, {244, 44, 300, 44, 10}},
-              {PART_WORDS, VIOLET_LIT, {272, 34, 0, 0}, "CHAO"},
+              {PART_LIGHT, VIOLET_LIT, {272, 20, 150, 12, 80, 0}}, /* light on its upper edge and its flank */
+              {PART_LIGHT, VIOLET_LIT, {74, 480, 60, 170, 24, 6}},
+              {PART_LIGHT, NIGHT, {272, 786, 330, 74, 40, 0}},
+              {PART_LIGHT, NIGHT, {526, 560, 60, 260, 26, 0}},
+              {PART_PILL, VIOLET_LOW, {244, 56, 300, 56, 12}}, /* the oval of its maker, here a Chao's */
+              {PART_PILL, VIOLET, {244, 56, 300, 56, 10}},
+              {PART_WORDS, VIOLET_LIT, {272, 46, 0, 0}, "CHAO"},
               {PART_SHAPE, SMOKE_EDGE, {0}, NULL, &violet_glass},
               {PART_SHAPE, SMOKE, {4}, NULL, &violet_glass},
               {PART_LIGHT, RGB(0x80, 0x84, 0x88), {120, 92, 150, 20, 45, -4}}, /* what the glass mirrors */
-              {PART_WORDS, SILVER, {226, 392, 1, 14}, "CHAO"},
-              {PART_WORDS, SILVER, {298, 392, 1, 14}, "ADVANCE"},
+              {PART_WORDS, SILVER, {226, 396, 1, 14}, "CHAO"},
+              {PART_WORDS, SILVER, {298, 396, 1, 14}, "ADVANCE"},
               {PART_ROUND, SMOKE_EDGE, {478, 484, 6}},
               {PART_ROUND, RGB(0x6a, 0xe0, 0x70), {478, 484, 4}},
               {PART_WORDS, VIOLET_LIT, {478, 492, 0, 0}, "POWER"},
               {PART_PILL, VIOLET_LOW, {212, 726, 246, 716, 13}}, /* the beds of the two small ones */
               {PART_PILL, VIOLET_LOW, {212, 690, 246, 680, 13}},
-              {PART_BOX, VIOLET_EDGE, {372, 690, 452, 695, 2}}, /* the slots of its sound */
-              {PART_BOX, VIOLET_EDGE, {370, 702, 450, 707, 2}},
-              {PART_BOX, VIOLET_EDGE, {368, 714, 448, 719, 2}},
-              {PART_BOX, VIOLET_EDGE, {366, 726, 446, 731, 2}}},
+              {PART_BOX, VIOLET_EDGE, {382, 690, 472, 695, 2}}, /* the slots of its sound */
+              {PART_BOX, VIOLET_EDGE, {380, 702, 470, 707, 2}},
+              {PART_BOX, VIOLET_EDGE, {378, 714, 468, 719, 2}},
+              {PART_BOX, VIOLET_EDGE, {376, 726, 466, 731, 2}},
+              {PART_BOX, VIOLET_EDGE, {374, 738, 464, 743, 2}}},
     .pad = {142, 566, 76, 26, PALE, PALE_EDGE, 0},
     .print = VIOLET_LIT,
     .big = {PALE, PALE_EDGE},
@@ -239,100 +300,127 @@ static const struct skin dark_side = {
                 {842, 156, 13, 0, VMU_BTN_SLEEP, "SLEEP", 44, -9, 0}}};
 
 /* the white one, lying */
+static const struct outline vmu_side_all = {11, {{294, 8, 4}, {666, 8, 4}, {667, 26, 6}, {926, 28, 10}, {951, 46, 14}, {945, 518, 34}, {480, 546, 420}, {15, 518, 34}, {9, 46, 14},
+    {34, 28, 10}, {293, 26, 6}}};
+static const struct outline vmu_side_shell = {6, {{10, 42, 12}, {480, 24, 440}, {950, 42, 12}, {945, 516, 34}, {480, 544, 420}, {15, 516, 34}}};
 static const struct skin vmu_side = {
-    .screen_x = 240, .screen_y = 84, .zoom = 10,
-    .parts = {{PART_BODY, RGB(0xc6, 0xc9, 0xd2), {6, 8, 954, 538, 44, 44, 44, 7}},
-              {PART_BODY, RGB(0xf0, 0xf1, 0xf4), {10, 12, 950, 534, 41, 41, 41, 7}},
-              {PART_BOX, RGB(0xd6, 0xd8, 0xdf), {0, 446, 960, 449, 0}}, /* its seams */
-              {PART_BOX, RGB(0xd6, 0xd8, 0xdf), {208, 0, 210, 446, 0}},
-              {PART_BOX, RGB(0xd6, 0xd8, 0xdf), {750, 0, 752, 446, 0}},
-              {PART_ROUND, RGB(0xd6, 0xd8, 0xdf), {480, 38, 17}},
-              {PART_ROUND, RGB(0xc6, 0xc9, 0xd2), {480, 38, 14}},
-              {PART_BOX, RGB(0xc6, 0xc9, 0xd2), {226, 62, 734, 426, 16}}, /* the window */
-              {PART_BOX, RGB(0x5c, 0x66, 0x64), {229, 65, 731, 423, 13}},
-              {PART_ROUND, RGB(0xd6, 0xd8, 0xdf), {109, 244, 86}}},
-    .pad = {109, 244, 74, 25, RGB(0x8f, 0x86, 0xbd), RGB(0x6f, 0x66, 0x9e), RGB(0x5b, 0x53, 0x88)},
-    .print = RGB(0x5a, 0x5e, 0x6c),
-    .big = {RGB(0x8f, 0x86, 0xbd), RGB(0x6f, 0x66, 0x9e)},
-    .small = {RGB(0x8f, 0x86, 0xbd), RGB(0x6f, 0x66, 0x9e)},
-    .buttons = {{804, 292, 38, 0, VMU_BTN_A, "A"},
-                {898, 236, 38, 0, VMU_BTN_B, "B"},
-                {810, 132, 16, 0, VMU_BTN_MODE, "MODE"},
-                {892, 132, 16, 0, VMU_BTN_SLEEP, "SLEEP"}}};
+    .screen_x = 264, .screen_y = 128, .zoom = 9,
+    .parts = {{PART_BODY, CARD_EDGE, {10, 6, 952, 540}, NULL, &vmu_side_all},
+              {PART_BOX, PLUG, {298, 0, 476, 60, 5}}, /* its two plugs */
+              {PART_BOX, PLUG, {484, 0, 662, 60, 5}},
+              {PART_BOX, RGB(0x52, 0x52, 0x58), {302, 11, 472, 14, 1}},
+              {PART_BOX, RGB(0x52, 0x52, 0x58), {488, 11, 658, 14, 1}},
+              {PART_SHAPE, CARD_EDGE, {0}, NULL, &vmu_side_shell},
+              {PART_SHAPE, CARD, {3}, NULL, &vmu_side_shell},
+              {PART_LIGHT, WHITE, {480, 36, 480, 14, 90, 0}},
+              {PART_BOX, CARD_SEAM, {218, 30, 220, 540, 0}}, /* its seams */
+              {PART_BOX, CARD_SEAM, {740, 30, 742, 540, 0}},
+              {PART_BOX, WHITE, {220, 30, 222, 540, 0}},
+              {PART_BOX, WHITE, {742, 30, 744, 540, 0}},
+              {PART_LIGHT, RGB(0x80, 0x82, 0x88), {480, 42, 58, 42, 34, 0}}, /* the thumb's hollow */
+              {PART_ROUND, CARD, {480, 26, 40}},
+              {PART_ROUND, CARD_PRINT, {410, 95, 12}}, /* a mark of its own: a Chao's ball */
+              {PART_ROUND, CARD, {410, 95, 8}},
+              {PART_ROUND, CARD_PRINT, {410, 95, 3}},
+              {PART_WORDS, CARD_PRINT, {476, 83, 1, 0}, "Chaocast"},
+              {PART_BOX, RGB(0x9a, 0x9c, 0xa0), {256, 120, 704, 424, 9}}, /* the screen's edge in the body */
+              {PART_BOX, RGB(0x5a, 0x66, 0x62), {259, 123, 701, 421, 6}},
+              STEEL_PAD(120, 238, 78)},
+    .pad = {120, 238, 61, 23, STEEL, STEEL_EDGE, 0},
+    .print = CARD_PRINT,
+    .big = {STEEL, STEEL_EDGE},
+    .small = {STEEL, STEEL_EDGE},
+    .buttons = {{802, 298, 38, 0, VMU_BTN_A, "A"},
+                {892, 266, 38, 0, VMU_BTN_B, "B"},
+                {886, 158, 17, 0, VMU_BTN_MODE, "MODE", 0, -41, 0},
+                {800, 166, 17, 0, VMU_BTN_SLEEP, "SLEEP", 0, -41, 0}}};
 
 /* the grey one, lying */
+static const struct outline gray_side_glass = {4, {{202, 50, 10}, {760, 50, 10}, {760, 448, 70}, {202, 448, 10}}};
 static const struct skin gray_side = {
-    .screen_x = 240, .screen_y = 86, .zoom = 10,
-    .parts = {{PART_BODY, RGB(0x9c, 0x9b, 0x98), {6, 8, 954, 538, 18, 18, 64, 0}},
-              {PART_BODY, RGB(0xc9, 0xc8, 0xc3), {10, 12, 950, 534, 15, 15, 60, 0}},
-              {PART_BOX, RGB(0xb2, 0xb1, 0xac), {10, 30, 950, 33, 0}}, /* the grooves of its back */
-              {PART_BOX, RGB(0xb2, 0xb1, 0xac), {60, 12, 63, 30, 0}},
-              {PART_BOX, RGB(0xb2, 0xb1, 0xac), {897, 12, 900, 30, 0}},
-              {PART_BOX, RGB(0x5f, 0x60, 0x72), {208, 46, 752, 436, 24}}, /* the window, with its two lines and a light */
-              {PART_BOX, RGB(0x8c, 0x24, 0x4c), {232, 60, 728, 63, 0}},
-              {PART_BOX, RGB(0x2c, 0x2f, 0x7a), {232, 68, 728, 71, 0}},
-              {PART_ROUND, RGB(0xd8, 0x2a, 0x3a), {224, 200, 6}},
-              {PART_ROUND, RGB(0xbc, 0xbb, 0xb6), {108, 210, 88}},
-              {PART_PILL, RGB(0xbc, 0xbb, 0xb6), {802, 246, 900, 196, 47}}, /* the bed of the two buttons */
-              {PART_PILL, RGB(0x9c, 0x9b, 0x98), {792, 440, 814, 400, 5}},
-              {PART_PILL, RGB(0x9c, 0x9b, 0x98), {816, 440, 838, 400, 5}},
-              {PART_PILL, RGB(0x9c, 0x9b, 0x98), {840, 440, 862, 400, 5}},
-              {PART_PILL, RGB(0x9c, 0x9b, 0x98), {864, 440, 886, 400, 5}},
-              {PART_PILL, RGB(0x9c, 0x9b, 0x98), {888, 440, 910, 400, 5}}},
-    .pad = {108, 210, 74, 25, RGB(0x2b, 0x2b, 0x30), RGB(0x17, 0x17, 0x1b), RGB(0x4a, 0x4a, 0x52)},
-    .print = RGB(0x3c, 0x3e, 0x7c),
-    .big = {RGB(0xa1, 0x2a, 0x55), RGB(0x78, 0x1b, 0x3d)},
-    .small = {RGB(0x8a, 0x89, 0x8c), RGB(0x70, 0x6f, 0x73)},
-    .buttons = {{802, 246, 37, 0, VMU_BTN_A, "A"},
-                {900, 196, 37, 0, VMU_BTN_B, "B"},
-                {62, 386, 8, 24, VMU_BTN_MODE, "MODE"},
-                {150, 386, 8, 24, VMU_BTN_SLEEP, "SLEEP"}}};
+    .screen_x = 284, .screen_y = 100, .zoom = 9,
+    .parts = {{PART_BODY, BRICK_EDGE, {6, 8, 954, 538, 12, 14, 64, 0}},
+              {PART_BODY, BRICK, {9, 11, 951, 535, 10, 12, 61, 0}},
+              {PART_BOX, BRICK_LIT, {14, 12, 946, 14, 1}},
+              {PART_BOX, BRICK_LOW, {9, 34, 951, 36, 0}}, /* the ridge of its back, with two notches */
+              {PART_BOX, BRICK_LIT, {9, 36, 951, 38, 0}},
+              {PART_BOX, BRICK_LOW, {66, 11, 69, 34, 0}},
+              {PART_BOX, BRICK_LOW, {891, 11, 894, 34, 0}},
+              {PART_SHAPE, MAUVE_EDGE, {0}, NULL, &gray_side_glass},
+              {PART_SHAPE, MAUVE, {2}, NULL, &gray_side_glass},
+              {PART_BOX, WINE, {222, 68, 344, 71, 0}}, /* two lines left and right of what it is proud of */
+              {PART_BOX, INK, {222, 75, 344, 78, 0}},
+              {PART_BOX, WINE, {622, 68, 742, 71, 0}},
+              {PART_BOX, INK, {622, 75, 742, 78, 0}},
+              {PART_WORDS, CHALK, {432, 64, 0, 0}, "CHAO MATRIX"},
+              {PART_WORDS, CHALK, {537, 64, 0, 0}, "WITH TINY BEEPS"},
+              {PART_ROUND, MAUVE_EDGE, {243, 184, 7}},
+              {PART_ROUND, RGB(0xe0, 0x2c, 0x3c), {243, 184, 5}},
+              {PART_WORDS, CHALK, {243, 194, 0, 0}, "BATTERY"},
+              {PART_BOX, RGB(0x55, 0x53, 0x62), {281, 97, 719, 391, 2}},
+              {PART_WORDS, CHALK, {470, 408, 1, 16}, "CHAO"},
+              {PART_WORDS, CHALK, {520, 408, 1, 16}, "BOY"},
+              {PART_LIGHT, NIGHT, {106, 206, 86, 86, 26, 0}},
+              {PART_PILL, BRICK_LOW, {42, 394, 82, 376, 13}}, /* the beds of the two small ones */
+              {PART_PILL, BRICK_LOW, {130, 394, 170, 376, 13}},
+              {PART_PILL, BRICK_EDGE, {796, 436, 812, 388, 6}}, /* the slots of its sound, one blind */
+              {PART_PILL, RGB(0x4e, 0x4a, 0x48), {818, 436, 834, 388, 5}},
+              {PART_PILL, RGB(0x4e, 0x4a, 0x48), {840, 436, 856, 388, 5}},
+              {PART_PILL, RGB(0x4e, 0x4a, 0x48), {862, 436, 878, 388, 5}},
+              {PART_PILL, RGB(0x4e, 0x4a, 0x48), {884, 436, 900, 388, 5}},
+              {PART_PILL, RGB(0x4e, 0x4a, 0x48), {906, 436, 922, 388, 5}}},
+    .pad = {106, 206, 72, 25, CROSS, CROSS_EDGE, 0},
+    .print = INK,
+    .big = {WINE, WINE_EDGE},
+    .small = {RUBBER, RUBBER_EDGE},
+    .buttons = {{806, 254, 38, 0, VMU_BTN_A, "A"},
+                {898, 218, 38, 0, VMU_BTN_B, "B"},
+                {62, 385, 9, 22, VMU_BTN_MODE, "MODE"},
+                {150, 385, 9, 22, VMU_BTN_SLEEP, "SLEEP"}}};
 
 /* the indigo one, as it was held */
-static const struct outline violet_side_all = {24, 16, {{300, 22}, {660, 22}, {720, 36}, {776, 46}, {868, 48}, {912, 66}, {934, 110},
-    {940, 220}, {938, 340}, {926, 440}, {898, 496}, {840, 516}, {700, 520}, {480, 522}, {260, 520}, {120, 516}, {62, 496}, {34, 440},
-    {22, 340}, {20, 220}, {26, 110}, {48, 66}, {92, 48}, {184, 46}}};
-static const struct outline violet_side_shell = {24, 14, {{302, 22}, {658, 22}, {716, 38}, {770, 56}, {846, 62}, {886, 82}, {910, 126},
-    {922, 220}, {920, 330}, {900, 424}, {866, 482}, {816, 508}, {700, 516}, {480, 520}, {260, 516}, {144, 508}, {94, 482}, {60, 424},
-    {40, 330}, {38, 220}, {50, 126}, {74, 82}, {114, 62}, {190, 56}}};
-static const struct outline violet_side_glass = {11, 28, {{248, 66}, {712, 66}, {724, 80}, {718, 384}, {704, 414}, {600, 424}, {480, 427},
-    {360, 424}, {256, 414}, {242, 384}, {236, 80}}};
+static const struct outline violet_side_all = {7, {{10, 22, 10}, {200, 12, 12}, {760, 12, 12}, {950, 22, 10}, {956, 520, 46}, {480, 546, 400}, {4, 520, 46}}};
+static const struct outline violet_side_shell = {9, {{9, 48, 8}, {190, 40, 14}, {236, 11, 14}, {724, 11, 14}, {770, 40, 14}, {951, 48, 8}, {956, 520, 46}, {480, 546, 400}, {4, 520, 46}}};
+static const struct outline violet_side_glass = {5, {{224, 46, 16}, {736, 46, 16}, {726, 420, 36}, {480, 446, 205}, {234, 420, 36}}};
 static const struct skin violet_side = {
-    .screen_x = 264, .screen_y = 80, .zoom = 9,
-    .parts = {{PART_BODY, PALE, {2, 4, 958, 540}, NULL, &violet_side_all},
-              {PART_RIM, RGB(0x60, 0x60, 0x64), {12, 60}},
+    .screen_x = 264, .screen_y = 76, .zoom = 9,
+    .parts = {{PART_BODY, VIOLET_EDGE, {2, 8, 958, 540}, NULL, &violet_side_all},
+              {PART_FOUR, PALE_EDGE, {8, 22, 226, 10, 226, 54, 8, 54, 0}}, /* the shoulder buttons */
+              {PART_FOUR, PALE, {12, 25, 226, 13, 226, 54, 12, 54, 0}},
+              {PART_FOUR, PALE_EDGE, {734, 10, 952, 22, 952, 54, 734, 54, 0}},
+              {PART_FOUR, PALE, {734, 13, 948, 25, 948, 54, 734, 54, 0}},
               {PART_SHAPE, VIOLET_EDGE, {0}, NULL, &violet_side_shell},
               {PART_SHAPE, VIOLET, {3}, NULL, &violet_side_shell},
-              {PART_LIGHT, VIOLET_LIT, {480, 16, 330, 13, 80, 0}}, /* light on its upper edge and its wings */
-              {PART_LIGHT, VIOLET_LIT, {110, 84, 90, 22, 34, -16}},
-              {PART_LIGHT, VIOLET_LIT, {850, 84, 90, 22, 34, 16}},
-              {PART_LIGHT, NIGHT, {480, 536, 480, 60, 40, 0}},
-              {PART_PILL, VIOLET_LOW, {452, 25, 508, 25, 10}}, /* the oval of its maker, here a Chao's */
-              {PART_PILL, VIOLET, {452, 25, 508, 25, 8}},
-              {PART_WORDS, VIOLET_LIT, {480, 15, 0, 0}, "CHAO"},
+              {PART_LIGHT, VIOLET_LIT, {480, 15, 290, 12, 80, 0}}, /* light on its upper edge and its wings */
+              {PART_LIGHT, VIOLET_LIT, {110, 64, 110, 16, 40, -3}},
+              {PART_LIGHT, VIOLET_LIT, {850, 64, 110, 16, 40, 3}},
+              {PART_LIGHT, NIGHT, {480, 546, 520, 60, 40, 0}},
+              {PART_PILL, VIOLET_LOW, {452, 29, 508, 29, 10}}, /* the oval of its maker, here a Chao's */
+              {PART_PILL, VIOLET, {452, 29, 508, 29, 8}},
+              {PART_WORDS, VIOLET_LIT, {480, 19, 0, 0}, "CHAO"},
               {PART_SHAPE, SMOKE_EDGE, {0}, NULL, &violet_side_glass},
               {PART_SHAPE, SMOKE, {4}, NULL, &violet_side_glass},
-              {PART_LIGHT, RGB(0x80, 0x84, 0x88), {320, 58, 190, 18, 45, -2}}, /* what the glass mirrors */
-              {PART_WORDS, SILVER, {434, 389, 1, 14}, "CHAO"},
-              {PART_WORDS, SILVER, {506, 389, 1, 14}, "ADVANCE"},
+              {PART_LIGHT, RGB(0x80, 0x84, 0x88), {320, 56, 190, 18, 45, -2}}, /* what the glass mirrors */
+              {PART_WORDS, SILVER, {434, 390, 1, 14}, "CHAO"},
+              {PART_WORDS, SILVER, {506, 390, 1, 14}, "ADVANCE"},
               {PART_ROUND, SMOKE_EDGE, {800, 116, 6}},
               {PART_ROUND, RGB(0x6a, 0xe0, 0x70), {800, 116, 4}},
               {PART_WORDS, VIOLET_LIT, {842, 107, 0, 0}, "POWER"},
-              {PART_PILL, VIOLET_LOW, {118, 336, 176, 320, 15}}, /* the beds of the two small ones */
-              {PART_PILL, VIOLET_LOW, {118, 384, 176, 368, 15}},
-              {PART_BOX, VIOLET_EDGE, {778, 344, 874, 350, 3}}, /* the slots of its sound */
-              {PART_BOX, VIOLET_EDGE, {776, 359, 872, 365, 3}},
-              {PART_BOX, VIOLET_EDGE, {774, 374, 870, 380, 3}},
-              {PART_BOX, VIOLET_EDGE, {772, 389, 868, 395, 3}},
-              {PART_BOX, VIOLET_EDGE, {770, 404, 866, 410, 3}}},
-    .pad = {132, 194, 70, 24, PALE, PALE_EDGE, 0},
+              {PART_PILL, VIOLET_LOW, {108, 336, 166, 320, 15}}, /* the beds of the two small ones */
+              {PART_PILL, VIOLET_LOW, {108, 384, 166, 368, 15}},
+              {PART_BOX, VIOLET_EDGE, {788, 344, 884, 350, 3}}, /* the slots of its sound */
+              {PART_BOX, VIOLET_EDGE, {786, 359, 882, 365, 3}},
+              {PART_BOX, VIOLET_EDGE, {784, 374, 880, 380, 3}},
+              {PART_BOX, VIOLET_EDGE, {782, 389, 878, 395, 3}},
+              {PART_BOX, VIOLET_EDGE, {780, 404, 876, 410, 3}}},
+    .pad = {120, 198, 70, 24, PALE, PALE_EDGE, 0},
     .print = VIOLET_LIT,
     .big = {PALE, PALE_EDGE},
     .small = {PALE, PALE_EDGE},
-    .buttons = {{790, 236, 36, 0, VMU_BTN_A, "A"},
-                {882, 214, 36, 0, VMU_BTN_B, "B"},
-                {182, 318, 13, 0, VMU_BTN_MODE, "MODE", -46, -2, 0},
-                {182, 366, 13, 0, VMU_BTN_SLEEP, "SLEEP", -46, -2, 0}}};
+    .buttons = {{796, 236, 37, 0, VMU_BTN_A, "A"},
+                {890, 212, 37, 0, VMU_BTN_B, "B"},
+                {172, 318, 13, 0, VMU_BTN_MODE, "MODE", -46, -2, 0},
+                {172, 366, 13, 0, VMU_BTN_SLEEP, "SLEEP", -46, -2, 0}}};
 
 static const struct skin *const skins[2][VMU_SKINS] = {
     {[VMU_SKIN_VMU] = &vmu_side, [VMU_SKIN_GRAY] = &gray_side, [VMU_SKIN_VIOLET] = &violet_side,

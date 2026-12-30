@@ -165,36 +165,32 @@ static float corners_away(float x, float y, const float *of, int corners)
     return (inside ? -near : near) - of[2 * corners];
 }
 
-/* an outline with its corners cut off twice over, which makes a curve of them, and its radius at the end */
+/* an outline as many short lines: each corner is a bend from one of its edges to the other */
+#define BEND 9
 struct curve {
-    float of[8 * OUTLINE_CORNERS + 1];
+    float of[2 * BEND * OUTLINE_CORNERS + 1];
     int corners;
 };
 static void curve_of(const struct outline *outline, struct curve *out)
 {
-    float from[4 * OUTLINE_CORNERS];
-    int count = outline->count;
+    float *to = out->of;
 
-    for (int i = 0; i < count; i++) {
-        from[2 * i] = outline->at[i][0];
-        from[2 * i + 1] = outline->at[i][1];
-    }
-    for (int again = 0; again < 2; again++) {
-        for (int i = 0; i < count; i++) {
-            const float *a = from + 2 * i, *b = from + 2 * ((i + 1) % count);
+    for (int i = 0; i < outline->count; i++) {
+        const int16_t *at = outline->at[i], *from = outline->at[(i + outline->count - 1) % outline->count];
+        const int16_t *next = outline->at[(i + 1) % outline->count];
+        const float x = at[0], y = at[1], r = at[2];
+        const float ax = from[0] - x, ay = from[1] - y, bx = next[0] - x, by = next[1] - y;
+        const float a = r / sqrtf(ax * ax + ay * ay), b = r / sqrtf(bx * bx + by * by);
 
-            for (int k = 0; k < 2; k++) {
-                out->of[4 * i + k] = a[k] * 0.8F + b[k] * 0.2F;
-                out->of[4 * i + 2 + k] = a[k] * 0.2F + b[k] * 0.8F;
-            }
-        }
-        count *= 2;
-        if (!again) {
-            memcpy(from, out->of, sizeof(float) * 2 * (size_t)count);
+        for (int k = 0; k < (r > 0 ? BEND : 1); k++) {
+            const float t = (float)k / (BEND - 1), before = (1 - t) * (1 - t) * a, after = t * t * b;
+
+            *to++ = x + ax * before + bx * after;
+            *to++ = y + ay * before + by * after;
         }
     }
-    out->of[2 * count] = outline->round;
-    out->corners = count;
+    out->corners = (int)(to - out->of) / 2;
+    *to = 0;
 }
 
 /* each pixel's way to the curve, in blocks: far from the edge a whole block is as far as its middle, near enough */

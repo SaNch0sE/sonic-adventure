@@ -28,12 +28,12 @@ enum part_kind {
     PART_SHAPE, /* its outline in color, so many pixels further in than it says */
     PART_WORDS, /* words: their middle x, their top y, 0 small or 1 large, and how much they lean in percent */
 };
-/* a shape of any corners, one after another, which are cut into curves, and a radius that lies around them. a PART_BODY can have one too: its first four
- * numbers are then the box it lies in, and the others 0 */
-#define OUTLINE_CORNERS 28
+/* a shape of any corners, one after another: where each lies, and how far before and after it the edge begins to bend
+ * round it. a PART_BODY can have one too: its first four numbers are then the box it lies in, and the others 0 */
+#define OUTLINE_CORNERS 12
 struct outline {
-    int16_t count, round;
-    int16_t at[OUTLINE_CORNERS][2];
+    int16_t count;
+    int16_t at[OUTLINE_CORNERS][3];
 };
 struct part {
     enum part_kind kind;
