@@ -1091,6 +1091,12 @@ static int32_t commit(int32_t result)
     return result;
 }
 
+int native_card_keep(const uint8_t *image)
+{
+    memcpy(stage(), image, sizeof staged);
+    return commit(BUD_ERR_OK) == BUD_ERR_OK;
+}
+
 /* each of the four calls below changes a copy of the card, which takes the
  * card's place once it is stored. a change the card refuses, or one store
  * can't keep, leaves the card as it was. on a mounted card the result goes to

@@ -164,6 +164,26 @@ static void cases(int argc, char **argv)
     native_card_wait();
     CHECK(there(at));
 
+    /* a whole card handed in, as the VMU's own screen does, takes the file's place. the one before it is kept, and a full
+     * disk is told where the write is in the call */
+    {
+        static uint8_t whole[CARD_BYTES];
+
+        two_saves();
+        memcpy(whole, native_card_image(), sizeof whole);
+        save(3);
+        CHECK(native_card_keep(whole));
+        start(), play();
+        CHECK(holds() == 2 && there(kept));
+        if (!native_card_spare) {
+            mkdir(fresh, 0777);
+            whole[0] ^= 1;
+            CHECK(!native_card_keep(whole) && native_card_image()[0] != whole[0]);
+            rmdir(fresh);
+            CHECK(native_card_keep(whole) && native_card_image()[0] == whole[0]);
+        }
+    }
+
     /* a write that fails on the spare thread is told by the next save, and a disk that takes files again by the one
      * after. a folder in the new file's place stands for the full disk */
     two_saves();
