@@ -125,6 +125,6 @@ The pass that draws [solid pixels first](drawing.md#solid-pixels-first) was set 
 ## Known limits
 
 - Only the European disc (MK-5100050 V1.003) works in releases.
-- Not every stage and story has been played through on a Vita.
+- The main story has been finished on a Vita, with the C missions. Not every B and A mission has been tried.
 - Crossing see-through surfaces can still blend [in the wrong order](drawing.md#see-through-things).
 - Two single hitches of about 70 ms were seen in the snowboard ride's upper part. Their cause isn't known.

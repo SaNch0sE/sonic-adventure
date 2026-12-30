@@ -20,8 +20,9 @@ This project isn't affiliated with or endorsed by SEGA.
 
 ## Status
 
-- The game is playable, aimed at 30 fps on a Vita at 444 MHz. Not every
-  stage and story has been played through on the Vita yet: reports welcome
+- The game is playable, aimed at 30 fps on a Vita at 444 MHz. The whole main
+  story has been finished on the Vita, with the C missions. Not every B and A
+  mission has been tried yet: reports welcome
 - Music, sound effects, voices and movies
 - Saves, in a memory card file in the app's folder
 - 4:3 (original) or 16:9, chosen in the settings menu (**Select**)
@@ -233,6 +234,15 @@ The port stands on these projects. Thank you to everyone behind them.
 - [reshaped/sonic-adventure](https://github.com/reshaped/sonic-adventure):
   the matching decompilation this port is built from, and its contributors,
   who allowed its use for this port
+
+**Testing and contributions**
+
+- [lurka11](https://github.com/lurka11): played the whole main story on the
+  Vita, and reported many of the problems fixed since, with logs and pictures
+- [Pathz0rum](https://github.com/Pathz0rum): the French translation, and
+  fixes to the build
+- [RinMaru](https://github.com/RinMaru) and
+  [bullthunder96-art](https://github.com/bullthunder96-art): problem reports
 
 **In the Vita app**
 
