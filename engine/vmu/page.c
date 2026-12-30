@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "../sa1/hud_page.h"
+#include "../sa1/vmu.h"
 #include "../sa1/words.h"
 #include "skins.h"
 #include "vmu_core.h"
@@ -13,26 +14,86 @@
 #define FRAME RGB(0xe8, 0xea, 0xee)
 #define FINGER 14 /* a finger is this much wider than what it means */
 
-/* the hints: two rows of four */
-#define HINT_COLUMN 136
+struct canvas {
+    uint32_t *at;
+    int w, h;
+};
+
+/* the hints: two rows of four upright, and one of eight sideways */
+#define HINTS 8
 #define HINT_ROW 78
 #define HINT_TALL 52
-#define HINT_TOP(skin) (skin_of(skin) ? 796 : 520)
-static const struct {
+struct hint {
     const char *button, *does;
-    unsigned touched; /* what a finger on it does, for those a Vita held upright has far away */
-} hints[] = {{TR("Right stick"), TR("Move"), 0},       {TR("Circle"), "A", 0},
-             {TR("Triangle"), "B", 0},                 {TR("Cross"), TR("Colors"), PAGE_COLORS},
-             {TR("Start"), TR("Close"), VMU_BTN_MODE}, {TR("Select"), TR("Sleep"), VMU_BTN_SLEEP},
-             {TR("Square"), TR("Turn"), PAGE_TURN},    {"R", TR("Skin"), PAGE_SKIN}};
-#define HINTS (int)(sizeof hints / sizeof *hints)
+    unsigned touched; /* what a finger on it does */
+};
+static const struct hint hints[2][HINTS] = {
+    {{TR("D-pad"), TR("Move"), 0},
+     {TR("Cross"), "A", 0},
+     {TR("Circle"), "B", 0},
+     {TR("Start"), TR("Close"), VMU_BTN_MODE},
+     {TR("Select"), TR("Sleep"), VMU_BTN_SLEEP},
+     {TR("Triangle"), TR("Colors"), PAGE_COLORS},
+     {TR("Square"), TR("Turn"), PAGE_TURN},
+     {"R", TR("Skin"), PAGE_SKIN}},
+    {{TR("Right stick"), TR("Move"), 0},
+     {TR("Circle"), "A", 0},
+     {TR("Triangle"), "B", 0},
+     {TR("Cross"), TR("Colors"), PAGE_COLORS},
+     {TR("Start"), TR("Close"), VMU_BTN_MODE},
+     {TR("Select"), TR("Sleep"), VMU_BTN_SLEEP},
+     {TR("Square"), TR("Turn"), PAGE_TURN},
+     {"R", TR("Skin"), PAGE_SKIN}}};
 
-struct page_screen page_screen(int skin)
+/* the choice of the two ways to hold the Vita, beside the plain sideways screen: a Vita lying and one standing */
+#define TURN_X 883
+#define TURN_LYING 190
+#define TURN_STANDING 282
+
+static const struct skin *body_of(struct page_kind kind)
 {
-    const struct skin *body = skin_of(skin);
+    return skin_of(kind.upright, kind.skin);
+}
 
-    return body ? (struct page_screen){body->screen_x, body->screen_y, body->zoom}
-                : (struct page_screen){PAGE_W / 2 - 24 * 10, 60, 10};
+static int width_of(struct page_kind kind)
+{
+    return kind.upright ? PAGE_SHORT : PAGE_LONG;
+}
+
+static int height_of(struct page_kind kind)
+{
+    return kind.upright ? PAGE_LONG : PAGE_SHORT;
+}
+
+static int columns_of(struct page_kind kind)
+{
+    return kind.upright ? 4 : HINTS;
+}
+
+static int hint_top(struct page_kind kind)
+{
+    return !kind.upright ? 484 : body_of(kind) ? 796 : 520;
+}
+
+int page_next_skin(struct page_kind kind)
+{
+    for (int next = kind.skin + 1; next < VMU_SKINS; next++) {
+        if (skin_of(kind.upright, next)) {
+            return next;
+        }
+    }
+    return VMU_SKIN_OFF;
+}
+
+struct page_screen page_screen(struct page_kind kind)
+{
+    const struct skin *body = body_of(kind);
+
+    if (body) {
+        return (struct page_screen){body->screen_x, body->screen_y, body->zoom};
+    }
+    return kind.upright ? (struct page_screen){PAGE_SHORT / 2 - 24 * 10, 60, 10}
+                        : (struct page_screen){PAGE_LONG / 2 - 24 * 13, 36, 13};
 }
 
 static uint32_t mix(uint32_t under, uint32_t over, unsigned cover)
@@ -50,18 +111,20 @@ static uint32_t mix(uint32_t under, uint32_t over, unsigned cover)
 /* a shape: 1 where the point is in it. points are in quarters of a pixel, so that an edge is smooth */
 typedef int shape(int x, int y, const int *of);
 
-static void fill(uint32_t page[PAGE_H][PAGE_W], int left, int top, int right, int end, uint32_t color, shape *in,
+static void fill(struct canvas page, int left, int top, int right, int end, uint32_t color, shape *in,
                  const int *of)
 {
-    for (int y = top < 0 ? 0 : top; y < end && y < PAGE_H; y++) {
-        for (int x = left < 0 ? 0 : left; x < right && x < PAGE_W; x++) {
+    for (int y = top < 0 ? 0 : top; y < end && y < page.h; y++) {
+        for (int x = left < 0 ? 0 : left; x < right && x < page.w; x++) {
             int hits = 0;
 
             for (int k = 0; k < 16; k++) {
                 hits += in(x * 4 + k % 4, y * 4 + k / 4, of);
             }
             if (hits) {
-                page[y][x] = mix(page[y][x], color, (unsigned)hits * 255 / 16);
+                uint32_t *at = &page.at[y * page.w + x];
+
+                *at = mix(*at, color, (unsigned)hits * 255 / 16);
             }
         }
     }
@@ -128,14 +191,14 @@ static int in_arrow(int x, int y, const int *of)
     return along >= 0 && along < of[2] * 4 && across <= along && -across <= along;
 }
 
-static void lay_words(uint32_t page[PAGE_H][PAGE_W], int middle, int top, const char *button, const char *does)
+static void lay_words(struct canvas page, int middle, int top, const char *button, const char *does)
 {
     static uint32_t words[HUD_PAGE_H][HUD_PAGE_W];
 
     hud_page_button(button, does, words);
     for (int y = 0; y < HINT_TALL; y++) {
         for (int x = 0; x < HUD_PAGE_W; x++) {
-            uint32_t *at = &page[top + y][middle - HUD_PAGE_W / 2 + x];
+            uint32_t *at = &page.at[(top + y) * page.w + middle - HUD_PAGE_W / 2 + x];
 
             *at = mix(*at, words[y][x], words[y][x] >> 24);
         }
@@ -143,7 +206,7 @@ static void lay_words(uint32_t page[PAGE_H][PAGE_W], int middle, int top, const 
 }
 
 /* a word as printed on the body: its letters alone, without the edge that hints have */
-static void print(uint32_t page[PAGE_H][PAGE_W], int middle, int top, const char *word, uint32_t color)
+static void print(struct canvas page, int middle, int top, const char *word, uint32_t color)
 {
     static uint8_t cover[HUD_PAGE_H][HUD_PAGE_W];
 
@@ -152,8 +215,10 @@ static void print(uint32_t page[PAGE_H][PAGE_W], int middle, int top, const char
         for (int x = 0; x < HUD_PAGE_W; x++) {
             const int px = middle - HUD_PAGE_W / 2 + x;
 
-            if (px >= 0 && px < PAGE_W && top + y < PAGE_H) {
-                page[top + y][px] = mix(page[top + y][px], color, cover[y][x]);
+            if (px >= 0 && px < page.w && top + y < page.h) {
+                uint32_t *at = &page.at[(top + y) * page.w + px];
+
+                *at = mix(*at, color, cover[y][x]);
             }
         }
     }
@@ -169,7 +234,7 @@ static int most(int a, int b)
     return a > b ? a : b;
 }
 
-static void draw_part(uint32_t page[PAGE_H][PAGE_W], const struct part *part, const struct part *body)
+static void draw_part(struct canvas page, const struct part *part, const struct part *body)
 {
     int of[8];
 
@@ -198,7 +263,7 @@ static void draw_part(uint32_t page[PAGE_H][PAGE_W], const struct part *part, co
     }
 }
 
-static void draw_pad(uint32_t page[PAGE_H][PAGE_W], const struct skin *skin)
+static void draw_pad(struct canvas page, const struct skin *skin)
 {
     static const int ways[4][2] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
     const int x = skin->pad.x, y = skin->pad.y, r = skin->pad.r, arm = skin->pad.arm, room = r + 4;
@@ -218,7 +283,7 @@ static void draw_pad(uint32_t page[PAGE_H][PAGE_W], const struct skin *skin)
     }
 }
 
-static void draw_button(uint32_t page[PAGE_H][PAGE_W], const struct skin *skin, const struct skin_button *b)
+static void draw_button(struct canvas page, const struct skin *skin, const struct skin_button *b)
 {
     const int big = b->button == VMU_BTN_A || b->button == VMU_BTN_B;
     const uint32_t color = big ? skin->big.color : skin->small.color, edge = big ? skin->big.edge : skin->small.edge;
@@ -235,7 +300,7 @@ static void draw_button(uint32_t page[PAGE_H][PAGE_W], const struct skin *skin, 
     print(page, b->x, b->y + dy + b->r + 4, b->print, skin->print);
 }
 
-static void draw_body(uint32_t page[PAGE_H][PAGE_W], const struct skin *skin)
+static void draw_body(struct canvas page, const struct skin *skin)
 {
     const struct part *body = NULL;
 
@@ -249,34 +314,55 @@ static void draw_body(uint32_t page[PAGE_H][PAGE_W], const struct skin *skin)
     }
 }
 
-void page_draw(int skin, uint32_t page[PAGE_H][PAGE_W])
+static void box(struct canvas page, int left, int top, int right, int end, int radius, uint32_t color)
 {
-    const struct page_screen at = page_screen(skin);
+    fill(page, left, top, right, end, color, in_box, (const int[]){left, top, right, end, radius});
+}
 
-    for (int y = 0; y < PAGE_H; y++) {
-        for (int x = 0; x < PAGE_W; x++) {
-            page[y][x] = skin_of(skin) ? BLACK : PLAIN;
+/* a small Vita, lying or standing, lit where it is the way in use */
+static void little_vita(struct canvas page, int y, int standing, int lit)
+{
+    const int w = standing ? 17 : 33, h = standing ? 33 : 17;
+    const int in_x = standing ? 3 : 10, in_y = standing ? 10 : 3;
+
+    box(page, TURN_X - w, y - h, TURN_X + w, y + h, 9, lit ? RGB(0x1a, 0x8a, 0xe0) : RGB(0x78, 0x7e, 0x8a));
+    box(page, TURN_X - w + in_x, y - h + in_y, TURN_X + w - in_x, y + h - in_y, 2, PLAIN);
+}
+
+void page_draw(struct page_kind kind, uint32_t *to)
+{
+    const struct canvas page = {to, width_of(kind), height_of(kind)};
+    const struct page_screen at = page_screen(kind);
+    const struct skin *body = body_of(kind);
+    const int columns = columns_of(kind), wide = page.w / columns;
+
+    for (int i = 0; i < page.w * page.h; i++) {
+        to[i] = body ? BLACK : PLAIN;
+    }
+    if (body) {
+        draw_body(page, body);
+    } else {
+        box(page, at.x - 14, at.y - 14, at.x + VMU_W * at.zoom + 14, at.y + VMU_H * at.zoom + 14, 1, FRAME);
+        if (!kind.upright) {
+            little_vita(page, TURN_LYING, 0, 1);
+            little_vita(page, TURN_STANDING, 1, 0);
         }
     }
-    if (skin_of(skin)) {
-        draw_body(page, skin_of(skin));
-    } else {
-        fill(page, 0, 0, PAGE_W, PAGE_H / 2, FRAME, in_box,
-             (const int[]){at.x - 14, at.y - 14, at.x + 48 * at.zoom + 14, at.y + 32 * at.zoom + 14, 1});
-    }
     for (int i = 0; i < HINTS; i++) {
-        lay_words(page, HINT_COLUMN / 2 + i % 4 * HINT_COLUMN, HINT_TOP(skin) + i / 4 * HINT_ROW, tr(hints[i].button),
-                  tr(hints[i].does));
+        const struct hint *hint = &hints[kind.upright != 0][i];
+
+        lay_words(page, wide / 2 + i % columns * wide, hint_top(kind) + i / columns * HINT_ROW, tr(hint->button),
+                  tr(hint->does));
     }
 }
 
-int page_spot(int skin, int i, struct page_spot *out)
+int page_spot(struct page_kind kind, int i, struct page_spot *out)
 {
     static const struct {
         int x, y;
         unsigned button;
     } ways[4] = {{0, -1, VMU_BTN_UP}, {0, 1, VMU_BTN_DOWN}, {-1, 0, VMU_BTN_LEFT}, {1, 0, VMU_BTN_RIGHT}};
-    const struct skin *body = skin_of(skin);
+    const struct skin *body = body_of(kind);
 
     if (!body) {
         return 0;
@@ -297,23 +383,26 @@ int page_spot(int skin, int i, struct page_spot *out)
     return 0;
 }
 
-unsigned page_touched(int skin, int x, int y)
+unsigned page_touched(struct page_kind kind, int x, int y)
 {
-    const struct skin *body = skin_of(skin);
+    const struct skin *body = body_of(kind);
     struct page_spot spot;
 
-    if (x < 0 || y < 0 || x >= PAGE_W || y >= PAGE_H) {
+    if (x < 0 || y < 0 || x >= width_of(kind) || y >= height_of(kind)) {
         return 0;
     }
-    if (y >= HINT_TOP(skin) - 8) {
-        const int row = (y - HINT_TOP(skin) + 8) / HINT_ROW;
+    if (y >= hint_top(kind) - 8) {
+        const int columns = columns_of(kind), i = (y - hint_top(kind) + 8) / HINT_ROW * columns + x / (width_of(kind) / columns);
 
-        return row < 2 ? hints[row * 4 + x / HINT_COLUMN].touched : 0;
+        return i < HINTS ? hints[kind.upright != 0][i].touched : 0;
     }
     if (!body) {
+        return !kind.upright && x > TURN_X - 62 && y > TURN_STANDING - 46 && y < TURN_STANDING + 46 ? PAGE_TURN : 0;
+    }
+    if (!kind.upright) {
         return 0;
     }
-    for (int i = 4; page_spot(skin, i, &spot); i++) {
+    for (int i = 4; page_spot(kind, i, &spot); i++) {
         const int dx = x - spot.x, dy = y - spot.y, r = spot.r + FINGER;
 
         if (dx * dx + dy * dy < r * r) {
@@ -344,6 +433,6 @@ void page_turn_touch(int *x, int *y)
 {
     const int was = *x;
 
-    *x = PAGE_W - 1 - *y;
+    *x = PAGE_SHORT - 1 - *y;
     *y = was;
 }

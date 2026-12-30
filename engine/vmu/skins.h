@@ -1,5 +1,5 @@
-/* the bodies the VMU's screen can have around it when the Vita is held upright: each is a table in skins.c, and page.c
- * draws them all. a new one is
+/* the bodies the VMU's screen can have around it: each is a table in skins.c, for a Vita held upright or sideways, and
+ * page.c draws them all. a new one is
  * a new table here, its line in skins[], and its name in ../sa1/vmu.h and hud.c */
 #ifndef VMU_SKINS_H
 #define VMU_SKINS_H
@@ -8,7 +8,8 @@
 
 #define RGB(r, g, b) (0xff000000U | (uint32_t)(b) << 16 | (uint32_t)(g) << 8 | (uint32_t)(r))
 
-/* the page is 544 by 960, and a body ends above 780, where the hints begin */
+/* the page is 544 by 960 upright, and 960 by 544 sideways. a body ends above PAGE_FOOT_UPRIGHT or PAGE_FOOT_SIDEWAYS
+ * (page.h), where the hints begin */
 enum part_kind {
     PART_END,
     /* left, top, right, end, then the radius of the upper corners, the lower left and the lower right one, and how much
@@ -44,7 +45,7 @@ struct skin {
     struct skin_button buttons[5]; /* up to one without a button */
 };
 
-/* an enum vmu_skin's (../sa1/vmu.h, with its name in the settings file), or NULL for none, the plain page */
-const struct skin *skin_of(int number);
+/* an enum vmu_skin's (../sa1/vmu.h, with its name in the settings file), or NULL where there is none that way, the plain page */
+const struct skin *skin_of(int upright, int number);
 
 #endif

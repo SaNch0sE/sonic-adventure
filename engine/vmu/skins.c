@@ -79,10 +79,63 @@ static const struct skin violet = {
                 {274, 494, 16, 0, VMU_BTN_MODE, "MODE"},
                 {364, 494, 16, 0, VMU_BTN_SLEEP, "SLEEP"}}};
 
-static const struct skin *const skins[VMU_SKINS] = {
-    [VMU_SKIN_VMU] = &vmu, [VMU_SKIN_GRAY] = &gray, [VMU_SKIN_VIOLET] = &violet};
+#define DARK RGB(0x45, 0x46, 0x4e)
+#define DARK_EDGE RGB(0x2a, 0x2b, 0x31)
+#define DARK_LOW RGB(0x35, 0x36, 0x3d)
+#define COAL RGB(0x17, 0x17, 0x1b)
+#define COAL_EDGE RGB(0x06, 0x06, 0x08)
 
-const struct skin *skin_of(int number)
+/* dark grey with a black window, a round black pad and black buttons, upright */
+static const struct skin dark = {
+    .screen_x = 56, .screen_y = 96, .zoom = 9,
+    .parts = {{PART_BODY, DARK_EDGE, {16, 12, 528, 772, 60, 60, 60, 8}},
+              {PART_BODY, DARK, {20, 16, 524, 768, 57, 57, 57, 8}},
+              {PART_BOX, DARK_LOW, {34, 56, 510, 424, 40}}, /* the window */
+              {PART_BOX, COAL, {38, 60, 506, 420, 37}},
+              {PART_ROUND, RGB(0xe0, 0x30, 0x30), {272, 402, 5}},
+              {PART_ROUND, DARK_LOW, {146, 596, 100}},
+              {PART_ROUND, COAL_EDGE, {146, 596, 94}},
+              {PART_ROUND, COAL, {146, 596, 91}},
+              {PART_PILL, DARK_LOW, {226, 720, 318, 720, 4}}, /* the slots of its sound */
+              {PART_PILL, DARK_LOW, {226, 734, 318, 734, 4}},
+              {PART_PILL, DARK_LOW, {226, 748, 318, 748, 4}}},
+    .pad = {146, 596, 78, 25, RGB(0x2a, 0x2a, 0x30), COAL_EDGE, RGB(0x60, 0x60, 0x6a)},
+    .print = RGB(0xc4, 0xc5, 0xce),
+    .big = {COAL, COAL_EDGE},
+    .small = {COAL, COAL_EDGE},
+    .buttons = {{320, 640, 42, 0, VMU_BTN_A, "A"},
+                {436, 580, 42, 0, VMU_BTN_B, "B"},
+                {278, 492, 17, 0, VMU_BTN_MODE, "MODE"},
+                {368, 492, 17, 0, VMU_BTN_SLEEP, "SLEEP"}}};
+
+/* and sideways, wide with its round ends, as such a one was held */
+static const struct skin dark_side = {
+    .screen_x = 240, .screen_y = 62, .zoom = 10,
+    .parts = {{PART_BODY, DARK_EDGE, {8, 8, 952, 458, 120, 104, 104, 10}},
+              {PART_BODY, DARK, {12, 12, 948, 454, 117, 101, 101, 10}},
+              {PART_BOX, DARK_LOW, {206, 34, 754, 420, 44}}, /* the window */
+              {PART_BOX, COAL, {210, 38, 750, 416, 41}},
+              {PART_ROUND, RGB(0xe0, 0x30, 0x30), {226, 222, 4}},
+              {PART_ROUND, DARK_LOW, {110, 206, 86}},
+              {PART_ROUND, COAL_EDGE, {110, 206, 80}},
+              {PART_ROUND, COAL, {110, 206, 77}},
+              {PART_PILL, DARK_LOW, {72, 336, 148, 336, 4}}, /* the slots of its sound */
+              {PART_PILL, DARK_LOW, {78, 350, 154, 350, 4}},
+              {PART_PILL, DARK_LOW, {86, 364, 162, 364, 4}}},
+    .pad = {110, 206, 66, 21, RGB(0x2a, 0x2a, 0x30), COAL_EDGE, RGB(0x60, 0x60, 0x6a)},
+    .print = RGB(0xc4, 0xc5, 0xce),
+    .big = {COAL, COAL_EDGE},
+    .small = {COAL, COAL_EDGE},
+    .buttons = {{806, 256, 34, 0, VMU_BTN_A, "A"},
+                {888, 212, 34, 0, VMU_BTN_B, "B"},
+                {814, 118, 13, 0, VMU_BTN_MODE, "MODE"},
+                {882, 118, 13, 0, VMU_BTN_SLEEP, "SLEEP"}}};
+
+static const struct skin *const skins[2][VMU_SKINS] = {
+    {[VMU_SKIN_DARK] = &dark_side},
+    {[VMU_SKIN_VMU] = &vmu, [VMU_SKIN_GRAY] = &gray, [VMU_SKIN_VIOLET] = &violet, [VMU_SKIN_DARK] = &dark}};
+
+const struct skin *skin_of(int upright, int number)
 {
-    return number > 0 && number < VMU_SKINS ? skins[number] : NULL;
+    return number > 0 && number < VMU_SKINS ? skins[upright != 0][number] : NULL;
 }

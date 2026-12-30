@@ -29,7 +29,8 @@ static const struct {
 const char *vmu_skin_key(int skin)
 {
     static const char *const keys[VMU_SKINS] = {
-        [VMU_SKIN_OFF] = "off", [VMU_SKIN_VMU] = "vmu", [VMU_SKIN_GRAY] = "gray", [VMU_SKIN_VIOLET] = "violet"};
+        [VMU_SKIN_OFF] = "off", [VMU_SKIN_VMU] = "vmu", [VMU_SKIN_GRAY] = "gray", [VMU_SKIN_VIOLET] = "violet",
+        [VMU_SKIN_DARK] = "dark"};
 
     return keys[skin > 0 && skin < VMU_SKINS ? skin : VMU_SKIN_OFF];
 }
