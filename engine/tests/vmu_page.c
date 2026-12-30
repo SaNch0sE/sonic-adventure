@@ -36,6 +36,7 @@ static void one_page(int upright, const struct skin *skin)
     unsigned found = 0;
 
     page_draw(kind, page);
+    CHECK(page_percent == 100);
     CHECK((page[(h - 1) * w] == 0xff000000U) == (skin != NULL)); /* black around a skin */
     for (int i = 0; page_spot(kind, i, &spot); i++) {
         CHECK(page_touched(kind, spot.x, spot.y) == (upright ? spot.button : 0));

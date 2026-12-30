@@ -27,6 +27,8 @@ struct page_screen page_screen(struct page_kind kind);
 
 /* the page with its words, row by row, a pixel 0xAABBGGRR: a skin's body on black (skins.h), or the plain background */
 void page_draw(struct page_kind kind, uint32_t *page);
+/* how much of it is drawn, in percent, for another thread to show meanwhile */
+extern volatile int page_percent;
 
 /* the body's buttons, from 0 on until it gives 0: where one shows that it is pressed */
 struct page_spot {

@@ -118,6 +118,11 @@ static char *skin_name(struct hud_choice *hud)
     return hud->upright ? hud->skin : hud->side_skin;
 }
 
+/* the line that fills while a page is drawn, in the loading screen's colors */
+#define LOAD_HIGH 6
+#define LOAD_EMPTY 0xff5a2e14U
+#define LOAD_BLUE 0xffe08a1aU
+
 /* what the fingers on the screen press */
 static unsigned touched(void)
 {
@@ -209,6 +214,7 @@ static void page_begin(struct hud_choice *hud)
     next.kind.upright = hud->upright;
     next.kind.skin = skins_get(skin_name(hud), hud->upright, &next.kind.trouble);
     next.busy = 1;
+    page_percent = 0;
     if (next.thread >= 0) {
         sceKernelSignalSema(next.go, 1);
     } else {
@@ -391,6 +397,17 @@ int vmu_play(const char *card, const char *settings, int seconds)
                                             (float)(kind.upright ? PAGE_SHORT - 1 - spot.x : spot.y), (float)spot.r,
                                             RGBA8(0x1a, 0x8a, 0xe0, 0x90));
                 }
+            }
+        }
+        if (next.busy || wanted) { /* a press was heard: the next page is on its way, along the top as the Vita is held */
+            const int long_side = kind.upright ? PAGE_SHORT : PAGE_LONG, done = long_side * (4 + page_percent * 96 / 100) / 100;
+
+            if (kind.upright) {
+                vita2d_draw_rectangle(0, 0, LOAD_HIGH, PAGE_SHORT, LOAD_EMPTY);
+                vita2d_draw_rectangle(0, (float)(PAGE_SHORT - done), LOAD_HIGH, (float)done, LOAD_BLUE);
+            } else {
+                vita2d_draw_rectangle(0, 0, PAGE_LONG, LOAD_HIGH, LOAD_EMPTY);
+                vita2d_draw_rectangle(0, 0, (float)done, LOAD_HIGH, LOAD_BLUE);
             }
         }
         vita2d_end_drawing();

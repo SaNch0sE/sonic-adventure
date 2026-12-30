@@ -17,6 +17,8 @@
 #define FRAME RGB(0xe8, 0xea, 0xee)
 #define FINGER 14 /* a finger is this much wider than what it means */
 
+volatile int page_percent;
+
 struct canvas {
     uint32_t *at;
     int w, h;
@@ -659,6 +661,7 @@ static void draw_body(struct canvas page, const struct skin *skin)
     }
     for (int i = 0; i < skin->parts; i++) {
         draw_part(page, &skin->part[i], &stand);
+        page_percent = 5 + 80 * (i + 1) / skin->parts;
     }
     draw_pad(page, skin);
     for (int i = 0; i < SKIN_BUTTONS; i++) {
@@ -724,9 +727,11 @@ void page_draw(struct page_kind kind, uint32_t *to)
     const struct skin *body = kind.skin;
     const int columns = columns_of(kind), side = kind.upright ? 0 : HINT_SIDE, wide = (page.w - 2 * side) / columns;
 
+    page_percent = 0;
     for (int i = 0; i < page.w * page.h; i++) {
         to[i] = body ? BLACK : PLAIN;
     }
+    page_percent = 5;
     if (body) {
         draw_body(page, body);
     } else {
@@ -754,6 +759,7 @@ void page_draw(struct page_kind kind, uint32_t *to)
     if (!body && kind.trouble) {
         tell(page, kind);
     }
+    page_percent = 100;
 }
 
 int page_spot(struct page_kind kind, int i, struct page_spot *out)
