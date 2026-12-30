@@ -7,6 +7,9 @@
 #include "../sa1/vmu.h"
 #include "vmu_core.h"
 
+#define WHITE RGB(0xff, 0xff, 0xff)
+#define NIGHT RGB(0x00, 0x00, 0x00)
+
 /* white with violet buttons, as the memory card itself */
 static const struct skin vmu = {
     .screen_x = 56, .screen_y = 158, .zoom = 9,
@@ -57,44 +60,67 @@ static const struct skin gray = {
                 {148, 706, 9, 26, VMU_BTN_MODE, "MODE"},
                 {248, 706, 9, 26, VMU_BTN_SLEEP, "SLEEP"}}};
 
-/* violet with cut corners, a black window and grey buttons */
-#define VIOLET RGB(0x5d, 0x53, 0xa6)
-#define VIOLET_EDGE RGB(0x37, 0x30, 0x70)
-#define VIOLET_LOW RGB(0x4c, 0x43, 0x90)
-#define VIOLET_LIT RGB(0x7d, 0x74, 0xc4)
-#define PALE RGB(0xcf, 0xcf, 0xd6)
-#define PALE_EDGE RGB(0x96, 0x96, 0xa2)
-#define VIOLET_PRINT RGB(0xd6, 0xd2, 0xf0)
+/* indigo with a raised middle, pale caps around its shoulders and its lower corners, and a smoky glass */
+#define VIOLET RGB(0x57, 0x43, 0xa6)
+#define VIOLET_EDGE RGB(0x35, 0x27, 0x70)
+#define VIOLET_LOW RGB(0x45, 0x34, 0x8a)
+#define VIOLET_LIT RGB(0x9a, 0x88, 0xe4)
+#define PALE RGB(0xd6, 0xd6, 0xd4)
+#define PALE_EDGE RGB(0x8e, 0x8e, 0x90)
+#define SMOKE RGB(0x2b, 0x2d, 0x2f)
+#define SMOKE_EDGE RGB(0x12, 0x13, 0x14)
+#define SILVER RGB(0xd8, 0xd8, 0xda)
+
+/* upright: the caps and all, the indigo shell on them, and the glass */
+static const struct outline violet_all = {20, 16, {{150, 28}, {394, 28}, {430, 40}, {486, 44}, {508, 74}, {512, 180}, {510, 420},
+    {512, 640}, {506, 704}, {470, 740}, {400, 750}, {272, 758}, {144, 750}, {74, 740}, {38, 704}, {32, 640}, {34, 420}, {32, 180},
+    {36, 74}, {58, 44}}};
+static const struct outline violet_shell = {20, 14, {{152, 28}, {392, 28}, {424, 42}, {458, 52}, {486, 86}, {498, 180}, {500, 420},
+    {498, 620}, {484, 690}, {452, 728}, {398, 746}, {272, 754}, {146, 746}, {92, 728}, {60, 690}, {46, 620}, {44, 420}, {46, 180},
+    {58, 86}, {86, 52}}};
+static const struct outline violet_glass = {11, 26, {{84, 100}, {460, 100}, {472, 112}, {474, 380}, {462, 408}, {380, 420}, {272, 424},
+    {164, 420}, {82, 408}, {70, 380}, {72, 112}}};
 static const struct skin violet = {
-    .screen_x = 56, .screen_y = 104, .zoom = 9,
-    .parts = {{PART_BODY, VIOLET_EDGE, {16, 12, 528, 774, -34, -62, -62, 0}},
-              {PART_BODY, VIOLET, {20, 16, 524, 770, -32, -60, -60, 0}},
-              {PART_BOX, VIOLET_LIT, {52, 18, 492, 21, 1}}, /* the light on its upper edge */
-              {PART_FOUR, VIOLET_LOW, {16, 40, 34, 58, 34, 250, 16, 268, 0}}, /* the shoulders' two keys */
-              {PART_FOUR, VIOLET_LOW, {510, 58, 528, 40, 528, 268, 510, 250, 0}},
-              {PART_BOX, VIOLET_LOW, {38, 66, 506, 436, 14}}, /* the window */
-              {PART_BOX, RGB(0x16, 0x16, 0x1e), {42, 70, 502, 432, 11}},
-              {PART_ROUND, RGB(0x66, 0xe0, 0x6a), {272, 413, 5}},
-              {PART_ROUND, VIOLET_LOW, {142, 596, 96}},
-              {PART_PILL, VIOLET_LOW, {376, 722, 440, 722, 4}}, /* the slots of its sound */
-              {PART_PILL, VIOLET_LOW, {376, 735, 440, 735, 4}},
-              {PART_PILL, VIOLET_LOW, {376, 748, 440, 748, 4}}},
-    .pad = {142, 596, 80, 27, PALE, PALE_EDGE, PALE_EDGE},
-    .print = VIOLET_PRINT,
+    .screen_x = 80, .screen_y = 104, .zoom = 8,
+    .parts = {{PART_BODY, PALE, {14, 10, 530, 776}, NULL, &violet_all},
+              {PART_RIM, RGB(0x60, 0x60, 0x64), {12, 60}},
+              {PART_SHAPE, VIOLET_EDGE, {0}, NULL, &violet_shell},
+              {PART_SHAPE, VIOLET, {3}, NULL, &violet_shell},
+              {PART_LIGHT, VIOLET_LIT, {272, 22, 210, 14, 80, 0}}, /* light on its upper edge and its flanks */
+              {PART_LIGHT, VIOLET_LIT, {70, 470, 60, 150, 26, 8}},
+              {PART_LIGHT, NIGHT, {272, 772, 300, 74, 42, 0}},
+              {PART_LIGHT, NIGHT, {512, 560, 60, 240, 26, 0}},
+              {PART_PILL, VIOLET_LOW, {244, 44, 300, 44, 12}}, /* the oval of its maker, here a Chao's */
+              {PART_PILL, VIOLET, {244, 44, 300, 44, 10}},
+              {PART_WORDS, VIOLET_LIT, {272, 34, 0, 0}, "CHAO"},
+              {PART_SHAPE, SMOKE_EDGE, {0}, NULL, &violet_glass},
+              {PART_SHAPE, SMOKE, {4}, NULL, &violet_glass},
+              {PART_LIGHT, RGB(0x80, 0x84, 0x88), {120, 92, 150, 20, 45, -4}}, /* what the glass mirrors */
+              {PART_WORDS, SILVER, {226, 392, 1, 14}, "CHAO"},
+              {PART_WORDS, SILVER, {298, 392, 1, 14}, "ADVANCE"},
+              {PART_ROUND, SMOKE_EDGE, {478, 484, 6}},
+              {PART_ROUND, RGB(0x6a, 0xe0, 0x70), {478, 484, 4}},
+              {PART_WORDS, VIOLET_LIT, {478, 492, 0, 0}, "POWER"},
+              {PART_PILL, VIOLET_LOW, {212, 726, 246, 716, 13}}, /* the beds of the two small ones */
+              {PART_PILL, VIOLET_LOW, {212, 690, 246, 680, 13}},
+              {PART_BOX, VIOLET_EDGE, {372, 690, 452, 695, 2}}, /* the slots of its sound */
+              {PART_BOX, VIOLET_EDGE, {370, 702, 450, 707, 2}},
+              {PART_BOX, VIOLET_EDGE, {368, 714, 448, 719, 2}},
+              {PART_BOX, VIOLET_EDGE, {366, 726, 446, 731, 2}}},
+    .pad = {142, 566, 76, 26, PALE, PALE_EDGE, 0},
+    .print = VIOLET_LIT,
     .big = {PALE, PALE_EDGE},
     .small = {PALE, PALE_EDGE},
-    .buttons = {{318, 646, 42, 0, VMU_BTN_A, "A"},
-                {436, 582, 42, 0, VMU_BTN_B, "B"},
-                {274, 494, 16, 0, VMU_BTN_MODE, "MODE"},
-                {364, 494, 16, 0, VMU_BTN_SLEEP, "SLEEP"}}};
+    .buttons = {{324, 604, 40, 0, VMU_BTN_A, "A"},
+                {440, 566, 40, 0, VMU_BTN_B, "B"},
+                {250, 679, 12, 0, VMU_BTN_MODE, "MODE", -78, 2, 0},
+                {250, 715, 12, 0, VMU_BTN_SLEEP, "SLEEP", -78, 2, 0}}};
 
 /* dark satin plastic with a black glass window, shiny black buttons and a blue one */
 #define DARK RGB(0x3c, 0x3d, 0x44)
 #define DARK_EDGE RGB(0x16, 0x16, 0x1a)
 #define SEAM RGB(0x17, 0x17, 0x1b)
 #define LIGHT RGB(0xb9, 0xba, 0xc6)
-#define WHITE RGB(0xff, 0xff, 0xff)
-#define NIGHT RGB(0x00, 0x00, 0x00)
 #define GLASS RGB(0x04, 0x04, 0x06)
 #define FACET RGB(0x74, 0x75, 0x7e)
 #define COAL RGB(0x14, 0x14, 0x18)
@@ -262,31 +288,51 @@ static const struct skin gray_side = {
                 {62, 386, 8, 24, VMU_BTN_MODE, "MODE"},
                 {150, 386, 8, 24, VMU_BTN_SLEEP, "SLEEP"}}};
 
-/* the violet one, lying, with its two keys at the shoulders */
+/* the indigo one, as it was held */
+static const struct outline violet_side_all = {24, 16, {{300, 22}, {660, 22}, {720, 36}, {776, 46}, {868, 48}, {912, 66}, {934, 110},
+    {940, 220}, {938, 340}, {926, 440}, {898, 496}, {840, 516}, {700, 520}, {480, 522}, {260, 520}, {120, 516}, {62, 496}, {34, 440},
+    {22, 340}, {20, 220}, {26, 110}, {48, 66}, {92, 48}, {184, 46}}};
+static const struct outline violet_side_shell = {24, 14, {{302, 22}, {658, 22}, {716, 38}, {770, 56}, {846, 62}, {886, 82}, {910, 126},
+    {922, 220}, {920, 330}, {900, 424}, {866, 482}, {816, 508}, {700, 516}, {480, 520}, {260, 516}, {144, 508}, {94, 482}, {60, 424},
+    {40, 330}, {38, 220}, {50, 126}, {74, 82}, {114, 62}, {190, 56}}};
+static const struct outline violet_side_glass = {11, 28, {{248, 66}, {712, 66}, {724, 80}, {718, 384}, {704, 414}, {600, 424}, {480, 427},
+    {360, 424}, {256, 414}, {242, 384}, {236, 80}}};
 static const struct skin violet_side = {
-    .screen_x = 240, .screen_y = 82, .zoom = 10,
-    .parts = {{PART_BODY, VIOLET_EDGE, {6, 8, 954, 538, -58, -44, -44, 0}},
-              {PART_BODY, VIOLET, {10, 12, 950, 534, -56, -42, -42, 0}},
-              {PART_FOUR, PALE_EDGE, {78, 12, 206, 12, 194, 28, 66, 28, 0}},
-              {PART_FOUR, PALE, {80, 14, 201, 14, 192, 26, 72, 26, 0}},
-              {PART_FOUR, PALE_EDGE, {754, 12, 882, 12, 894, 28, 766, 28, 0}},
-              {PART_FOUR, PALE, {759, 14, 880, 14, 888, 26, 768, 26, 0}},
-              {PART_BOX, VIOLET_LIT, {216, 14, 744, 17, 1}}, /* the light on its upper edge */
-              {PART_FOUR, VIOLET_LOW, {212, 40, 748, 40, 734, 446, 226, 446, 8}}, /* the window */
-              {PART_FOUR, RGB(0x16, 0x16, 0x1e), {216, 44, 744, 44, 730, 442, 230, 442, 6}},
-              {PART_ROUND, VIOLET_LOW, {106, 206, 88}},
-              {PART_ROUND, RGB(0x66, 0xe0, 0x6a), {924, 98, 5}},
-              {PART_PILL, VIOLET_LOW, {800, 404, 884, 404, 4}}, /* the slots of its sound */
-              {PART_PILL, VIOLET_LOW, {800, 418, 884, 418, 4}},
-              {PART_PILL, VIOLET_LOW, {800, 432, 884, 432, 4}}},
-    .pad = {106, 206, 74, 25, PALE, PALE_EDGE, PALE_EDGE},
-    .print = VIOLET_PRINT,
+    .screen_x = 264, .screen_y = 80, .zoom = 9,
+    .parts = {{PART_BODY, PALE, {2, 4, 958, 540}, NULL, &violet_side_all},
+              {PART_RIM, RGB(0x60, 0x60, 0x64), {12, 60}},
+              {PART_SHAPE, VIOLET_EDGE, {0}, NULL, &violet_side_shell},
+              {PART_SHAPE, VIOLET, {3}, NULL, &violet_side_shell},
+              {PART_LIGHT, VIOLET_LIT, {480, 16, 330, 13, 80, 0}}, /* light on its upper edge and its wings */
+              {PART_LIGHT, VIOLET_LIT, {110, 84, 90, 22, 34, -16}},
+              {PART_LIGHT, VIOLET_LIT, {850, 84, 90, 22, 34, 16}},
+              {PART_LIGHT, NIGHT, {480, 536, 480, 60, 40, 0}},
+              {PART_PILL, VIOLET_LOW, {452, 25, 508, 25, 10}}, /* the oval of its maker, here a Chao's */
+              {PART_PILL, VIOLET, {452, 25, 508, 25, 8}},
+              {PART_WORDS, VIOLET_LIT, {480, 15, 0, 0}, "CHAO"},
+              {PART_SHAPE, SMOKE_EDGE, {0}, NULL, &violet_side_glass},
+              {PART_SHAPE, SMOKE, {4}, NULL, &violet_side_glass},
+              {PART_LIGHT, RGB(0x80, 0x84, 0x88), {320, 58, 190, 18, 45, -2}}, /* what the glass mirrors */
+              {PART_WORDS, SILVER, {434, 389, 1, 14}, "CHAO"},
+              {PART_WORDS, SILVER, {506, 389, 1, 14}, "ADVANCE"},
+              {PART_ROUND, SMOKE_EDGE, {800, 116, 6}},
+              {PART_ROUND, RGB(0x6a, 0xe0, 0x70), {800, 116, 4}},
+              {PART_WORDS, VIOLET_LIT, {842, 107, 0, 0}, "POWER"},
+              {PART_PILL, VIOLET_LOW, {118, 336, 176, 320, 15}}, /* the beds of the two small ones */
+              {PART_PILL, VIOLET_LOW, {118, 384, 176, 368, 15}},
+              {PART_BOX, VIOLET_EDGE, {778, 344, 874, 350, 3}}, /* the slots of its sound */
+              {PART_BOX, VIOLET_EDGE, {776, 359, 872, 365, 3}},
+              {PART_BOX, VIOLET_EDGE, {774, 374, 870, 380, 3}},
+              {PART_BOX, VIOLET_EDGE, {772, 389, 868, 395, 3}},
+              {PART_BOX, VIOLET_EDGE, {770, 404, 866, 410, 3}}},
+    .pad = {132, 194, 70, 24, PALE, PALE_EDGE, 0},
+    .print = VIOLET_LIT,
     .big = {PALE, PALE_EDGE},
     .small = {PALE, PALE_EDGE},
-    .buttons = {{804, 246, 38, 0, VMU_BTN_A, "A"},
-                {900, 200, 38, 0, VMU_BTN_B, "B"},
-                {146, 342, 14, 0, VMU_BTN_MODE, "MODE", -50, -9, 0},
-                {146, 388, 14, 0, VMU_BTN_SLEEP, "SLEEP", -50, -9, 0}}};
+    .buttons = {{790, 236, 36, 0, VMU_BTN_A, "A"},
+                {882, 214, 36, 0, VMU_BTN_B, "B"},
+                {182, 318, 13, 0, VMU_BTN_MODE, "MODE", -46, -2, 0},
+                {182, 366, 13, 0, VMU_BTN_SLEEP, "SLEEP", -46, -2, 0}}};
 
 static const struct skin *const skins[2][VMU_SKINS] = {
     {[VMU_SKIN_VMU] = &vmu_side, [VMU_SKIN_GRAY] = &gray_side, [VMU_SKIN_VIOLET] = &violet_side,

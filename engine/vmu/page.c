@@ -2,6 +2,7 @@
 #include "page.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../sa1/hud_page.h"
@@ -126,6 +127,14 @@ static float box_away(float x, float y, const float *of)
     return sqrtf(dx > 0 && dy > 0 ? dx * dx + dy * dy : 0) + (dx > 0 && dy > 0 ? 0 : dx > dy ? dx : dy) - of[4];
 }
 
+static float body_away(float x, float y, const float *of)
+{
+    const float middle = (of[0] + of[2]) / 2, across = (x - middle) / (middle - of[0]), bow = across * across * of[7];
+    const int high = y < (of[1] + of[3]) / 2;
+
+    return box_away(x, high ? y - bow : y + bow, (const float[]){of[0], of[1], of[2], of[3], high ? of[4] : x < middle ? of[5] : of[6]});
+}
+
 static float pill_away(float x, float y, const float *of)
 {
     const float lx = of[2] - of[0], ly = of[3] - of[1], along = ((x - of[0]) * lx + (y - of[1]) * ly) / (lx * lx + ly * ly);
@@ -134,39 +143,80 @@ static float pill_away(float x, float y, const float *of)
     return round_away(x, y, (const float[]){of[0] + lx * t, of[1] + ly * t, of[4]});
 }
 
-/* corners, and of[2 * corners] around them */
+/* corners, and of[2 * corners] around them. a point is inside where a line from it crosses the edges an odd number of
+ * times, so that the shape can go inward too */
 static float corners_away(float x, float y, const float *of, int corners)
 {
-    float near = 1e9F;
-    int inside = 1;
+    float near = 1e12F;
+    int inside = 0;
 
     for (int i = 0; i < corners; i++) {
         const float *a = of + 2 * i, *b = of + 2 * ((i + 1) % corners);
-        const float away = pill_away(x, y, (const float[]){a[0], a[1], b[0], b[1], 0});
+        const float lx = b[0] - a[0], ly = b[1] - a[1], ax = x - a[0], ay = y - a[1];
+        const float along = (ax * lx + ay * ly) / (lx * lx + ly * ly), t = along < 0 ? 0 : along > 1 ? 1 : along;
+        const float dx = ax - lx * t, dy = ay - ly * t, away = dx * dx + dy * dy;
 
         near = away < near ? away : near;
-        inside &= (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) >= 0;
+        if ((a[1] > y) != (b[1] > y) && ax < lx * ay / ly) {
+            inside = !inside;
+        }
     }
+    near = sqrtf(near);
     return (inside ? -near : near) - of[2 * corners];
 }
 
-/* a corner's radius below 0 is a straight cut that long, with its two ends a little round */
-#define BLUNT 9
-static float body_away(float x, float y, const float *of)
+/* an outline with its corners cut off twice over, which makes a curve of them, and its radius at the end */
+struct curve {
+    float of[8 * OUTLINE_CORNERS + 1];
+    int corners;
+};
+static void curve_of(const struct outline *outline, struct curve *out)
 {
-    const float middle = (of[0] + of[2]) / 2, half = middle - of[0], across = (x - middle) / half;
-    const int high = y < (of[1] + of[3]) / 2;
-    const float bow = across * across * of[7];
+    float from[4 * OUTLINE_CORNERS];
+    int count = outline->count;
 
-    if (of[4] < 0) {
-        /* the edges as far in as the ends are round. a cut's own ends move by less than half of that */
-        const float l = of[0] + BLUNT, t = of[1] + BLUNT, r = of[2] - BLUNT, e = of[3] - BLUNT, in = BLUNT * 0.5857864F;
-        const float up = -of[4] - in, left = -of[5] - in, right = -of[6] - in;
-
-        return corners_away(x, y, (const float[]){l + up, t, r - up, t, r, t + up, r, e - right, r - right, e, l + left, e, l, e - left,
-                                                  l, t + up, BLUNT}, 8);
+    for (int i = 0; i < count; i++) {
+        from[2 * i] = outline->at[i][0];
+        from[2 * i + 1] = outline->at[i][1];
     }
-    return box_away(x, high ? y - bow : y + bow, (const float[]){of[0], of[1], of[2], of[3], high ? of[4] : x < middle ? of[5] : of[6]});
+    for (int again = 0; again < 2; again++) {
+        for (int i = 0; i < count; i++) {
+            const float *a = from + 2 * i, *b = from + 2 * ((i + 1) % count);
+
+            for (int k = 0; k < 2; k++) {
+                out->of[4 * i + k] = a[k] * 0.8F + b[k] * 0.2F;
+                out->of[4 * i + 2 + k] = a[k] * 0.2F + b[k] * 0.8F;
+            }
+        }
+        count *= 2;
+        if (!again) {
+            memcpy(from, out->of, sizeof(float) * 2 * (size_t)count);
+        }
+    }
+    out->of[2 * count] = outline->round;
+    out->corners = count;
+}
+
+/* each pixel's way to the curve, in blocks: far from the edge a whole block is as far as its middle, near enough */
+#define BLOCK 16
+#define FAR 40
+typedef void each_pixel(void *with, int x, int y, float away);
+static void along_curve(int w, int h, const struct outline *outline, each_pixel *each, void *with)
+{
+    struct curve curve;
+
+    curve_of(outline, &curve);
+    for (int top = 0; top < h; top += BLOCK) {
+        for (int left = 0; left < w; left += BLOCK) {
+            const float middle = corners_away((float)left + BLOCK / 2.0F, (float)top + BLOCK / 2.0F, curve.of, curve.corners);
+
+            for (int y = top; y < top + BLOCK && y < h; y++) {
+                for (int x = left; x < left + BLOCK && x < w; x++) {
+                    each(with, x, y, fabsf(middle) > FAR ? middle : corners_away((float)x + 0.5F, (float)y + 0.5F, curve.of, curve.corners));
+                }
+            }
+        }
+    }
 }
 
 static float four_away(float x, float y, const float *of)
@@ -191,7 +241,7 @@ static void tint(struct canvas page, int x, int y, uint32_t color, float cover)
     }
 }
 
-/* the shape in color, where on, another shape, is too if there is one */
+/* the shape in color, where the body is too if it is on one: on has how far each pixel is from the body's edge */
 static void fill(struct canvas page, float left, float top, float right, float end, uint32_t color, shape *away, const float *of,
                  const float *on)
 {
@@ -200,7 +250,7 @@ static void fill(struct canvas page, float left, float top, float right, float e
             const float px = (float)x + 0.5F, py = (float)y + 0.5F, cover = part_of(0.5F - away(px, py, of));
 
             if (cover > 0) {
-                tint(page, x, y, color, on ? cover * part_of(0.5F - body_away(px, py, on)) : cover);
+                tint(page, x, y, color, on ? cover * part_of(0.5F - on[y * page.w + x]) : cover);
             }
         }
     }
@@ -259,9 +309,10 @@ static float most(float a, float b)
     return a > b ? a : b;
 }
 
-/* what the parts so far are on, and around */
+/* what the parts so far are on, and around. the body's distances are worked out once, as each part and light asks them */
 struct stand {
     float body[9], window[9];
+    float *map;
 };
 
 /* the kinds that are light: how much of their color each pixel of the body takes */
@@ -291,18 +342,41 @@ static void draw_light(struct canvas page, const struct part *part, const float 
                     strong = wide * ((sy < 0 ? of[2] : of[3]) * sy * sy + (sx < 0 ? of[4] : of[5]) * sx * sx) / 100;
                 }
             } else {
-                strong = soft(-body_away(px, py, stand->body) / of[0]) * of[1] / 100;
+                strong = soft(-stand->map[y * page.w + x] / of[0]) * of[1] / 100;
             }
-            if (strong > 0.002F && (edge = part_of(0.5F - body_away(px, py, stand->body))) > 0) {
+            if (strong > 0.002F && (edge = part_of(0.5F - stand->map[y * page.w + x])) > 0) {
                 tint(page, x, y, part->color, strong * edge);
             }
         }
     }
 }
 
+/* for along_curve: a body's distances and its color, and a shape on it */
+struct painted {
+    struct canvas page;
+    float *map;
+    uint32_t color;
+    float in;
+};
+static void paint_body(void *with, int x, int y, float away)
+{
+    const struct painted *to = with;
+
+    to->map[y * to->page.w + x] = away;
+    tint(to->page, x, y, to->color, part_of(0.5F - away));
+}
+
+static void paint_shape(void *with, int x, int y, float away)
+{
+    const struct painted *to = with;
+
+    tint(to->page, x, y, to->color, part_of(0.5F - to->in - away) * part_of(0.5F - to->map[y * to->page.w + x]));
+}
+
 static void draw_part(struct canvas page, const struct part *part, struct stand *stand)
 {
-    const float *on = stand->body[2] > 0 ? stand->body : NULL;
+    struct painted painted = {page, stand->map, part->color, part->of[0]};
+    const float *on = stand->map;
     float of[9];
 
     for (int i = 0; i < 9; i++) {
@@ -313,7 +387,22 @@ static void draw_part(struct canvas page, const struct part *part, struct stand 
         break;
     case PART_BODY:
         memcpy(stand->body, of, sizeof of);
-        fill(page, of[0], of[1], of[2], of[3], part->color, body_away, of, NULL);
+        if (part->outline) {
+            along_curve(page.w, page.h, part->outline, paint_body, &painted);
+            break;
+        }
+        for (int y = 0; y < page.h; y++) {
+            for (int x = 0; x < page.w; x++) {
+                const float px = (float)x + 0.5F, py = (float)y + 0.5F;
+                float *away = &stand->map[y * page.w + x];
+
+                *away = px < of[0] || px > of[2] || py < of[1] || py > of[3] ? 1 : body_away(px, py, of);
+                tint(page, x, y, part->color, part_of(0.5F - *away));
+            }
+        }
+        break;
+    case PART_SHAPE:
+        along_curve(page.w, page.h, part->outline, paint_shape, &painted);
         break;
     case PART_BOX:
         fill(page, of[0], of[1], of[2], of[3], part->color, box_away, of, on);
@@ -352,23 +441,57 @@ static void draw_part(struct canvas page, const struct part *part, struct stand 
     }
 }
 
+/* soft plastic, lit from above: a shape's shadow under it, and light over it that goes from its top to its foot */
+static void shadow(struct canvas page, float left, float top, float right, float end, shape *away, const float *of)
+{
+    for (int y = (int)top - 4; y < (int)end + 14 && y < page.h; y++) {
+        for (int x = (int)left - 8; x < (int)right + 9 && x < page.w; x++) {
+            if (x >= 0 && y >= 0) {
+                tint(page, x, y, BLACK, soft(most(away((float)x + 0.5F, (float)y - 4.5F, of) + 2, 0) / 10) * 0.4F);
+            }
+        }
+    }
+}
+
+static void light_over(struct canvas page, float left, float top, float right, float end, shape *away, const float *of)
+{
+    for (int y = (int)top; y < (int)end + 1 && y < page.h; y++) {
+        const float down = ((float)y - top) / (end - top);
+
+        for (int x = (int)left; x < (int)right + 1 && x < page.w; x++) {
+            const float in = part_of(0.5F - away((float)x + 0.5F, (float)y + 0.5F, of));
+
+            if (x >= 0 && y >= 0 && in > 0) {
+                tint(page, x, y, down < 0.5F ? RGB(0xff, 0xff, 0xff) : BLACK, in * fabsf(down - 0.5F) * (down < 0.5F ? 0.5F : 0.3F));
+            }
+        }
+    }
+}
+
+static float cross_away(float x, float y, const float *of)
+{
+    const float a = box_away(x, y, (const float[]){of[0] - of[3], of[1] - of[2], of[0] + of[3], of[1] + of[2], 10});
+    const float b = box_away(x, y, (const float[]){of[0] - of[2], of[1] - of[3], of[0] + of[2], of[1] + of[3], 10});
+
+    return a < b ? a : b;
+}
+
 static void draw_pad(struct canvas page, const struct skin *skin)
 {
     static const int ways[4][2] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
     const float x = skin->pad.x, y = skin->pad.y, r = skin->pad.r, arm = skin->pad.arm, room = r + 4;
 
-    if (!skin->pad.arrows) {
+    if (!skin->pad.color) {
         return; /* its parts have it whole */
     }
-    for (float e = 3; e >= 0; e -= 3) {
-        const uint32_t color = e > 0 ? skin->pad.edge : skin->pad.color;
-
-        fill(page, x - room, y - room, x + room, y + room, color, box_away,
-             (const float[]){x - arm - e, y - r - e, x + arm + e, y + r + e, 10}, NULL);
-        fill(page, x - room, y - room, x + room, y + room, color, box_away,
-             (const float[]){x - r - e, y - arm - e, x + r + e, y + arm + e, 10}, NULL);
+    shadow(page, x - room, y - room, x + room, y + room, cross_away, (const float[]){x, y, r, arm});
+    fill(page, x - room, y - room, x + room, y + room, skin->pad.edge, cross_away, (const float[]){x, y, r + 3, arm + 3}, NULL);
+    fill(page, x - room, y - room, x + room, y + room, skin->pad.color, cross_away, (const float[]){x, y, r, arm}, NULL);
+    light_over(page, x - r, y - r, x + r, y + r, cross_away, (const float[]){x, y, r, arm});
+    if (!skin->pad.arrows) {
+        shadow(page, x - 9, y - 12, x + 9, y + 6, round_away, (const float[]){x, y - 4, 7}); /* the dent in its middle */
+        return;
     }
-    fill(page, x - arm, y - arm, x + arm, y + arm, skin->pad.color, box_away, (const float[]){x - arm, y - arm, x + arm, y + arm, 0}, NULL);
     for (int i = 0; i < 4; i++) {
         const float dx = (float)ways[i][0], dy = (float)ways[i][1], tip = r - 10, foot = r - 24;
 
@@ -406,6 +529,9 @@ static void draw_button(struct canvas page, const struct skin *skin, const struc
     /* a slanted one rises to the right by 4 in 9 */
     const float dx = (float)b->pill * 0.9F, dy = (float)b->pill * 0.4F, x = b->x, y = b->y, r = b->r;
 
+    if (!skin->glossy) {
+        shadow(page, x - dx - r, y - dy - r, x + dx + r, y + dy + r, pill_away, (const float[]){x - dx - 0.1F, y + dy, x + dx + 0.1F, y - dy, r});
+    }
     for (float e = 0; e <= 3; e += 3) {
         const uint32_t with = e > 0 ? color : edge;
 
@@ -416,7 +542,10 @@ static void draw_button(struct canvas page, const struct skin *skin, const struc
             fill(page, x - r, y - r, x + r, y + r, with, round_away, (const float[]){x, y, r - e}, NULL);
         }
     }
-    if (skin->glossy && !b->pill) {
+    if (!skin->glossy) {
+        light_over(page, x - dx - r, y - dy - r, x + dx + r, y + dy + r, pill_away,
+                   (const float[]){x - dx - 0.1F, y + dy, x + dx + 0.1F, y - dy, r - 3});
+    } else if (!b->pill) {
         shine(page, x, y, r - 3);
     }
     if (b->print_x || b->print_y) {
@@ -428,7 +557,11 @@ static void draw_button(struct canvas page, const struct skin *skin, const struc
 
 static void draw_body(struct canvas page, const struct skin *skin)
 {
-    struct stand stand = {{0}, {0}};
+    struct stand stand = {{0}, {0}, malloc((size_t)page.w * (size_t)page.h * sizeof(float))};
+
+    if (!stand.map) {
+        return; /* the screen and the words are there all the same */
+    }
 
     for (const struct part *part = skin->parts; part->kind != PART_END; part++) {
         draw_part(page, part, &stand);
@@ -437,6 +570,7 @@ static void draw_body(struct canvas page, const struct skin *skin)
     for (const struct skin_button *b = skin->buttons; b->button; b++) {
         draw_button(page, skin, b);
     }
+    free(stand.map);
 }
 
 static void box(struct canvas page, int left, int top, int right, int end, int radius, uint32_t color)

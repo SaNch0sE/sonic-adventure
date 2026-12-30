@@ -32,7 +32,12 @@ static void one_kind(int upright, int skin)
         int parts = 0, buttons = 0;
 
         while (parts < SKIN_PARTS && of->parts[parts].kind != PART_END) {
-            CHECK((of->parts[parts].kind == PART_WORDS) == (of->parts[parts].words != NULL));
+            const struct part *part = &of->parts[parts];
+
+            CHECK((part->kind == PART_WORDS) == (part->words != NULL));
+            CHECK(!part->words || hud_text_width(part->of[2], part->words) <= HUD_PAGE_W - 4); /* whole, not cut */
+            CHECK(part->kind != PART_SHAPE || part->outline);
+            CHECK(!part->outline || (part->outline->count >= 3 && part->outline->count <= OUTLINE_CORNERS));
             parts++;
         }
         while (buttons < 5 && of->buttons[buttons].button) {
