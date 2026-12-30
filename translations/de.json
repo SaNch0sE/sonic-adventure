@@ -472,7 +472,7 @@
     "table": "Zeilen: Tasten der Dreamcast. Spalten: Tasten der Vita.",
     "changing": [["Steuerkreuz", "Taste wählen"], ["Kreuz", "Setzen oder löschen"], ["Kamera", "Auf dem rechten Stick oder dem Steuerkreuz"], ["Zurücksetzen", "Alles wie am Anfang"]],
     "changing note": "Jede Aktion behält mindestens eine Taste.",
-    "vmu": [["Im Spiel", "Das Chao in deiner Hand oder Nähe zeigt seine Werte.", "In den Optionen unter VMU: Werte oder VMU-Bild ausschalten."], ["Chao Adventure", "Bring im Chao-Garten ein Chao zur Maschine für die VMU.", "Beende das Spiel und tippe im LiveArea auf die VMU."], ["Zurück in den Garten", "Drücke dieselbe Maschine mit leeren Händen.", "Zwei VMUs lassen sich nicht verbinden (Mating, Battle)."]],
+    "vmu": [["Im Spiel", "Das Chao in deiner Hand oder Nähe zeigt seine Werte.", "In den Optionen unter VMU: Werte oder VMU-Bild ausschalten."], ["Chao Adventure", "Bring im Chao-Garten ein Chao zur Maschine für die VMU.", "Beende das Spiel und tippe im LiveArea auf die VMU.", "Mit leeren Händen holt dieselbe Maschine es zurück."], ["Skins und die Vita im Hochformat", "L und R wechseln das Gerät rund um das VMU-Bild.", "Quadrat dreht alles ins Hochformat. Touch geht auch."]],
     "list": [["Jetzt sichern", "", ""], ["Vor Chaos 4", "24 Dez 2026", "20:15"], ["Kopie 1", "23 Dez 2026", "18:40"]],
     "use": "Laden",
     "rename": "Umbenennen",

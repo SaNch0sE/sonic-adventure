@@ -282,7 +282,7 @@
     "table": "Each line is a Dreamcast button. Each column is a Vita one.",
     "changing": [["D-pad", "Go to a button"], ["Cross", "Set it, or clear it"], ["Camera", "On the right stick, or on the D-pad"], ["Reset to default", "Put everything back"]],
     "changing note": "One action can have several buttons, but always has one.",
-    "vmu": [["In play", "The Chao you hold or stand near shows its numbers.", "The VMU tab in Settings turns them or the VMU's screen off."], ["Chao Adventure", "In a Chao Garden, take a Chao to the machine for the VMU.", "Close the game and tap the VMU on its LiveArea page."], ["Back to the garden", "Press the same machine with empty hands.", "Two VMUs can't be linked, so Mating and Battle don't work."]],
+    "vmu": [["In play", "The Chao you hold or stand near shows its numbers.", "The VMU tab in Settings turns them or the VMU's screen off."], ["Chao Adventure", "In a Chao Garden, take a Chao to the machine for the VMU.", "Close the game and tap the VMU on its LiveArea page.", "The same machine, with empty hands, brings it back."], ["Skins, and holding the Vita upright", "L and R change what is drawn around the VMU's screen.", "Square turns it, for a Vita held upright. Touch works too."]],
     "list": [["Back up now", "", ""], ["Before Chaos 4", "24 Dec 2026", "20:15"], ["Backup 1", "23 Dec 2026", "18:40"]],
     "use": "Use",
     "rename": "Rename",

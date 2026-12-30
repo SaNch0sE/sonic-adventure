@@ -32,6 +32,8 @@ This project isn't affiliated with or endorsed by SEGA.
 - Backups of your save, in the settings menu
 - Your Chao's numbers in the gardens, the VMU's picture in play, and
   **Chao Adventure**, the VMU's minigame, from your own disc
+- The VMU with the Vita held sideways or upright, in the look of four handhelds
+  or your own
 
 ## What you need
 
@@ -161,6 +163,9 @@ writes and you can also edit by hand:
     vmu_colors = lcd     ; lcd, mono, brown, red, blue, green, pastel, night
     vmu_visible = auto   ; auto or 10-100
     vmu_size = auto      ; auto or 1-10, and vmu_x and vmu_y for its middle
+    vmu_upright = off    ; on or off: how you hold the Vita for the VMU by itself
+    vmu_skin = vmu       ; its skin upright: a file's name in skins/, or off
+    vmu_side_skin = off  ; and sideways
 
     [graphics]
     filter = slot-mask   ; off, trinitron, slot-mask, shadow-mask or sharp
@@ -223,6 +228,16 @@ On the Dreamcast, a Chao could travel in the memory card, the VMU, and play
 4. To bring the Chao back, press the same machine's button in the garden with
    empty hands.
 
+**Hold the Vita upright:** Square turns the VMU, for a Vita turned clockwise. The
+right stick is the D-pad then, Circle is A, Triangle is B and Cross changes the
+colors.
+
+**Skins:** L and R go through the looks around the VMU's screen: a VMU, a gray, a
+violet and a dark handheld, and the plain design. Their buttons work by touch,
+and the app remembers one skin for each way you hold the Vita. They are text
+files in `skins/`, so you can change them or add your own:
+[how to make a skin](../docs/vita/skins.md).
+
 Leave with Start. The minigame saves how far your Chao has come as it closes,
 and the port has it do so every half minute as well, so closing the app from
 its LiveArea page loses that much at most. The VMU uses the game's own save,
@@ -239,6 +254,7 @@ Everything lives in `ux0:data/sonicadventure/`:
 | `card.bin`, `card.bin.old` | your saves, and the copy the game keeps of the ones before |
 | `saves/` | the backups you make in the **Saves** tab |
 | `settings.ini` | the settings menu's choices |
+| `skins/` | the VMU's skins, [yours too](../docs/vita/skins.md) |
 | `shaders.bin` | compiled shaders, made on the first start |
 | `log.txt` | the last run's log, useful in bug reports |
 
