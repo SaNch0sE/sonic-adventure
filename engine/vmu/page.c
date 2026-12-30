@@ -97,6 +97,10 @@ static uint32_t mix(uint32_t under, uint32_t over, unsigned cover)
     return out;
 }
 
+/* the page is worked out in blocks: most of them are of one kind as a whole */
+#define BLOCK 16
+#define HALF_ACROSS (BLOCK * 0.7072F) /* from a block's middle to its corner */
+
 /* how far a point is from a shape's edge, less than 0 inside. an edge is as smooth as a pixel is wide */
 typedef float shape(float x, float y, const float *of);
 
@@ -179,22 +183,104 @@ static void curve_of(const struct outline *outline, struct curve *out)
     *to = 0;
 }
 
-/* each pixel's way to the curve, in blocks: far from the edge a whole block is as far as its middle, near enough */
-#define BLOCK 16
+/* each pixel's way to the curve, in blocks. far from the edge a whole block is as far as its middle, near enough. close to it
+ * only the few lines are asked that can be the nearest to a point of the block, and where a row crosses the curve is worked
+ * out once for the row */
+#define LINES (BEND * OUTLINE_CORNERS)
 typedef void each_pixel(void *with, int x, int y, float away);
-static void along_curve(int w, int h, const struct outline *outline, float reach, each_pixel *each, void *with)
+struct lines {
+    int count;
+    float x[LINES], y[LINES], lx[LINES], ly[LINES], per[LINES]; /* where each begins, how it goes, and one by its length's square */
+    int crossings[BLOCK];
+    float crossing[BLOCK][LINES];
+};
+
+static float line_away2(const struct lines *l, int i, float x, float y)
 {
-    const float far = reach + BLOCK * 0.75F; /* no pixel of a block is further from its middle */
+    const float ax = x - l->x[i], ay = y - l->y[i], along = (ax * l->lx[i] + ay * l->ly[i]) * l->per[i];
+    const float t = along < 0 ? 0 : along > 1 ? 1 : along, dx = ax - l->lx[i] * t, dy = ay - l->ly[i] * t;
+
+    return dx * dx + dy * dy;
+}
+
+static int inside(const struct lines *l, int row, float x)
+{
+    int in = 0;
+
+    for (int i = 0; i < l->crossings[row]; i++) {
+        in ^= x < l->crossing[row][i];
+    }
+    return in;
+}
+
+/* skip: a block outside is left out whole */
+static void along_curve(int w, int h, const struct outline *outline, float reach, int skip, each_pixel *each, void *with)
+{
+    static struct lines l;
+    static float away2[LINES];
     struct curve curve;
 
     curve_of(outline, &curve);
-    for (int top = 0; top < h; top += BLOCK) {
-        for (int left = 0; left < w; left += BLOCK) {
-            const float middle = corners_away((float)left + BLOCK / 2.0F, (float)top + BLOCK / 2.0F, curve.of, curve.corners);
+    l.count = 0;
+    for (int i = 0; i < curve.corners; i++) {
+        const float *a = curve.of + 2 * i, *b = curve.of + 2 * ((i + 1) % curve.corners);
+        const float lx = b[0] - a[0], ly = b[1] - a[1], long2 = lx * lx + ly * ly;
 
-            for (int y = top; y < top + BLOCK && y < h; y++) {
-                for (int x = left; x < left + BLOCK && x < w; x++) {
-                    each(with, x, y, fabsf(middle) > far ? middle : corners_away((float)x + 0.5F, (float)y + 0.5F, curve.of, curve.corners));
+        if (long2 > 1e-6F) { /* two bends can meet, with nothing between them */
+            l.x[l.count] = a[0], l.y[l.count] = a[1], l.lx[l.count] = lx, l.ly[l.count] = ly;
+            l.per[l.count++] = 1 / long2;
+        }
+    }
+    for (int top = 0; top < h; top += BLOCK) {
+        const int end = top + BLOCK < h ? top + BLOCK : h;
+
+        for (int row = 0; row < BLOCK; row++) {
+            const float y = (float)(top + row) + 0.5F;
+
+            l.crossings[row] = 0;
+            for (int i = 0; i < l.count; i++) {
+                if ((l.y[i] > y) != (l.y[i] + l.ly[i] > y)) {
+                    l.crossing[row][l.crossings[row]++] = l.x[i] + l.lx[i] * (y - l.y[i]) / l.ly[i];
+                }
+            }
+        }
+        for (int left = 0; left < w; left += BLOCK) {
+            const int right = left + BLOCK < w ? left + BLOCK : w;
+            float near2 = 1e12F, near, most;
+            int close[LINES], closes = 0;
+
+            for (int i = 0; i < l.count; i++) {
+                away2[i] = line_away2(&l, i, (float)left + BLOCK / 2.0F, (float)top + BLOCK / 2.0F);
+                near2 = away2[i] < near2 ? away2[i] : near2;
+            }
+            near = sqrtf(near2);
+            if (near > reach + HALF_ACROSS) {
+                /* no edge runs through it: its first pixel is on the side of them all */
+                const float away = inside(&l, 0, (float)left + 0.5F) ? -near : near;
+
+                for (int y = top; y < end && !(skip && away > 0); y++) {
+                    for (int x = left; x < right; x++) {
+                        each(with, x, y, away);
+                    }
+                }
+                continue;
+            }
+            most = near + 2 * HALF_ACROSS + 0.01F;
+            for (int i = 0; i < l.count; i++) {
+                if (away2[i] <= most * most) {
+                    close[closes++] = i;
+                }
+            }
+            for (int y = top; y < end; y++) {
+                for (int x = left; x < right; x++) {
+                    float least2 = 1e12F;
+
+                    for (int i = 0; i < closes; i++) {
+                        const float away = line_away2(&l, close[i], (float)x + 0.5F, (float)y + 0.5F);
+
+                        least2 = away < least2 ? away : least2;
+                    }
+                    each(with, x, y, inside(&l, y - top, (float)x + 0.5F) ? -sqrtf(least2) : sqrtf(least2));
                 }
             }
         }
@@ -216,23 +302,40 @@ static float part_of(float value)
     return value < 0 ? 0 : value > 1 ? 1 : value;
 }
 
-static void tint(struct canvas page, int x, int y, uint32_t color, float cover)
+static inline void tint(struct canvas page, int x, int y, uint32_t color, float cover)
 {
-    if (cover > 0.002F) {
-        page.at[y * page.w + x] = mix(page.at[y * page.w + x], color, (unsigned)(part_of(cover) * 255 + 0.5F));
+    uint32_t *at = &page.at[y * page.w + x];
+
+    if (cover > 0.998F) {
+        *at = color;
+    } else if (cover > 0.002F) {
+        *at = mix(*at, color, (unsigned)(cover * 255 + 0.5F));
     }
+}
+
+/* how far a block is as a whole: 1 where no pixel of it is in the shape, -1 where all are, and 0 where its edge can be near */
+static int block_side(float middle, float reach)
+{
+    return middle > reach + HALF_ACROSS ? 1 : middle < -reach - HALF_ACROSS ? -1 : 0;
 }
 
 /* the shape in color, where the body is too if it is on one: on has how far each pixel is from the body's edge */
 static void fill(struct canvas page, float left, float top, float right, float end, uint32_t color, shape *away, const float *of,
                  const float *on)
 {
-    for (int y = top > 0 ? (int)top : 0; y < (int)end + 1 && y < page.h; y++) {
-        for (int x = left > 0 ? (int)left : 0; x < (int)right + 1 && x < page.w; x++) {
-            const float px = (float)x + 0.5F, py = (float)y + 0.5F, cover = part_of(0.5F - away(px, py, of));
+    const int x0 = left > 0 ? (int)left : 0, x1 = right + 1 < (float)page.w ? (int)right + 1 : page.w;
+    const int y0 = top > 0 ? (int)top : 0, y1 = end + 1 < (float)page.h ? (int)end + 1 : page.h;
 
-            if (cover > 0) {
-                tint(page, x, y, color, on ? cover * part_of(0.5F - on[y * page.w + x]) : cover);
+    for (int by = y0; by < y1; by += BLOCK) {
+        for (int bx = x0; bx < x1; bx += BLOCK) {
+            const int side = block_side(away((float)bx + BLOCK / 2.0F, (float)by + BLOCK / 2.0F, of), 1);
+
+            for (int y = by; side < 1 && y < by + BLOCK && y < y1; y++) {
+                for (int x = bx; x < bx + BLOCK && x < x1; x++) {
+                    const float cover = side ? 1 : part_of(0.5F - away((float)x + 0.5F, (float)y + 0.5F, of));
+
+                    tint(page, x, y, color, on && cover > 0 ? cover * part_of(0.5F - on[y * page.w + x]) : cover);
+                }
             }
         }
     }
@@ -303,8 +406,12 @@ static void draw_light(struct canvas page, const struct part *part, const float 
 {
     const float turn = of[5] * 3.14159265F / 180, c = cosf(turn), s = sinf(turn), reach = most(of[2], of[3]);
     const int oval = part->kind == PART_LIGHT;
-    const float left = oval ? of[0] - reach : stand->body[0], right = oval ? of[0] + reach : stand->body[2];
-    const float top = oval ? of[1] - reach : stand->body[1], end = oval ? of[1] + reach : stand->body[3];
+    const float *at = stand->window, out = at[8] + of[0] + of[1];
+    const int band = part->kind == PART_BAND;
+    const float left = oval ? of[0] - reach : band ? least(least(at[0], at[2]), least(at[4], at[6])) - out : stand->body[0];
+    const float right = oval ? of[0] + reach : band ? most(most(at[0], at[2]), most(at[4], at[6])) + out : stand->body[2];
+    const float top = oval ? of[1] - reach : band ? least(least(at[1], at[3]), least(at[5], at[7])) - out : stand->body[1];
+    const float end = oval ? of[1] + reach : band ? most(most(at[1], at[3]), most(at[5], at[7])) + out : stand->body[3];
 
     for (int y = (int)most(most(top, stand->body[1]), 0); y < (int)least(end, stand->body[3]) + 1 && y < page.h; y++) {
         for (int x = (int)most(most(left, stand->body[0]), 0); x < (int)least(right, stand->body[2]) + 1 && x < page.w; x++) {
@@ -314,7 +421,7 @@ static void draw_light(struct canvas page, const struct part *part, const float 
             if (oval) {
                 const float dx = px - of[0], dy = py - of[1], a = (dx * c + dy * s) / of[2], b = (dy * c - dx * s) / of[3];
 
-                strong = soft(sqrtf(a * a + b * b)) * of[4] / 100;
+                strong = a * a + b * b < 1 ? (1 - a * a - b * b) * (1 - a * a - b * b) * of[4] / 100 : 0;
             } else if (part->kind == PART_BAND) {
                 const float away = four_away(px, py, stand->window), wide = soft((away - of[0]) / of[1]);
 
@@ -325,7 +432,7 @@ static void draw_light(struct canvas page, const struct part *part, const float 
                     strong = wide * ((sy < 0 ? of[2] : of[3]) * sy * sy + (sx < 0 ? of[4] : of[5]) * sx * sx) / 100;
                 }
             } else {
-                strong = soft(-stand->map[y * page.w + x] / of[0]) * of[1] / 100;
+                strong = stand->map[y * page.w + x] > -of[0] ? soft(stand->map[y * page.w + x] / of[0]) * of[1] / 100 : 0;
             }
             if (strong > 0.002F && (edge = part_of(0.5F - stand->map[y * page.w + x])) > 0) {
                 tint(page, x, y, part->color, strong * edge);
@@ -369,21 +476,25 @@ static void draw_part(struct canvas page, const struct part *part, struct stand 
     case PART_BODY:
         memcpy(stand->body, of, sizeof of);
         if (part->outline) {
-            along_curve(page.w, page.h, part->outline, stand->reach, paint_body, &painted);
+            along_curve(page.w, page.h, part->outline, stand->reach, 0, paint_body, &painted);
             break;
         }
-        for (int y = 0; y < page.h; y++) {
-            for (int x = 0; x < page.w; x++) {
-                const float px = (float)x + 0.5F, py = (float)y + 0.5F;
-                float *away = &stand->map[y * page.w + x];
+        for (int by = 0; by < page.h; by += BLOCK) {
+            for (int bx = 0; bx < page.w; bx += BLOCK) {
+                const float middle = body_away((float)bx + BLOCK / 2.0F, (float)by + BLOCK / 2.0F, of);
+                /* its bow leans the edge, so that the way there is a little longer than it is told */
+                const int side = block_side(middle, stand->reach * 1.5F + 8);
 
-                *away = px < of[0] || px > of[2] || py < of[1] || py > of[3] ? 1 : body_away(px, py, of);
-                tint(page, x, y, part->color, part_of(0.5F - *away));
+                for (int y = by; y < by + BLOCK && y < page.h; y++) {
+                    for (int x = bx; x < bx + BLOCK && x < page.w; x++) {
+                        paint_body(&painted, x, y, side ? middle : body_away((float)x + 0.5F, (float)y + 0.5F, of));
+                    }
+                }
             }
         }
         break;
     case PART_SHAPE:
-        along_curve(page.w, page.h, part->outline, painted.in + 1, paint_shape, &painted);
+        along_curve(page.w, page.h, part->outline, painted.in + 1, 1, paint_shape, &painted);
         break;
     case PART_BOX:
         fill(page, of[0], of[1], of[2], of[3], part->color, box_away, of, on);

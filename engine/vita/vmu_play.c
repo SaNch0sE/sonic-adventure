@@ -102,27 +102,30 @@ static const struct key upright[] = {{SCE_CTRL_CIRCLE, VMU_BTN_A},      {SCE_CTR
                                      {SCE_CTRL_RTRIGGER, PAGE_SKIN}};
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
 
-/* the page as it is chosen, its skin read from its file. the name is the choice's own for this way */
+/* the page that is shown, and a copy of its skin: where its screen and its buttons are */
 static struct page_kind kind;
+static struct skin shown_skin;
+/* and the one a thread draws meanwhile, from the file as skin_list.c holds it. nothing else may ask that until it is done */
+static struct {
+    struct page_kind kind;
+    vita2d_texture *sheet;
+    SceUID thread, go, done;
+    int busy, leave;
+} next;
+
 static char *skin_name(struct hud_choice *hud)
 {
     return hud->upright ? hud->skin : hud->side_skin;
 }
 
-static void kind_read(struct hud_choice *hud)
-{
-    kind.upright = hud->upright;
-    kind.skin = skins_get(skin_name(hud), hud->upright, &kind.trouble);
-}
-
 /* what the fingers on the screen press */
-static unsigned touched(const struct hud_choice *hud)
+static unsigned touched(void)
 {
     int at[6][2];
     unsigned out = 0;
 
     for (int i = vita_fingers(at, COUNT(at)); i-- > 0;) {
-        if (hud->upright) {
+        if (kind.upright) {
             page_turn_touch(&at[i][0], &at[i][1]);
         }
         out |= page_touched(kind, at[i][0], at[i][1]);
@@ -158,8 +161,8 @@ static void keep_choice(const char *path, const struct hud_choice *hud)
     }
 }
 
-/* the page, drawn once for a way and a skin, and laid on its side for an upright Vita, whose screen lies */
-static void page_make(vita2d_texture *to)
+/* the page, laid on its side for an upright Vita, whose screen lies */
+static void page_make(vita2d_texture *to, struct page_kind of)
 {
     uint32_t *page = malloc(PAGE_LONG * PAGE_SHORT * sizeof *page);
     const uint32_t pitch = vita2d_texture_get_stride(to) / 4;
@@ -169,19 +172,68 @@ static void page_make(vita2d_texture *to)
     if (!page) {
         return;
     }
-    page_draw(kind, page);
-    if (!kind.upright) {
+    page_draw(of, page);
+    if (!of.upright) {
         copy_rows(to, page, PAGE_LONG, PAGE_SHORT);
     }
-    for (int x = 0; kind.upright && x < PAGE_SHORT; x++) {
-        uint32_t *line = out + (size_t)(PAGE_SHORT - 1 - x) * pitch;
+    /* in strips, as each step down the page is another place in memory */
+    for (int top = 0; of.upright && top < PAGE_LONG; top += 16) {
+        for (int x = 0; x < PAGE_SHORT; x++) {
+            uint32_t *line = out + (size_t)(PAGE_SHORT - 1 - x) * pitch + top;
 
-        for (int y = 0; y < PAGE_LONG; y++) {
-            line[y] = page[y * PAGE_SHORT + x];
+            for (int y = 0; y < 16; y++) {
+                line[y] = page[(top + y) * PAGE_SHORT + x];
+            }
         }
     }
     free(page);
     fprintf(stderr, "vmu: the page made in %u ms\n", (unsigned)((sceKernelGetSystemTimeWide() - before) / 1000));
+}
+
+static int page_thread(SceSize size, void *unused)
+{
+    (void)size, (void)unused;
+    for (;;) {
+        sceKernelWaitSema(next.go, 1, NULL);
+        if (next.leave) {
+            return 0;
+        }
+        page_make(next.sheet, next.kind);
+        sceKernelSignalSema(next.done, 1);
+    }
+}
+
+/* have the chosen page drawn */
+static void page_begin(struct hud_choice *hud)
+{
+    next.kind.upright = hud->upright;
+    next.kind.skin = skins_get(skin_name(hud), hud->upright, &next.kind.trouble);
+    next.busy = 1;
+    if (next.thread >= 0) {
+        sceKernelSignalSema(next.go, 1);
+    } else {
+        page_make(next.sheet, next.kind);
+    }
+}
+
+/* the drawn page is shown from now on, once it is there. wait: until it is */
+static int page_take(vita2d_texture **sheet, int wait)
+{
+    vita2d_texture *old = *sheet;
+
+    if (!next.busy || (next.thread >= 0 && (wait ? sceKernelWaitSema(next.done, 1, NULL) : sceKernelPollSema(next.done, 1)) < 0)) {
+        return 0;
+    }
+    next.busy = 0;
+    *sheet = next.sheet;
+    kind = next.kind;
+    if (kind.skin) {
+        shown_skin = *kind.skin;
+        kind.skin = &shown_skin;
+    }
+    vita2d_wait_rendering_done(); /* the old one is drawn on next */
+    next.sheet = old;
+    return 1;
 }
 
 static const char *refusal(const char *card, enum session_found *found)
@@ -222,7 +274,7 @@ int vmu_play(const char *card, const char *settings, int seconds)
     uint64_t before, began, longest = 0;
     struct hud_choice hud;
     unsigned held = 0, frames = 0;
-    int finger[2], lifted = 0, shown = -1, made = 0, kept;
+    int finger[2], lifted = 0, shown = -1, wanted = 0, kept;
 
     if (words) {
         fprintf(stderr, "vmu: not started: %s\n", words);
@@ -238,7 +290,6 @@ int vmu_play(const char *card, const char *settings, int seconds)
     }
     hud = loaded.hud;
     skins_open("app0:skins", "ux0:data/sonicadventure/skins");
-    kind_read(&hud); /* before a finger asks what is where */
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     vita_touch(1, &(int){0}, &(int){0});
     sceRtcGetCurrentClockLocalTime(&now);
@@ -251,6 +302,16 @@ int vmu_play(const char *card, const char *settings, int seconds)
     standing = vita2d_create_empty_texture(VMU_H, VMU_W); /* the same picture, for an upright Vita */
     vita2d_texture_set_filters(standing, SCE_GXM_TEXTURE_FILTER_POINT, SCE_GXM_TEXTURE_FILTER_POINT);
     sheet = vita2d_create_empty_texture(PAGE_LONG, PAGE_SHORT);
+    next.sheet = vita2d_create_empty_texture(PAGE_LONG, PAGE_SHORT);
+    next.go = sceKernelCreateSema("page go", 0, 0, 1, NULL);
+    next.done = sceKernelCreateSema("page done", 0, 0, 1, NULL);
+    next.leave = 0;
+    next.thread = sceKernelCreateThread("page", page_thread, 0x10000100 + 0x10, 0x10000, 0, SCE_KERNEL_CPU_MASK_USER_1, NULL);
+    if (next.thread >= 0) {
+        sceKernelStartThread(next.thread, 0, NULL);
+    }
+    page_begin(&hud);
+    page_take(&sheet, 1); /* the first is there from the start */
     sound = sceKernelCreateThread("beep", beep, 0x10000100 - 0x20, 0x4000, 0, 0, NULL);
     if (sound >= 0) {
         sceKernelStartThread(sound, 0, NULL);
@@ -265,19 +326,22 @@ int vmu_play(const char *card, const char *settings, int seconds)
 
         memset(&pad, 0, sizeof pad);
         sceCtrlPeekBufferPositive(0, &pad, 1);
-        now_held = hud.upright ? keys_of(upright, COUNT(upright), pad.buttons) | stick(&pad)
+        now_held = kind.upright ? keys_of(upright, COUNT(upright), pad.buttons) | stick(&pad)
                                : keys_of(sideways, COUNT(sideways), pad.buttons);
         lifted = lifted || !vita_fingers(&finger, 1);
-        now_held |= lifted ? touched(&hud) : 0;
+        now_held |= lifted ? touched() : 0;
         fresh = now_held & ~held;
         held = now_held;
         if (fresh & (PAGE_COLORS | PAGE_TURN | PAGE_SKIN)) {
             hud.color = (int16_t)(fresh & PAGE_COLORS ? (hud.color + 1) % VMU_COLORS : hud.color);
             hud.upright ^= (fresh & PAGE_TURN) != 0;
             if (fresh & PAGE_SKIN) {
+                if (next.busy) { /* its file is still drawn from: it is on its way, and this press asks for the one after */
+                    page_take(&sheet, 1);
+                }
                 skins_next(skin_name(&hud), hud.upright, skin_name(&hud));
             }
-            made = made && !(fresh & (PAGE_TURN | PAGE_SKIN));
+            wanted = wanted || fresh & (PAGE_TURN | PAGE_SKIN);
             lifted = 0; /* what lies under the finger is another thing now */
             keep_choice(settings, &hud);
         }
@@ -287,12 +351,13 @@ int vmu_play(const char *card, const char *settings, int seconds)
         session_picture(picture);
         took = sceKernelGetSystemTimeWide() - at;
         longest = took > longest ? took : longest;
+        if (page_take(&sheet, 0)) {
+            lifted = 0;
+        }
         /* a skin's file is looked at once a second, so that a change to it shows at once */
-        if (!made || (frames % 60 == 59 && skins_changed())) {
-            kind_read(&hud);
-            vita2d_wait_rendering_done();
-            page_make(sheet);
-            made = 1;
+        if (!next.busy && (wanted || (frames % 60 == 59 && skins_changed()))) {
+            page_begin(&hud);
+            wanted = 0;
         }
         if (shown != hud.color || memcmp(picture, last, sizeof last) != 0) {
             vita2d_wait_rendering_done();
@@ -314,7 +379,7 @@ int vmu_play(const char *card, const char *settings, int seconds)
             const struct page_screen lies = page_screen(kind);
             struct page_spot spot;
 
-            if (hud.upright) {
+            if (kind.upright) {
                 vita2d_draw_texture_scale(standing, (float)lies.y, (float)(PAGE_SHORT - lies.x - VMU_W * lies.zoom),
                                           (float)lies.zoom, (float)lies.zoom);
             } else {
@@ -322,8 +387,8 @@ int vmu_play(const char *card, const char *settings, int seconds)
             }
             for (int i = 0; page_spot(kind, i, &spot); i++) {
                 if (held & spot.button) {
-                    vita2d_draw_fill_circle((float)(hud.upright ? spot.y : spot.x),
-                                            (float)(hud.upright ? PAGE_SHORT - 1 - spot.x : spot.y), (float)spot.r,
+                    vita2d_draw_fill_circle((float)(kind.upright ? spot.y : spot.x),
+                                            (float)(kind.upright ? PAGE_SHORT - 1 - spot.x : spot.y), (float)spot.r,
                                             RGBA8(0x1a, 0x8a, 0xe0, 0x90));
                 }
             }
@@ -337,6 +402,15 @@ int vmu_play(const char *card, const char *settings, int seconds)
     }
     silent_now = 1;
     vita_touch(0, NULL, NULL);
+    if (next.busy) {
+        page_take(&sheet, 1);
+    }
+    if (next.thread >= 0) {
+        next.leave = 1;
+        sceKernelSignalSema(next.go, 1);
+        sceKernelWaitThreadEnd(next.thread, NULL, NULL);
+        sceKernelDeleteThread(next.thread);
+    }
     if (sound >= 0) {
         sceKernelWaitThreadEnd(sound, NULL, NULL);
     }
