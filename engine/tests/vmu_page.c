@@ -51,7 +51,10 @@ static void one_page(int upright, const struct skin *skin)
             found |= page_touched(kind, x, y);
         }
     }
-    CHECK((found & (PAGE_TURN | PAGE_SKIN | PAGE_COLORS)) == (PAGE_TURN | PAGE_SKIN | PAGE_COLORS));
+    CHECK((found & (PAGE_TURN | PAGE_SKIN | PAGE_SKIN_BACK | PAGE_COLORS)) == (PAGE_TURN | PAGE_SKIN | PAGE_SKIN_BACK | PAGE_COLORS));
+    /* the last hint is for both: L's side of it goes back, and R's goes on */
+    CHECK(page_touched(kind, w - (upright ? 100 : 130), h - 40 - (skin || !upright ? 0 : 280)) == PAGE_SKIN_BACK);
+    CHECK(page_touched(kind, w - (upright ? 36 : 60), h - 40 - (skin || !upright ? 0 : 280)) == PAGE_SKIN);
     CHECK(found & VMU_BTN_MODE && found & VMU_BTN_SLEEP);
     if (!skin) {
         page_draw(wrong, other); /* what is wrong is told on the plain page */
@@ -188,11 +191,14 @@ static void broken_files(const char *text, int many)
 
 static int names_after(const char *first, int upright, const char *want)
 {
-    char all[512] = "", name[SKIN_NAME];
+    char all[512] = "", name[SKIN_NAME], back[SKIN_NAME], was[SKIN_NAME];
 
     snprintf(name, sizeof name, "%s", first);
     do {
-        skins_next(name, upright, name);
+        memcpy(was, name, sizeof was);
+        skins_step(name, upright, 1, name);
+        skins_step(name, upright, -1, back);
+        CHECK(!strcmp(back, was) || !strcmp(was, first)); /* and back again. the first can be one that is no more */
         strcat(strcat(all, name), " ");
     } while (strcmp(name, "off") != 0 && strlen(all) < 400);
     if (strcmp(all, want) != 0) {
@@ -337,7 +343,7 @@ int main(int argc, char **argv)
     /* the words fit their places */
     for (int language = 1; language <= 4; language++) {
         static const char *const words[] = {TR("Right stick"), TR("D-pad"), TR("Move"), TR("Circle"), TR("Triangle"), TR("Cross"), TR("Colors"),
-                                            TR("Start"), TR("Close"), TR("Select"), TR("Sleep"), TR("Square"), TR("Turn"), TR("Skin")};
+                                            TR("Start"), TR("Close"), TR("Select"), TR("Sleep"), TR("Square"), TR("Turn"), TR("Change Skin")};
 
         words_use(language);
         for (unsigned i = 0; i < sizeof words / sizeof *words; i++) {

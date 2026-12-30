@@ -41,7 +41,7 @@ static const struct hint hints[2][HINTS] = {
      {TR("Select"), TR("Sleep"), VMU_BTN_SLEEP},
      {TR("Triangle"), TR("Colors"), PAGE_COLORS},
      {TR("Square"), TR("Turn"), PAGE_TURN},
-     {"R", TR("Skin"), PAGE_SKIN}},
+     {"L-R", TR("Change Skin"), PAGE_SKIN}},
     {{TR("Right stick"), TR("Move"), 0},
      {TR("Circle"), "A", 0},
      {TR("Triangle"), "B", 0},
@@ -49,7 +49,7 @@ static const struct hint hints[2][HINTS] = {
      {TR("Start"), TR("Close"), VMU_BTN_MODE},
      {TR("Select"), TR("Sleep"), VMU_BTN_SLEEP},
      {TR("Square"), TR("Turn"), PAGE_TURN},
-     {"R", TR("Skin"), PAGE_SKIN}}};
+     {"L-R", TR("Change Skin"), PAGE_SKIN}}};
 
 /* the choice of the two ways to hold the Vita, beside the plain sideways screen: a Vita lying and one standing */
 #define TURN_X 883
@@ -802,7 +802,14 @@ unsigned page_touched(struct page_kind kind, int x, int y)
         const int row = (y - hint_top(kind) + 8) / HINT_ROW, column = (x - side) * columns / (width_of(kind) - 2 * side);
         const int i = row * columns + column;
 
-        return x >= side && column < columns && i < HINTS ? hints[kind.upright != 0][i].touched : 0;
+        if (x < side || column >= columns || i >= HINTS) {
+            return 0;
+        }
+        /* the skins' hint is for two buttons, and each has its half */
+        if (hints[kind.upright != 0][i].touched == PAGE_SKIN && (x - side) * columns * 2 / (width_of(kind) - 2 * side) % 2 == 0) {
+            return PAGE_SKIN_BACK;
+        }
+        return hints[kind.upright != 0][i].touched;
     }
     if (!body) {
         return !kind.upright && x > TURN_X - 62 && y > TURN_STANDING - 46 && y < TURN_STANDING + 46 ? PAGE_TURN : 0;

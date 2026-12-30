@@ -35,7 +35,7 @@ static const char *const rows[][LANGUAGES] = {
     {"Placement", "Position", "Posición", "Position", NULL},
     {"Right stick", "Rechter Stick", "Stick derecho", "Stick droit", NULL},
     {"Turn", "Drehen", "Girar", "Tourner", NULL},
-    {"Skin", "Skin", "Diseño", "Habillage", NULL},
+    {"Change Skin", "Skin wechseln", "Cambiar diseño", "Autre habillage", NULL},
     {"Square", "Quadrat", "Cuadrado", "Carré", NULL},
     {"L/R: tab   Left/Right: change   Cross: choose   Circle/Select: close",
      "L/R: Tab   Links/Rechts: ändern   Kreuz: wählen   Kreis/Select: zurück",

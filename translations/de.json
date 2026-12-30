@@ -27,7 +27,7 @@
     {"en": "Placement", "to": "Position"},
     {"en": "Right stick", "to": "Rechter Stick"},
     {"en": "Turn", "to": "Drehen"},
-    {"en": "Skin", "to": "Skin"},
+    {"en": "Change Skin", "to": "Skin wechseln"},
     {"en": "Square", "to": "Quadrat"},
     {"en": "L/R: tab   Left/Right: change   Cross: choose   Circle/Select: close", "to": "L/R: Tab   Links/Rechts: ändern   Kreuz: wählen   Kreis/Select: zurück"},
     {"en": "Touch to move, L(-) and R(+) to resize, X to confirm, O to cancel", "to": "Berühren: bewegen, L(-) und R(+): Größe, X: übernehmen, O: abbrechen"},

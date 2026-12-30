@@ -41,6 +41,7 @@ int page_spot(struct page_kind kind, int i, struct page_spot *out);
 #define PAGE_TURN 0x100
 #define PAGE_SKIN 0x200
 #define PAGE_COLORS 0x400
+#define PAGE_SKIN_BACK 0x800
 unsigned page_touched(struct page_kind kind, int x, int y);
 
 /* the right stick, or a finger on the Vita's screen, turned as an upright Vita is: its own axes in, the page's out */

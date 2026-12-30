@@ -95,11 +95,11 @@ static const struct key sideways[] = {
     {SCE_CTRL_UP, VMU_BTN_UP},       {SCE_CTRL_DOWN, VMU_BTN_DOWN},    {SCE_CTRL_LEFT, VMU_BTN_LEFT},
     {SCE_CTRL_RIGHT, VMU_BTN_RIGHT}, {SCE_CTRL_CROSS, VMU_BTN_A},      {SCE_CTRL_CIRCLE, VMU_BTN_B},
     {SCE_CTRL_START, VMU_BTN_MODE},  {SCE_CTRL_SELECT, VMU_BTN_SLEEP}, {SCE_CTRL_TRIANGLE, PAGE_COLORS},
-    {SCE_CTRL_SQUARE, PAGE_TURN},   {SCE_CTRL_RTRIGGER, PAGE_SKIN}};
+    {SCE_CTRL_SQUARE, PAGE_TURN},   {SCE_CTRL_LTRIGGER, PAGE_SKIN_BACK}, {SCE_CTRL_RTRIGGER, PAGE_SKIN}};
 static const struct key upright[] = {{SCE_CTRL_CIRCLE, VMU_BTN_A},      {SCE_CTRL_TRIANGLE, VMU_BTN_B},
                                      {SCE_CTRL_START, VMU_BTN_MODE},    {SCE_CTRL_SELECT, VMU_BTN_SLEEP},
                                      {SCE_CTRL_CROSS, PAGE_COLORS},     {SCE_CTRL_SQUARE, PAGE_TURN},
-                                     {SCE_CTRL_RTRIGGER, PAGE_SKIN}};
+                                     {SCE_CTRL_LTRIGGER, PAGE_SKIN_BACK}, {SCE_CTRL_RTRIGGER, PAGE_SKIN}};
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
 
 /* the page that is shown, and a copy of its skin: where its screen and its buttons are */
@@ -338,16 +338,16 @@ int vmu_play(const char *card, const char *settings, int seconds)
         now_held |= lifted ? touched() : 0;
         fresh = now_held & ~held;
         held = now_held;
-        if (fresh & (PAGE_COLORS | PAGE_TURN | PAGE_SKIN)) {
+        if (fresh & (PAGE_COLORS | PAGE_TURN | PAGE_SKIN | PAGE_SKIN_BACK)) {
             hud.color = (int16_t)(fresh & PAGE_COLORS ? (hud.color + 1) % VMU_COLORS : hud.color);
             hud.upright ^= (fresh & PAGE_TURN) != 0;
-            if (fresh & PAGE_SKIN) {
+            if (fresh & (PAGE_SKIN | PAGE_SKIN_BACK)) {
                 if (next.busy) { /* its file is still drawn from: it is on its way, and this press asks for the one after */
                     page_take(&sheet, 1);
                 }
-                skins_next(skin_name(&hud), hud.upright, skin_name(&hud));
+                skins_step(skin_name(&hud), hud.upright, fresh & PAGE_SKIN ? 1 : -1, skin_name(&hud));
             }
-            wanted = wanted || fresh & (PAGE_TURN | PAGE_SKIN);
+            wanted = wanted || fresh & (PAGE_TURN | PAGE_SKIN | PAGE_SKIN_BACK);
             lifted = 0; /* what lies under the finger is another thing now */
             keep_choice(settings, &hud);
         }

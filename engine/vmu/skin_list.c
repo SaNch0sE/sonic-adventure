@@ -248,28 +248,30 @@ int skins_changed(void)
     return last.path[0] && (now.there != last.there || now.size != last.size || now.time != last.time);
 }
 
-void skins_next(const char *name, int upright, char next[SKIN_NAME])
-{ /* name and next can be the same */
+void skins_step(const char *name, int upright, int way, char to[SKIN_NAME])
+{ /* name and to can be the same */
     static char names[SKIN_MANY][SKIN_NAME];
-    int count = list(player_at, names, 0), at = 0;
+    int count = list(player_at, names, 0), at;
 
     count = list(own_at, names, count);
     qsort(names, (size_t)count, sizeof *names, by_name);
+    /* "off" is before the first and after the last. a name that is no more is stepped from as if it were there */
+    at = way > 0 ? 0 : count - 1;
     if (strcmp(name, "off") != 0) {
-        while (at < count && strcmp(names[at], name) <= 0) {
-            at++;
+        while (at >= 0 && at < count && strcmp(names[at], name) * way <= 0) {
+            at += way;
         }
     }
-    for (; at < count; at++) {
+    for (; at >= 0 && at < count; at += way) {
         const char *trouble;
 
         /* one that is only for the other way is passed over. a wrong one is shown, so that its maker sees why */
         if (skins_get(names[at], upright, &trouble) || !(file.has[!upright] && strstr(told, "has no ["))) {
-            memset(next, 0, SKIN_NAME); /* a choice is compared whole */
-            memcpy(next, names[at], strlen(names[at]));
+            memset(to, 0, SKIN_NAME); /* a choice is compared whole */
+            memcpy(to, names[at], strlen(names[at]));
             return;
         }
     }
-    memset(next, 0, SKIN_NAME);
-    memcpy(next, "off", 4);
+    memset(to, 0, SKIN_NAME);
+    memcpy(to, "off", 4);
 }

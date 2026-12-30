@@ -4,7 +4,7 @@ When the VMU runs by itself, a skin draws a handheld around its screen. Each ski
 
     ux0:data/sonicadventure/skins/NAME.skin
 
-The app puts its own there: `vmu`, `gray`, `violet` and `dark`. **R** goes through all the skins in the folder and then to the plain grey design, which is no file and always there. The app remembers one skin for each way you hold the Vita.
+The app puts its own there: `vmu`, `gray`, `violet` and `dark`. **R** goes to the next skin in the folder and **L** to the one before. Between the last and the first lies the plain grey design, which is no file and always there. The app remembers one skin for each way you hold the Vita.
 
 - **Change one:** edit its file. An update of the app then leaves your version alone. Files you never changed can get better with an update.
 - **Add one:** copy a file under a new name. The name takes small letters, numbers, `-` and `_`, up to 23 of them.
