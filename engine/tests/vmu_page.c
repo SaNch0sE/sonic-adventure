@@ -233,6 +233,19 @@ static void folder(const char *own, const char *dir, const char *text)
     remove(path);
     CHECK(skins_changed() && !skins_get("mine", 1, &trouble) && trouble);
 
+    /* a file that is replaced is away for a moment. the app's own is shown, and the player's again once it is back */
+    snprintf(path, sizeof path, "%s/player/violet.skin", dir);
+    CHECK(skins_get("violet", 1, &trouble) && !skins_changed());
+    remove(path);
+    CHECK(skins_changed() && (skin = skins_get("violet", 1, &trouble)) && !trouble && skin->print == RGB(0x9a, 0x88, 0xe4));
+    CHECK(!skins_changed());
+    there = calloc(1, strlen(text) + 1);
+    strcpy(there, text);
+    memcpy(strstr(there, "ink #") + 5, "102030", 6);
+    write_file(path, there);
+    free(there);
+    CHECK(skins_changed() && (skin = skins_get("violet", 1, &trouble)) && !trouble && skin->print == RGB(0x10, 0x20, 0x30));
+
     /* a later app: its skin takes the place of the one nobody touched. one changed, and one taken away, stay so */
     snprintf(path, sizeof path, "%s/player/gray.skin", dir);
     there = slurp(path, &length);

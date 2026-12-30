@@ -196,20 +196,21 @@ void skins_open(const char *own, const char *player)
 
 static int read_file(const char *name, const char **trouble)
 {
-    const char *const folders[] = {player_at, own_at};
     char path[PATH];
     size_t length = 0;
-    char *text = NULL;
+    char *text;
     int fine;
 
-    for (int i = 0; i < 2 && !text; i++) {
-        path_of(path, folders[i], name, END);
-        last = look(path);
-        text = last.there ? slurp(path, &length) : NULL;
+    /* the player's file is the one to watch, also while it is away and the app's own stands in: a file that is replaced
+     * is away for a moment */
+    path_of(path, player_at, name, END);
+    last = look(path);
+    text = slurp(path, &length);
+    if (!text) {
+        path_of(path, own_at, name, END);
+        text = slurp(path, &length);
     }
     if (!text) {
-        path_of(path, player_at, name, END);
-        last = look(path);
         snprintf(told, sizeof told, "%s%s is not there", name, END);
         *trouble = told;
         return 0;
