@@ -39,8 +39,8 @@ extern struct hud_choice port_hud;
 /* the panel closed on another choice, now in port_hud: a host saves it */
 extern void (*sa1_hud_changed)(const struct hud_choice *h);
 void hud_defaults(struct hud_choice *h);
-/* the picture in color, each pixel 0xffBBGGRR, as a texture of the Vita takes
- * it */
-void vmu_paint(const uint8_t *picture, int color, uint32_t out[VMU_W * VMU_H]);
+/* the picture in color, each pixel 0xAABBGGRR, as a texture of the Vita takes
+ * it. an unlit pixel's alpha is paper, 255 for a solid screen */
+void vmu_paint(const uint8_t *picture, int color, unsigned paper, uint32_t out[VMU_W * VMU_H]);
 
 #endif

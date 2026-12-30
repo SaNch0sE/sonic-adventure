@@ -26,6 +26,7 @@
 #include "loose.h"
 #include "native.h"
 #include "../sa1/controls.h"
+#include "hud_draw.h"
 #include "../sa1/panel.h"
 #include "../sa1/saves.h"
 #include "../sa1/words.h"
@@ -1835,6 +1836,7 @@ static void on_triangles(const sa_triangles *t, const sa_point *p, uint32_t n, c
     run_add(count, &m, t->fog, t->depth, 0, point_zs, screen);
 }
 
+static const struct hud_view *hud_now; /* the picture's in hand */
 static void on_end(const sa_cap_end *e)
 {
     unsigned long long before;
@@ -1850,12 +1852,15 @@ static void on_end(const sa_cap_end *e)
     sceGxmSetTwoSidedEnable(vita2d_get_context(), SCE_GXM_TWO_SIDED_DISABLED);
     told.resting += sceKernelGetSystemTimeWide() - before;
     before = sceKernelGetSystemTimeWide();
-    vita2d_end_drawing();
     if (filtered) {
+        vita2d_end_drawing();
         vita2d_start_drawing();
         filter_present((SCREEN_W - picture_width) / 2.0F, picture_width, NULL);
-        vita2d_end_drawing();
     }
+    if (hud_now) {
+        hud_view_draw(hud_now, picture_width, frame_room);
+    }
+    vita2d_end_drawing();
     vita2d_swap_buffers();
     told.swapping += sceKernelGetSystemTimeWide() - before;
     if (gxm_gpu_time) {
@@ -1878,6 +1883,7 @@ static const struct scene_sink sink = {
 static struct {
     uint8_t *records;
     size_t bytes, room;
+    struct hud_view hud;
 } hand[2];
 static int given, taken; /* semaphores: full hands, empty hands */
 static uint32_t give_at;
@@ -1899,6 +1905,9 @@ void gxm_picture(const uint8_t *records, size_t bytes)
     }
     memcpy(hand[give_at].records, records, bytes);
     hand[give_at].bytes = bytes;
+    native_fpu_game(host);
+    hud_view_take(&hand[give_at].hud);
+    host = native_fpu_host();
     give_at ^= 1;
     sceKernelSignalSema(given, 1);
     native_fpu_game(host);
@@ -2575,6 +2584,7 @@ static int draw_thread(SceSize size, void *unused)
 
         sceKernelWaitSema(given, 1, NULL);
         before = sceKernelGetSystemTimeWide();
+        hud_now = &hand[at].hud;
         scene_take(&sink, hand[at].records, hand[at].bytes);
         before = sceKernelGetSystemTimeWide() - before;
         gxm_took = (unsigned)before;

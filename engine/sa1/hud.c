@@ -50,10 +50,10 @@ static uint32_t texel(uint32_t rgb)
     return 0xff000000U | (rgb & 0xff) << 16 | (rgb & 0xff00) | rgb >> 16;
 }
 
-void vmu_paint(const uint8_t *from, int color, uint32_t out[VMU_W * VMU_H])
+void vmu_paint(const uint8_t *from, int color, unsigned paper, uint32_t out[VMU_W * VMU_H])
 {
     const struct vmu_pair pair = vmu_pair_of(color);
-    const uint32_t off = texel(pair.off), lit = texel(pair.lit);
+    const uint32_t off = (texel(pair.off) & 0xffffffU) | paper << 24, lit = texel(pair.lit);
 
     for (int i = 0; i < VMU_W * VMU_H; i++) {
         out[i] = from[i / 8] >> (7 - i % 8) & 1 ? lit : off;

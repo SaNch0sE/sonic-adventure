@@ -30,10 +30,10 @@ int main(void)
     CHECK(pdVmsLcdWrite1(PDD_PORT_A1, given) == PDD_LCDERR_OK);
     CHECK(!memcmp(vmu_picture(&after), given, sizeof given) && after == before + 1);
     /* the first pixel is the first byte's highest bit, the last the last byte's lowest */
-    vmu_paint(given, VMU_NIGHT, out);
+    vmu_paint(given, VMU_NIGHT, 255, out);
     CHECK(out[0] == 0xff00deffU && out[1] == 0xff848400U && out[VMU_W * VMU_H - 1] == 0xff00deffU);
-    vmu_paint(given, VMU_MONO, out);
-    CHECK(out[0] == 0xff000000U && out[1] == 0xffffffffU);
+    vmu_paint(given, VMU_MONO, 128, out);
+    CHECK(out[0] == 0xff000000U && out[1] == 0x80ffffffU);
     /* each has a name of its own, and an unknown one is the screen's */
     for (int i = 0; i < VMU_COLORS; i++) {
         CHECK(vmu_color_key(i)[0] && vmu_color_label(i)[0] && vmu_pair_of(i).off != vmu_pair_of(i).lit);
