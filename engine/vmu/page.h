@@ -12,11 +12,12 @@
 #define PAGE_FOOT_UPRIGHT 790
 #define PAGE_FOOT_SIDEWAYS 464
 
+struct skin;
 struct page_kind {
-    int upright, skin; /* an enum vmu_skin (../sa1/vmu.h). one there is no body for this way is none */
+    int upright;
+    const struct skin *skin; /* or NULL, for the plain page */
+    const char *trouble; /* what the plain page tells, or NULL */
 };
-/* the skin after this one, of those there are this way, and none after the last */
-int page_next_skin(struct page_kind kind);
 
 /* where the VMU's 48x32 lies on the page, in whole pixels to one of its own */
 struct page_screen {

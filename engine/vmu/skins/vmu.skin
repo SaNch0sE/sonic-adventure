@@ -1,0 +1,77 @@
+; the white memory card, with its plugs
+; how such a file is written: docs/vita/skins.md
+
+[upright]
+screen 80 174 8
+buttons soft
+ink #6c6e74
+outline all 102,12,4 442,12,4 443,34,6 504,36,10 528,56,14 520,746,34 272,790,212 24,746,34 16,56,14 40,36,10 101,34,6
+outline shell 17,52,12 272,34,240 527,52,12 520,744,34 272,788,212 24,744,34
+
+body #a8a9ac 16 10 530 778 all
+box #343438 104 0 268 60 5
+box #343438 274 0 440 60 5
+box #525258 108 15 264 18 1
+box #525258 278 15 436 18 1
+shape #a8a9ac shell 0
+shape #ececea shell 3
+light #ffffff 272 44 260 16 90 0
+light #000000 272 780 320 60 22 0
+box #cdced0 52 40 54 780 0
+box #cdced0 490 40 492 780 0
+box #ffffff 54 40 56 780 0
+box #ffffff 492 40 494 780 0
+light #808288 272 52 62 52 34 0
+round #ececea 272 34 48
+round #6c6e74 202 130 12
+round #ececea 202 130 8
+round #6c6e74 202 130 3
+words #6c6e74 268 118 large 0 Chaocast
+box #9a9ca0 72 166 472 438 9
+box #5a6662 75 169 469 435 6
+light #000000 142 586 96 96 55 0
+round #6b7c98 142 580 84
+round #7c8eaa 142 580 81
+
+pad 142 580 66 25 #96a8c2 #6b7c98 none
+button A 320 640 42 #96a8c2 #6b7c98
+button B 438 610 42 #96a8c2 #6b7c98
+button MODE 392 516 19 #96a8c2 #6b7c98 label 0 -43
+button SLEEP 292 526 19 #96a8c2 #6b7c98 label 0 -43
+
+[sideways]
+screen 264 128 9
+buttons soft
+ink #6c6e74
+outline all 294,8,4 666,8,4 667,26,6 926,28,10 951,46,14 945,518,34 480,546,420 15,518,34 9,46,14 34,28,10 293,26,6
+outline shell 10,42,12 480,24,440 950,42,12 945,516,34 480,544,420 15,516,34
+
+body #a8a9ac 10 6 952 540 all
+box #343438 298 0 476 60 5
+box #343438 484 0 662 60 5
+box #525258 302 11 472 14 1
+box #525258 488 11 658 14 1
+shape #a8a9ac shell 0
+shape #ececea shell 3
+light #ffffff 480 36 480 14 90 0
+box #cdced0 218 30 220 540 0
+box #cdced0 740 30 742 540 0
+box #ffffff 220 30 222 540 0
+box #ffffff 742 30 744 540 0
+light #808288 480 42 58 42 34 0
+round #ececea 480 26 40
+round #6c6e74 410 95 12
+round #ececea 410 95 8
+round #6c6e74 410 95 3
+words #6c6e74 476 83 large 0 Chaocast
+box #9a9ca0 256 120 704 424 9
+box #5a6662 259 123 701 421 6
+light #000000 120 244 90 90 55 0
+round #6b7c98 120 238 78
+round #7c8eaa 120 238 75
+
+pad 120 238 61 23 #96a8c2 #6b7c98 none
+button A 802 298 38 #96a8c2 #6b7c98
+button B 892 266 38 #96a8c2 #6b7c98
+button MODE 886 158 17 #96a8c2 #6b7c98 label 0 -41
+button SLEEP 800 166 17 #96a8c2 #6b7c98 label 0 -41

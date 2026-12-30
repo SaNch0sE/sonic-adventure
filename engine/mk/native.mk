@@ -357,7 +357,8 @@ $(NATIVE)/obj/engine/vita/%.o: engine/vita/%.c engine/tools/vita.py $(wildcard e
 $(NATIVE)/obj/engine/vmu/%.o: engine/vmu/%.c $(wildcard engine/vmu/*.h) $(NATIVE_MK)
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(NATIVE_CC) $(filter-out $(PLAY_MATH_INCLUDE) -fprofile-use=%,$(NATIVE_HOST_CFLAGS)) -O2 -Wall -c -o $@ $<
+	$(Q)$(NATIVE_CC) $(filter-out $(PLAY_MATH_INCLUDE) -fprofile-use=%,$(subst $(NATIVE_ROUNDING),,$(NATIVE_HOST_CFLAGS))) \
+		-O3 -ffast-math -Wall -c -o $@ $<
 # The movies' MPEG-1 decoder, pl_mpeg's one header, fetched at the commit
 # tools/SHA256SUMS sums, under the MIT licence the header gives. It keeps the
 # receipt of its pin, as engine.mk says, which the movie's object waits on
@@ -823,9 +824,12 @@ NATIVE_LIVEAREA_FILES = $(if $(wildcard $(NATIVE_LIVEAREA)/template.xml),-a $(NA
 	$(foreach f,bg0.png startup.png vmu.png template.xml,-a $(NATIVE_LIVEAREA)/$(f)=sce_sys/livearea/contents/$(f)))
 # the guide the LiveArea page opens, drawn by engine/tools/manual.py and kept in the tree: English, and a folder for each
 # other language
+# the VMU's skins, which the app copies to the player's folder
+NATIVE_SKINS = $(sort $(wildcard engine/vmu/skins/*.skin))
+NATIVE_SKINS_FILES = $(foreach f,$(NATIVE_SKINS),-a $(f)=skins/$(notdir $(f)))
 NATIVE_MANUAL = $(sort $(wildcard engine/vita/manual/*.png engine/vita/manual/*/*.png))
 NATIVE_MANUAL_FILES = $(foreach f,$(NATIVE_MANUAL),-a $(f)=sce_sys/$(f:engine/vita/%=%))
-$(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py $(wildcard $(NATIVE_LIVEAREA)/*) $(NATIVE_MANUAL)
+$(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py $(wildcard $(NATIVE_LIVEAREA)/*) $(NATIVE_MANUAL) $(NATIVE_SKINS)
 	@$(call status,pack,$@)
 	$(Q)$(python_cmd) engine/tools/vita.py names $< > $(NATIVE)/names.txt
 	@# an address one past the segment is in none, and is never moved: program_last (gamedata.c) keeps each bss short of it
@@ -835,5 +839,5 @@ $(NATIVE)/sonicnative.vpk: $(NATIVE)/sa1.elf engine/tools/vita.py $(wildcard $(N
 	$(Q)vita-elf-create $< $(NATIVE)/sa1.velf > $(NATIVE)/velf.txt 2>&1 || { tail -5 $(NATIVE)/velf.txt; exit 1; }
 	$(Q)vita-make-fself -c $(NATIVE)/sa1.velf $(NATIVE)/eboot.bin
 	$(Q)vita-mksfoex -s TITLE_ID=SADV00002 "Sonic Adventure" $(NATIVE)/param.sfo
-	$(Q)vita-pack-vpk -s $(NATIVE)/param.sfo -b $(NATIVE)/eboot.bin -a $(NATIVE)/names.txt=names.txt $(NATIVE_LIVEAREA_FILES) $(NATIVE_MANUAL_FILES) $@
+	$(Q)vita-pack-vpk -s $(NATIVE)/param.sfo -b $(NATIVE)/eboot.bin -a $(NATIVE)/names.txt=names.txt $(NATIVE_LIVEAREA_FILES) $(NATIVE_MANUAL_FILES) $(NATIVE_SKINS_FILES) $@
 vita: $(NATIVE)/sonicnative.vpk

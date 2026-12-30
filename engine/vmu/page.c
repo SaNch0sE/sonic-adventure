@@ -2,13 +2,14 @@
 #include "page.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "../sa1/hud_page.h"
 #include "../sa1/vmu.h"
 #include "../sa1/words.h"
-#include "skins.h"
+#include "skin.h"
 #include "vmu_core.h"
 
 #define BLACK RGB(0, 0, 0)
@@ -53,11 +54,6 @@ static const struct hint hints[2][HINTS] = {
 #define TURN_LYING 190
 #define TURN_STANDING 282
 
-static const struct skin *body_of(struct page_kind kind)
-{
-    return skin_of(kind.upright, kind.skin);
-}
-
 static int width_of(struct page_kind kind)
 {
     return kind.upright ? PAGE_SHORT : PAGE_LONG;
@@ -75,22 +71,12 @@ static int columns_of(struct page_kind kind)
 
 static int hint_top(struct page_kind kind)
 {
-    return !kind.upright ? (body_of(kind) ? 469 : 484) : body_of(kind) ? 796 : 520;
-}
-
-int page_next_skin(struct page_kind kind)
-{
-    for (int next = kind.skin + 1; next < VMU_SKINS; next++) {
-        if (skin_of(kind.upright, next)) {
-            return next;
-        }
-    }
-    return VMU_SKIN_OFF;
+    return !kind.upright ? (kind.skin ? 469 : 484) : kind.skin ? 796 : 520;
 }
 
 struct page_screen page_screen(struct page_kind kind)
 {
-    const struct skin *body = body_of(kind);
+    const struct skin *body = kind.skin;
 
     if (body) {
         return (struct page_screen){body->screen_x, body->screen_y, body->zoom};
@@ -195,10 +181,10 @@ static void curve_of(const struct outline *outline, struct curve *out)
 
 /* each pixel's way to the curve, in blocks: far from the edge a whole block is as far as its middle, near enough */
 #define BLOCK 16
-#define FAR 40
 typedef void each_pixel(void *with, int x, int y, float away);
-static void along_curve(int w, int h, const struct outline *outline, each_pixel *each, void *with)
+static void along_curve(int w, int h, const struct outline *outline, float reach, each_pixel *each, void *with)
 {
+    const float far = reach + BLOCK * 0.75F; /* no pixel of a block is further from its middle */
     struct curve curve;
 
     curve_of(outline, &curve);
@@ -208,7 +194,7 @@ static void along_curve(int w, int h, const struct outline *outline, each_pixel 
 
             for (int y = top; y < top + BLOCK && y < h; y++) {
                 for (int x = left; x < left + BLOCK && x < w; x++) {
-                    each(with, x, y, fabsf(middle) > FAR ? middle : corners_away((float)x + 0.5F, (float)y + 0.5F, curve.of, curve.corners));
+                    each(with, x, y, fabsf(middle) > far ? middle : corners_away((float)x + 0.5F, (float)y + 0.5F, curve.of, curve.corners));
                 }
             }
         }
@@ -309,6 +295,7 @@ static float most(float a, float b)
 struct stand {
     float body[9], window[9];
     float *map;
+    float reach; /* as far from its edge as a rim of this skin needs them right */
 };
 
 /* the kinds that are light: how much of their color each pixel of the body takes */
@@ -319,8 +306,8 @@ static void draw_light(struct canvas page, const struct part *part, const float 
     const float left = oval ? of[0] - reach : stand->body[0], right = oval ? of[0] + reach : stand->body[2];
     const float top = oval ? of[1] - reach : stand->body[1], end = oval ? of[1] + reach : stand->body[3];
 
-    for (int y = (int)most(top, stand->body[1]); y < (int)least(end, stand->body[3]) + 1 && y < page.h; y++) {
-        for (int x = (int)most(left, stand->body[0]); x < (int)least(right, stand->body[2]) + 1 && x < page.w; x++) {
+    for (int y = (int)most(most(top, stand->body[1]), 0); y < (int)least(end, stand->body[3]) + 1 && y < page.h; y++) {
+        for (int x = (int)most(most(left, stand->body[0]), 0); x < (int)least(right, stand->body[2]) + 1 && x < page.w; x++) {
             const float px = (float)x + 0.5F, py = (float)y + 0.5F;
             float strong = 0, edge;
 
@@ -379,12 +366,10 @@ static void draw_part(struct canvas page, const struct part *part, struct stand 
         of[i] = part->of[i];
     }
     switch (part->kind) {
-    case PART_END:
-        break;
     case PART_BODY:
         memcpy(stand->body, of, sizeof of);
         if (part->outline) {
-            along_curve(page.w, page.h, part->outline, paint_body, &painted);
+            along_curve(page.w, page.h, part->outline, stand->reach, paint_body, &painted);
             break;
         }
         for (int y = 0; y < page.h; y++) {
@@ -398,7 +383,7 @@ static void draw_part(struct canvas page, const struct part *part, struct stand 
         }
         break;
     case PART_SHAPE:
-        along_curve(page.w, page.h, part->outline, paint_shape, &painted);
+        along_curve(page.w, page.h, part->outline, painted.in + 1, paint_shape, &painted);
         break;
     case PART_BOX:
         fill(page, of[0], of[1], of[2], of[3], part->color, box_away, of, on);
@@ -519,9 +504,7 @@ static void shine(struct canvas page, float bx, float by, float r)
 
 static void draw_button(struct canvas page, const struct skin *skin, const struct skin_button *b)
 {
-    const int big = b->button == VMU_BTN_A || b->button == VMU_BTN_B;
-    const uint32_t color = b->color ? b->color : big ? skin->big.color : skin->small.color;
-    const uint32_t edge = big ? skin->big.edge : skin->small.edge;
+    const uint32_t color = b->color, edge = b->edge;
     /* a slanted one rises to the right by 4 in 9 */
     const float dx = (float)b->pill * 0.9F, dy = (float)b->pill * 0.4F, x = b->x, y = b->y, r = b->r;
 
@@ -553,18 +536,22 @@ static void draw_button(struct canvas page, const struct skin *skin, const struc
 
 static void draw_body(struct canvas page, const struct skin *skin)
 {
-    struct stand stand = {{0}, {0}, malloc((size_t)page.w * (size_t)page.h * sizeof(float))};
+    struct stand stand = {{0}, {0}, malloc((size_t)page.w * (size_t)page.h * sizeof(float)), 1};
 
     if (!stand.map) {
         return; /* the screen and the words are there all the same */
     }
-
-    for (const struct part *part = skin->parts; part->kind != PART_END; part++) {
-        draw_part(page, part, &stand);
+    for (int i = 0; i < skin->parts; i++) {
+        if (skin->part[i].kind == PART_RIM) {
+            stand.reach = most(stand.reach, skin->part[i].of[0]);
+        }
+    }
+    for (int i = 0; i < skin->parts; i++) {
+        draw_part(page, &skin->part[i], &stand);
     }
     draw_pad(page, skin);
-    for (const struct skin_button *b = skin->buttons; b->button; b++) {
-        draw_button(page, skin, b);
+    for (int i = 0; i < SKIN_BUTTONS; i++) {
+        draw_button(page, skin, &skin->button[i]);
     }
     free(stand.map);
 }
@@ -585,11 +572,45 @@ static void little_vita(struct canvas page, int y, int standing, int lit)
     box(page, TURN_X - w + in_x, y - h + in_y, TURN_X + w - in_x, y + h - in_y, 2, PLAIN);
 }
 
+/* what is wrong with a skin, in lines of whole words, on a dark red ground */
+static void tell(struct canvas page, struct page_kind kind)
+{
+    static uint8_t cover[HUD_PAGE_H][HUD_PAGE_W];
+    const int left = 16, right = page.w - 16, first = kind.upright ? 700 : 5;
+    int x = left, y = first;
+
+    box(page, 0, first - 5, page.w, first + (kind.upright ? 110 : 20), 0, RGB(0x78, 0x18, 0x20));
+    for (const char *from = kind.trouble; *from;) {
+        const size_t length = strcspn(from, " ");
+        char word[40];
+        int wide;
+
+        snprintf(word, sizeof word, "%.*s", (int)length, from);
+        wide = hud_text_width(0, word);
+        wide = wide < HUD_PAGE_W ? wide : HUD_PAGE_W;
+        if (x + wide > right && x > left) {
+            x = left;
+            y += 19;
+        }
+        if (y > first + 100) {
+            return;
+        }
+        hud_text_cover(0, word, cover);
+        for (int j = 0; j < 18; j++) {
+            for (int i = 0; i < wide && x + i < page.w; i++) {
+                tint(page, x + i, y + j, RGB(0xff, 0xff, 0xff), (float)cover[j][(HUD_PAGE_W - wide) / 2 + i] / 255);
+            }
+        }
+        x += wide + 4;
+        from += length + strspn(from + length, " ");
+    }
+}
+
 void page_draw(struct page_kind kind, uint32_t *to)
 {
     const struct canvas page = {to, width_of(kind), height_of(kind)};
     const struct page_screen at = page_screen(kind);
-    const struct skin *body = body_of(kind);
+    const struct skin *body = kind.skin;
     const int columns = columns_of(kind), side = kind.upright ? 0 : HINT_SIDE, wide = (page.w - 2 * side) / columns;
 
     for (int i = 0; i < page.w * page.h; i++) {
@@ -619,6 +640,9 @@ void page_draw(struct page_kind kind, uint32_t *to)
         lay_words(page, side + wide / 2 + i % columns * wide, hint_top(kind) + i / columns * HINT_ROW, tr(hint->button),
                   tr(hint->does));
     }
+    if (!body && kind.trouble) {
+        tell(page, kind);
+    }
 }
 
 int page_spot(struct page_kind kind, int i, struct page_spot *out)
@@ -627,7 +651,7 @@ int page_spot(struct page_kind kind, int i, struct page_spot *out)
         int x, y;
         unsigned button;
     } ways[4] = {{0, -1, VMU_BTN_UP}, {0, 1, VMU_BTN_DOWN}, {-1, 0, VMU_BTN_LEFT}, {1, 0, VMU_BTN_RIGHT}};
-    const struct skin *body = body_of(kind);
+    const struct skin *body = kind.skin;
 
     if (!body) {
         return 0;
@@ -639,8 +663,8 @@ int page_spot(struct page_kind kind, int i, struct page_spot *out)
                                   body->pad.arm + 3, ways[i].button};
         return 1;
     }
-    if (i - 4 < (int)(sizeof body->buttons / sizeof *body->buttons) && body->buttons[i - 4].button) {
-        const struct skin_button *b = &body->buttons[i - 4];
+    if (i - 4 < SKIN_BUTTONS) {
+        const struct skin_button *b = &body->button[i - 4];
 
         *out = (struct page_spot){b->x, b->y, b->pill ? b->pill : b->r, b->button};
         return 1;
@@ -650,7 +674,7 @@ int page_spot(struct page_kind kind, int i, struct page_spot *out)
 
 unsigned page_touched(struct page_kind kind, int x, int y)
 {
-    const struct skin *body = body_of(kind);
+    const struct skin *body = kind.skin;
     struct page_spot spot;
 
     if (x < 0 || y < 0 || x >= width_of(kind) || y >= height_of(kind)) {

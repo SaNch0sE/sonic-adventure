@@ -116,6 +116,16 @@ def add_manual(z):
         z.write(page, f'sce_sys/manual/{page.relative_to(folder).as_posix()}')
 
 
+def add_skins(z):
+    """the VMU's skins, which the app copies to the player's folder: from engine/vmu/skins, or beside a packed maker"""
+    folder = HERE / 'skins' if hasattr(sys, '_MEIPASS') else HERE.parent.parent / 'engine' / 'vmu' / 'skins'
+    skins = sorted(folder.glob('*.skin'))
+    if not skins:
+        sys.exit(f'The VMU\'s skins are missing from {folder}: get the whole source again')
+    for skin in skins:
+        z.write(skin, f'skins/{skin.name}')
+
+
 def main(argv):
     if len(argv) not in (2, 3) or argv[1] in ('-h', '--help'):
         sys.exit(__doc__)
@@ -137,6 +147,7 @@ def main(argv):
             for name in ('bg0.png', 'startup.png', 'vmu.png', 'template.xml'):
                 z.write(pictures / name, f'sce_sys/livearea/contents/{name}')
             add_manual(z)
+            add_skins(z)
             z.writestr('gamedata.bin', data)
     say(f'Made {vpk}. Install it with VitaShell, and copy the whole dump to ux0:data/sonicadventure/disk/.')
 

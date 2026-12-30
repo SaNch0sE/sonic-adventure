@@ -86,6 +86,18 @@ class Manual(unittest.TestCase):
             with zipfile.ZipFile(vpk) as z:
                 self.assertEqual(sorted(z.namelist()), sorted(NAMES))
 
+    def test_the_maker_and_the_native_build_pack_the_vmu_s_skins(self):
+        maker = importlib.import_module('maker')
+        with tempfile.TemporaryDirectory() as folder:
+            vpk = Path(folder) / 'a.vpk'
+            with zipfile.ZipFile(vpk, 'w') as z:
+                maker.add_skins(z)
+            with zipfile.ZipFile(vpk) as z:
+                names = sorted(z.namelist())
+        self.assertEqual(names, sorted(f'skins/{p.name}' for p in (ROOT / 'engine/vmu/skins').glob('*.skin')))
+        self.assertIn('skins/vmu.skin', names)
+        self.assertRegex((ROOT / 'engine/mk/native.mk').read_text(), r'vita-pack-vpk .*\$\(NATIVE_SKINS_FILES\)')
+
     def test_the_native_build_packs_the_folder(self):
         rules = (ROOT / 'engine/mk/native.mk').read_text()
         self.assertRegex(rules, r'NATIVE_MANUAL *= .*engine/vita/manual/\*\.png engine/vita/manual/\*/\*\.png')

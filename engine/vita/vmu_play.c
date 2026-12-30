@@ -20,6 +20,7 @@
 #include "../sa1/words.h"
 #include "../vmu/page.h"
 #include "../vmu/session.h"
+#include "../vmu/skin_list.h"
 #include "../vmu/vmu_core.h"
 #include "notice.h"
 #include "pad.h"
@@ -101,9 +102,17 @@ static const struct key upright[] = {{SCE_CTRL_CIRCLE, VMU_BTN_A},      {SCE_CTR
                                      {SCE_CTRL_RTRIGGER, PAGE_SKIN}};
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
 
-static struct page_kind kind_of(const struct hud_choice *hud)
+/* the page as it is chosen, its skin read from its file. the name is the choice's own for this way */
+static struct page_kind kind;
+static char *skin_name(struct hud_choice *hud)
 {
-    return (struct page_kind){hud->upright, hud->upright ? hud->skin : hud->side_skin};
+    return hud->upright ? hud->skin : hud->side_skin;
+}
+
+static void kind_read(struct hud_choice *hud)
+{
+    kind.upright = hud->upright;
+    kind.skin = skins_get(skin_name(hud), hud->upright, &kind.trouble);
 }
 
 /* what the fingers on the screen press */
@@ -116,7 +125,7 @@ static unsigned touched(const struct hud_choice *hud)
         if (hud->upright) {
             page_turn_touch(&at[i][0], &at[i][1]);
         }
-        out |= page_touched(kind_of(hud), at[i][0], at[i][1]);
+        out |= page_touched(kind, at[i][0], at[i][1]);
     }
     return out;
 }
@@ -142,15 +151,15 @@ static void keep_choice(const char *path, const struct hud_choice *hud)
         settings_ini_load(path, &now);
         now.hud.color = hud->color;
         now.hud.upright = hud->upright;
-        now.hud.skin = hud->skin;
-        now.hud.side_skin = hud->side_skin;
+        memcpy(now.hud.skin, hud->skin, sizeof now.hud.skin);
+        memcpy(now.hud.side_skin, hud->side_skin, sizeof now.hud.side_skin);
         fprintf(stderr, "vmu: colors %s, %s, skin %s: %s\n", vmu_color_key(hud->color), hud->upright ? "upright" : "sideways",
-                vmu_skin_key(kind_of(hud).skin), settings_ini_save(path, &now) ? "saved" : "not saved");
+                hud->upright ? hud->skin : hud->side_skin, settings_ini_save(path, &now) ? "saved" : "not saved");
     }
 }
 
 /* the page, drawn once for a way and a skin, and laid on its side for an upright Vita, whose screen lies */
-static void page_make(vita2d_texture *to, struct page_kind kind)
+static void page_make(vita2d_texture *to)
 {
     uint32_t *page = malloc(PAGE_LONG * PAGE_SHORT * sizeof *page);
     const uint32_t pitch = vita2d_texture_get_stride(to) / 4;
@@ -228,6 +237,8 @@ int vmu_play(const char *card, const char *settings, int seconds)
         settings_ini_load(settings, &loaded);
     }
     hud = loaded.hud;
+    skins_open("app0:skins", "ux0:data/sonicadventure/skins");
+    kind_read(&hud); /* before a finger asks what is where */
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     vita_touch(1, &(int){0}, &(int){0});
     sceRtcGetCurrentClockLocalTime(&now);
@@ -264,9 +275,9 @@ int vmu_play(const char *card, const char *settings, int seconds)
             hud.color = (int16_t)(fresh & PAGE_COLORS ? (hud.color + 1) % VMU_COLORS : hud.color);
             hud.upright ^= (fresh & PAGE_TURN) != 0;
             if (fresh & PAGE_SKIN) {
-                *(hud.upright ? &hud.skin : &hud.side_skin) = (int16_t)page_next_skin(kind_of(&hud));
+                skins_next(skin_name(&hud), hud.upright, skin_name(&hud));
             }
-            made = made && fresh == PAGE_COLORS;
+            made = made && !(fresh & (PAGE_TURN | PAGE_SKIN));
             lifted = 0; /* what lies under the finger is another thing now */
             keep_choice(settings, &hud);
         }
@@ -276,9 +287,11 @@ int vmu_play(const char *card, const char *settings, int seconds)
         session_picture(picture);
         took = sceKernelGetSystemTimeWide() - at;
         longest = took > longest ? took : longest;
-        if (!made) {
+        /* a skin's file is looked at once a second, so that a change to it shows at once */
+        if (!made || (frames % 60 == 59 && skins_changed())) {
+            kind_read(&hud);
             vita2d_wait_rendering_done();
-            page_make(sheet, kind_of(&hud));
+            page_make(sheet);
             made = 1;
         }
         if (shown != hud.color || memcmp(picture, last, sizeof last) != 0) {
@@ -298,7 +311,6 @@ int vmu_play(const char *card, const char *settings, int seconds)
         vita2d_clear_screen();
         vita2d_draw_texture(sheet, 0, 0);
         {
-            const struct page_kind kind = kind_of(&hud);
             const struct page_screen lies = page_screen(kind);
             struct page_spot spot;
 

@@ -349,18 +349,17 @@ engine-vmu-session: build/engine/tests/vmu_session
 	@$(call status,vmu,a Chao on the card$(comma) played and kept)
 .PHONY: engine-vmu-session
 
-# the VMU by itself held upright, engine/vmu/page.c: each skin's buttons under a finger, and the words in each language
-build/engine/tests/vmu_page: engine/tests/vmu_page.c engine/vmu/page.c engine/vmu/page.h engine/vmu/skins.c engine/vmu/skins.h \
-		engine/sa1/hud_page.c engine/sa1/hud_page.h engine/sa1/hud_font.h engine/sa1/hud.c engine/sa1/vmu.h engine/sa1/words.c \
-		engine/sa1/words_table.h engine/engine.mk $(ENGINE_CLANG)
+# the VMU by itself, engine/vmu/page.c: each skin that ships, wrong and broken skin files, and the folder they are taken from
+VMU_PAGE_C := engine/vmu/page.c engine/vmu/skin.c engine/vmu/skin_list.c engine/sa1/hud_page.c engine/sa1/hud.c engine/sa1/words.c
+build/engine/tests/vmu_page: engine/tests/vmu_page.c $(VMU_PAGE_C) $(wildcard engine/vmu/*.h) engine/sa1/hud_page.h \
+		engine/sa1/hud_font.h engine/sa1/vmu.h engine/sa1/words_table.h engine/engine.mk $(ENGINE_CLANG)
 	$(Q)mkdir -p $(@D)
-	$(Q)$(NATIVE_CC) -std=gnu17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Iengine/vmu -Iengine/sa1 -Iengine/include \
-		-Iengine/native -Wno-missing-field-initializers -o $@ $< engine/vmu/page.c engine/vmu/skins.c engine/sa1/hud_page.c \
-		engine/sa1/hud.c engine/sa1/words.c -lm
+	$(Q)$(NATIVE_CC) -std=gnu17 -O1 -g -Wall -Wextra -Werror -Wno-missing-field-initializers -fsanitize=address,undefined \
+		-fno-sanitize-recover=all -Iengine/vmu -Iengine/sa1 -Iengine/include -Iengine/native -o $@ $< $(VMU_PAGE_C) -lm
 engine-test: engine-vmu-page
-engine-vmu-page: build/engine/tests/vmu_page
-	$(Q)build/engine/tests/vmu_page
-	@$(call status,vmu,the VMU held upright$(comma) in each skin)
+engine-vmu-page: build/engine/tests/vmu_page $(wildcard engine/vmu/skins/*.skin)
+	$(Q)build/engine/tests/vmu_page engine/vmu/skins build/engine/tests/vmu_page.d
+	@$(call status,vmu,the VMU by itself in each skin$(comma) and wrong skin files told)
 .PHONY: engine-vmu-page
 
 # the panels over the game, engine/sa1/hud_page.c, with each language's words

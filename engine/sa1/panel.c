@@ -372,8 +372,8 @@ static void vmu_press(uint32_t press)
 
             hud_defaults(&hud);
             hud.upright = before.upright; /* the VMU's own, chosen where it is by itself */
-            hud.skin = before.skin;
-            hud.side_skin = before.side_skin;
+            memcpy(hud.skin, before.skin, sizeof hud.skin);
+            memcpy(hud.side_skin, before.side_skin, sizeof hud.side_skin);
         }
         break;
     }

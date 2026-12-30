@@ -1,9 +1,9 @@
-/* the bodies the VMU's screen can have around it: each is a table in skins.c, for a Vita held upright or sideways, and
- * page.c draws them all. a new one is
- * a new table here, its line in skins[], and its name in ../sa1/vmu.h and hud.c */
-#ifndef VMU_SKINS_H
-#define VMU_SKINS_H
+/* a body around the VMU's screen, as page.c draws it, and the file it comes from (skin.c). docs/vita/skins.md tells a
+ * player how such a file is written */
+#ifndef VMU_SKIN_H
+#define VMU_SKIN_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #define RGB(r, g, b) (0xff000000U | (uint32_t)(b) << 16 | (uint32_t)(g) << 8 | (uint32_t)(r))
@@ -11,7 +11,6 @@
 /* the page is 544 by 960 upright, and 960 by 544 sideways. a body ends above PAGE_FOOT_UPRIGHT or PAGE_FOOT_SIDEWAYS
  * (page.h), where the hints begin */
 enum part_kind {
-    PART_END,
     /* left, top, right, end, then the radius of the upper corners, the lower left and the lower right one, and how much
      * the top and the bottom bow out in the middle. the parts after it stay on it */
     PART_BODY,
@@ -49,25 +48,36 @@ struct skin_button {
     unsigned button; /* VMU_BTN_* */
     const char *print; /* the word on the body */
     int16_t print_x, print_y; /* its middle and top from the button's middle, or 0, 0 for right beneath it */
-    uint32_t color; /* its own, or 0 for the skin's */
+    uint32_t color, edge;
 };
+#define SKIN_PARTS 96
+#define SKIN_OUTLINES 6
+#define SKIN_BUTTONS 4
 struct skin {
     int16_t screen_x, screen_y, zoom; /* the VMU's screen, 48x32 of so many pixels each */
-#define SKIN_PARTS 72
-    struct part parts[SKIN_PARTS]; /* in their order, up to PART_END */
-    struct {
-        int16_t x, y, r, arm; /* the cross: its middle, its length and half its arms' width, and its look. where it has no color, parts draw it */
-        uint32_t color, edge, arrows;
-    } pad;
     int glossy; /* 1 where the buttons are shiny. else they are soft plastic, lit from above */
     uint32_t print; /* the words' color */
+    int parts;
+    struct part part[SKIN_PARTS]; /* in their order */
+    int outlines;
+    struct outline outline[SKIN_OUTLINES];
     struct {
-        uint32_t color, edge;
-    } big, small; /* A and B, and MODE and SLEEP */
-    struct skin_button buttons[5]; /* up to one without a button */
+        int16_t x, y, r, arm; /* the cross: its middle, its length and half its arms' width */
+        uint32_t color, edge, arrows; /* no color: its parts draw it whole. no arrows: a dent in its middle */
+    } pad;
+    struct skin_button button[SKIN_BUTTONS];
 };
 
-/* an enum vmu_skin's (../sa1/vmu.h, with its name in the settings file), or NULL where there is none that way, the plain page */
-const struct skin *skin_of(int upright, int number);
+/* a file's two bodies, for a Vita held sideways and upright, of which one can be missing */
+#define SKIN_WORDS 1024
+struct skin_file {
+    int has[2];
+    struct skin way[2];
+    char words[SKIN_WORDS];
+};
+/* read text into out. it gives 1 where the whole file is right. else it gives 0, with what is wrong in error, as
+ * "line 12: ...", and out is not to be used */
+#define SKIN_BYTES 65536 /* a longer file is refused */
+int skin_read(const char *text, size_t length, struct skin_file *out, char *error, size_t room);
 
 #endif

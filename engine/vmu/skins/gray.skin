@@ -1,0 +1,89 @@
+; a warm grey brick with wine red buttons
+; how such a file is written: docs/vita/skins.md
+
+[upright]
+screen 104 112 8
+buttons soft
+ink #353894
+outline all 38,52,10 506,52,10 506,416,76 38,416,10
+
+body #938e8a 16 10 528 774 12 14 92 0
+body #c9c4bf 19 13 525 771 10 12 89 0
+box #e6e2de 24 14 520 16 1
+box #aca7a2 19 38 525 40 0
+box #e6e2de 19 40 525 42 0
+box #aca7a2 66 13 69 38 0
+box #aca7a2 475 13 478 38 0
+light #000000 540 420 40 460 24 0
+shape #676474 all 0
+shape #868392 all 2
+box #a21c5c 56 74 138 77 0
+box #353894 56 81 138 84 0
+box #a21c5c 412 74 490 77 0
+box #353894 412 81 490 84 0
+words #e0dee6 217 70 small 0 CHAO MATRIX
+words #e0dee6 322 70 small 0 WITH TINY BEEPS
+round #676474 71 196 7
+round #e02c3c 71 196 5
+words #e0dee6 71 206 small 0 BATT.
+box #555362 101 109 491 371 2
+words #353894 78 424 large 16 CHAO
+words #353894 128 424 large 16 BOY
+light #000000 140 566 92 92 26 0
+line #aca7a2 150 709 194 689 15
+line #aca7a2 250 709 294 689 15
+line #938e8a 350 752 366 700 6
+line #4e4a48 372 752 388 700 5
+line #4e4a48 394 752 410 700 5
+line #4e4a48 416 750 431 700 5
+line #4e4a48 438 742 451 700 5
+line #4e4a48 460 730 469 700 5
+
+pad 140 566 76 26 #26282a #101112 none
+button A 322 602 41 #a21c5c #741240
+button B 440 556 41 #a21c5c #741240
+button MODE 172 699 10 #928e96 #6c6870 slant 24
+button SLEEP 272 699 10 #928e96 #6c6870 slant 24
+
+[sideways]
+screen 284 100 9
+buttons soft
+ink #353894
+outline all 202,50,10 760,50,10 760,448,70 202,448,10
+
+body #938e8a 6 8 954 538 12 14 64 0
+body #c9c4bf 9 11 951 535 10 12 61 0
+box #e6e2de 14 12 946 14 1
+box #aca7a2 9 34 951 36 0
+box #e6e2de 9 36 951 38 0
+box #aca7a2 66 11 69 34 0
+box #aca7a2 891 11 894 34 0
+shape #676474 all 0
+shape #868392 all 2
+box #a21c5c 222 68 344 71 0
+box #353894 222 75 344 78 0
+box #a21c5c 622 68 742 71 0
+box #353894 622 75 742 78 0
+words #e0dee6 432 64 small 0 CHAO MATRIX
+words #e0dee6 537 64 small 0 WITH TINY BEEPS
+round #676474 243 184 7
+round #e02c3c 243 184 5
+words #e0dee6 243 194 small 0 BATTERY
+box #555362 281 97 719 391 2
+words #e0dee6 470 408 large 16 CHAO
+words #e0dee6 520 408 large 16 BOY
+light #000000 106 206 86 86 26 0
+line #aca7a2 42 394 82 376 13
+line #aca7a2 130 394 170 376 13
+line #938e8a 796 436 812 388 6
+line #4e4a48 818 436 834 388 5
+line #4e4a48 840 436 856 388 5
+line #4e4a48 862 436 878 388 5
+line #4e4a48 884 436 900 388 5
+line #4e4a48 906 436 922 388 5
+
+pad 106 206 72 25 #26282a #101112 none
+button A 806 254 38 #a21c5c #741240
+button B 898 218 38 #a21c5c #741240
+button MODE 62 385 9 #928e96 #6c6870 slant 22
+button SLEEP 150 385 9 #928e96 #6c6870 slant 22
