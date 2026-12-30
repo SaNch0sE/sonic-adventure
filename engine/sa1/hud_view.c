@@ -21,6 +21,9 @@ void hud_view_take(struct hud_view *out)
     uint32_t count;
     const uint8_t *picture = vmu_picture(&count);
 
+    if (!play) {
+        chao_stats_clear(); /* a garden may be gone, and its Chao with it */
+    }
     out->stats = play && port_hud.stats && chao_stats_now(&out->chao);
     /* the screen is beside the numbers too. the game draws it from its next
      * update on, blank at first */
