@@ -30,6 +30,15 @@ struct vmu_pair {
 struct vmu_pair vmu_pair_of(int color);
 const char *vmu_color_key(int color); /* the settings file's name */
 const char *vmu_color_label(int color); /* the panel's, in English */
+/* what the player has shown over the game: the VMU's screen in every area, its
+ * color, and the numbers of a Chao in the gardens, the screen beside them */
+struct hud_choice {
+    signed char vmu, color, stats;
+};
+extern struct hud_choice port_hud;
+/* the panel closed on another choice, now in port_hud: a host saves it */
+extern void (*sa1_hud_changed)(const struct hud_choice *h);
+void hud_defaults(struct hud_choice *h);
 /* the picture in color, each pixel 0xffBBGGRR, as a texture of the Vita takes
  * it */
 void vmu_paint(const uint8_t *picture, int color, uint32_t out[VMU_W * VMU_H]);

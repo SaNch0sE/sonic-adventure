@@ -6,8 +6,6 @@
 #include <shinobi.h>
 #include <string.h>
 
-#include "words.h"
-
 int port_vmu_shown;
 static uint8_t picture[VMU_BYTES];
 static uint32_t pictures;
@@ -41,53 +39,4 @@ Sint32 pdVmsLcdWrite1(Uint32 port, void *data)
     memcpy(picture, data, sizeof picture);
     pictures++;
     return PDD_LCDERR_OK;
-}
-
-static const struct {
-    struct vmu_pair pair;
-    const char *key, *label;
-} colors[VMU_COLORS] = {
-    [VMU_LCD] = {{0xa7b49a, 0x26302e}, "lcd", TR("VMU screen")},
-    [VMU_MONO] = {{0xffffff, 0x000000}, "mono", TR("Black and white")},
-    [VMU_BROWN] = {{0xffad63, 0x843100}, "brown", TR("Brown")},
-    [VMU_RED] = {{0xff8484, 0x943a3a}, "red", TR("Red")},
-    [VMU_BLUE] = {{0x63a5ff, 0x0000ff}, "blue", TR("Blue")},
-    [VMU_GREEN] = {{0x7bff31, 0x0063c5}, "green", TR("Green")},
-    [VMU_PASTEL] = {{0xffffa5, 0x9494ff}, "pastel", TR("Pastel")},
-    [VMU_NIGHT] = {{0x008484, 0xffde00}, "night", TR("Night")},
-};
-
-static int known(int color)
-{
-    return color >= 0 && color < VMU_COLORS ? color : VMU_LCD;
-}
-
-struct vmu_pair vmu_pair_of(int color)
-{
-    return colors[known(color)].pair;
-}
-
-const char *vmu_color_key(int color)
-{
-    return colors[known(color)].key;
-}
-
-const char *vmu_color_label(int color)
-{
-    return colors[known(color)].label;
-}
-
-static uint32_t texel(uint32_t rgb)
-{
-    return 0xff000000U | (rgb & 0xff) << 16 | (rgb & 0xff00) | rgb >> 16;
-}
-
-void vmu_paint(const uint8_t *from, int color, uint32_t out[VMU_W * VMU_H])
-{
-    const struct vmu_pair pair = vmu_pair_of(color);
-    const uint32_t off = texel(pair.off), lit = texel(pair.lit);
-
-    for (int i = 0; i < VMU_W * VMU_H; i++) {
-        out[i] = from[i / 8] >> (7 - i % 8) & 1 ? lit : off;
-    }
 }

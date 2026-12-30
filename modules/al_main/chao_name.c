@@ -171,6 +171,10 @@ void chao_name_step(struct task_work *work, struct alife_chao *chao)
     NJS_COLOR color;
     Float scale;
 
+#if defined(NONMATCHING) && !defined(DREAMCAST)
+    port_chao_seen(chao->record, &work->pos,
+                   (chao->flags & CHAO_SHOW_NAME) != 0);
+#endif
     chao->name_alpha -= FADE_OUT;
     if (chao->flags & CHAO_SHOW_NAME) {
         if (chao->name_frames < FADE_FRAMES) {

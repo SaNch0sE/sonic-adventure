@@ -15,6 +15,7 @@
 #include "main.h"
 #pragma clang diagnostic pop
 #include "controls.h"
+#include "vmu.h"
 #include "debug.h"
 #include "filters.h"
 #include "native.h"
@@ -30,7 +31,8 @@
 
 enum panel_state { PANEL_CLOSED, PANEL_PAUSING, PANEL_OPEN };
 
-enum { ROW_ASPECT, ROW_RATE, DISPLAY_ROWS };
+/* the last three where native_panel_graphics is set: a PC draws none of them */
+enum { ROW_ASPECT, ROW_RATE, ROW_STATS, ROW_VMU, ROW_VMU_COLORS, DISPLAY_ROWS };
 
 /* a Graphics row's place in the tab: the filter, a tuning row (its
  * enum filter_row), or the reset */
@@ -53,6 +55,7 @@ static unsigned long opened_at, pausing_at;
 static int paused;
 static int aspect, aspect_at_open;
 static int fast, fast_at_open;
+static struct hud_choice hud; /* a copy of port_hud */
 /* the Graphics tab's copy of port_filter, and what each of its rows shows */
 static struct filter_choice work;
 /* the Controls tab's copy of port_controls */
@@ -70,7 +73,7 @@ static struct panel_view shown = {
     .title = "Settings",
     .tabs = 1,
     .page = PAGE_DISPLAY,
-    .rows = DISPLAY_ROWS,
+    .rows = ROW_STATS,
     .label = {"Aspect ratio", "Frame rate"},
     .bar = {-1, -1, -1, -1, -1, -1, -1, -1},
     .graphics = &work,
@@ -120,7 +123,8 @@ static void lay_out(void)
                  : shown.page == PAGE_DEBUG  ? DEBUG_ROWS
                  : shown.page == PAGE_CONTROLS ? CONTROLS_ROWS
                  : shown.page == PAGE_SAVES ? 1
-                                             : DISPLAY_ROWS;
+                 : native_panel_graphics    ? DISPLAY_ROWS
+                                             : ROW_STATS;
     if (shown.cursor >= shown.rows) {
         shown.cursor = shown.rows - 1;
     }
@@ -164,6 +168,7 @@ static void open_panel(void)
     fast = fast_at_open = port_toggles[TOGGLE_FAST] ? 1 : 0;
     work = port_filter;
     mapping = port_controls;
+    hud = port_hud;
     shown.title = tr("Settings");
     shown.tabs = 0;
     if (sa1_debug_on) {
@@ -258,6 +263,19 @@ static void keep_controls(void)
     }
 }
 
+static void keep_hud(void)
+{
+    if (!memcmp(&hud, &port_hud, sizeof hud)) {
+        return;
+    }
+    port_hud = hud;
+    fprintf(stderr, "panel: VMU %s, %s, Chao stats %s\n", hud.vmu ? "on" : "off", vmu_color_key(hud.color),
+            hud.stats ? "on" : "off");
+    if (sa1_hud_changed) {
+        sa1_hud_changed(&port_hud);
+    }
+}
+
 static void close_panel(void)
 {
     int changed = aspect != aspect_at_open;
@@ -290,6 +308,7 @@ static void close_panel(void)
                  tune[TUNE_BRIGHTNESS], tune[TUNE_LINES]);
     }
     keep_controls();
+    keep_hud();
     fprintf(stderr, "panel: closed after %lu vsyncs, aspect %s (%s), filter %s (%s)\n",
             native_vsyncs - opened_at, aspect ? "16:9" : "4:3",
             changed ? "changed" : "kept", filter_key(work.filter), what);
@@ -478,6 +497,14 @@ int sa1_panel_vsync(uint32_t held)
         if (press & (PDD_DGT_KL | PDD_DGT_KR)) {
             fast = !fast;
         }
+    } else if (shown.cursor == ROW_STATS) {
+        hud.stats ^= (press & (PDD_DGT_KL | PDD_DGT_KR)) != 0;
+    } else if (shown.cursor == ROW_VMU) {
+        hud.vmu ^= (press & (PDD_DGT_KL | PDD_DGT_KR)) != 0;
+    } else if (shown.cursor == ROW_VMU_COLORS) {
+        const int step = (press & PDD_DGT_KR ? 1 : 0) - (press & PDD_DGT_KL ? 1 : 0);
+
+        hud.color = (signed char)((hud.color + VMU_COLORS + step) % VMU_COLORS);
     }
     return 1;
 }
@@ -548,7 +575,15 @@ const struct panel_view *sa1_panel_view(void)
     shown.value[ROW_ASPECT] = tr(aspects[aspect]);
     shown.label[ROW_RATE] = tr("Frame rate");
     shown.value[ROW_RATE] = tr(rates[fast]);
-    shown.bar[ROW_ASPECT] = shown.bar[ROW_RATE] = -1;
-    shown.fixed[ROW_ASPECT] = shown.fixed[ROW_RATE] = 0;
+    shown.label[ROW_STATS] = tr("Chao stats");
+    shown.value[ROW_STATS] = tr(hud.stats ? TR("On") : TR("Off"));
+    shown.label[ROW_VMU] = tr("VMU screen");
+    shown.value[ROW_VMU] = tr(hud.vmu ? TR("On") : TR("Off"));
+    shown.label[ROW_VMU_COLORS] = tr("VMU colors");
+    shown.value[ROW_VMU_COLORS] = tr(vmu_color_label(hud.color));
+    for (int i = 0; i < DISPLAY_ROWS; i++) {
+        shown.bar[i] = -1;
+        shown.fixed[i] = 0;
+    }
     return &shown;
 }

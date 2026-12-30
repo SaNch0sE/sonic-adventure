@@ -830,6 +830,17 @@ static void settings_controls_save(const struct controls *c)
             settings_ini_save(vita_settings_path, &now) ? "saved" : "not saved");
 }
 
+/* and what is shown over the game */
+static void settings_hud_save(const struct hud_choice *h)
+{
+    struct port_settings now;
+
+    settings_ini_load(vita_settings_path, &now);
+    now.hud = *h;
+    fprintf(stderr, "settings: %s hud, %s\n", vita_settings_path,
+            settings_ini_save(vita_settings_path, &now) ? "saved" : "not saved");
+}
+
 /* the filter the game starts with: every filter's tuning from the settings file (file is NULL with none: the
  * defaults), even where its filter is Off, then run.txt's filter over it. the panel edits a copy of it. the draw
  * thread makes the offscreen picture at the first picture a filter is on: with Off, nothing */
@@ -1059,6 +1070,8 @@ static int run(SceSize size, void *unused)
         sa1_fast_changed = settings_fast_save;
         port_controls = loaded.controls;
         sa1_controls_changed = settings_controls_save;
+        port_hud = loaded.hud;
+        sa1_hud_changed = settings_hud_save;
     }
     if (filter_drawn) {
         sa1_filter_changed = settings_filter_save;

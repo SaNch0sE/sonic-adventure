@@ -165,23 +165,40 @@ static void read_controls(struct controls *c, const struct parsed *k)
     }
 }
 
+/* one [hud] key. another value leaves the default */
+static void read_hud(struct hud_choice *h, const struct parsed *k)
+{
+    const int on = name_is(k->vs, k->ve, "on"), off = name_is(k->vs, k->ve, "off");
+
+    if (name_is(k->ns, k->ne, "vmu") && (on || off))
+        h->vmu = (signed char)on;
+    else if (name_is(k->ns, k->ne, "chao_stats") && (on || off))
+        h->stats = (signed char)on;
+    else if (name_is(k->ns, k->ne, "vmu_colors"))
+        for (int i = 0; i < VMU_COLORS; i++)
+            if (name_is(k->vs, k->ve, vmu_color_key(i)))
+                h->color = (signed char)i;
+}
+
 int settings_ini_load(const char *path, struct port_settings *out)
 {
     out->wide = out->fast = 0;
     filter_defaults(&out->graphics);
     controls_defaults(&out->controls);
+    hud_defaults(&out->hud);
     size_t len;
     char *buf = slurp(path, &len);
     if (!buf)
         return 0;
-    int sect = 0; /* 1 is [video], 2 is [graphics], 3 is [controls] */
+    int sect = 0; /* 1 is [video], 2 is [graphics], 3 is [controls], 4 is [hud] */
     for (const char *p = buf + bom_len(buf, len), *end = buf + len; p < end;) {
         const char *next = line_end(p, end);
         struct parsed r;
         int kind = classify(p, next, &r);
         if (kind == LINE_SECTION)
             sect = name_is(r.ns, r.ne, "video") ? 1 : name_is(r.ns, r.ne, "graphics") ? 2
-                   : name_is(r.ns, r.ne, "controls") ? 3 : 0;
+                   : name_is(r.ns, r.ne, "controls") ? 3
+                   : name_is(r.ns, r.ne, "hud") ? 4 : 0;
         else if (kind == LINE_KEY && sect == 1 && name_is(r.ns, r.ne, "aspect"))
             out->wide = r.ve - r.vs == 4 && !memcmp(r.vs, "16:9", 4);
         else if (kind == LINE_KEY && sect == 1 && name_is(r.ns, r.ne, "fps"))
@@ -190,6 +207,8 @@ int settings_ini_load(const char *path, struct port_settings *out)
             read_graphics(&out->graphics, &r);
         else if (kind == LINE_KEY && sect == 3)
             read_controls(&out->controls, &r);
+        else if (kind == LINE_KEY && sect == 4)
+            read_hud(&out->hud, &r);
         p = next;
     }
     free(buf);
@@ -305,6 +324,9 @@ static void write_settings(struct text *t, const struct port_settings *s)
     for (int i = 0; i < INPUTS; i++)
         set_key(t, "controls", control_input_key(i), control_button_key(s->controls.to[i]));
     set_key(t, "controls", "camera", control_camera_key(s->controls.camera));
+    set_key(t, "hud", "vmu", s->hud.vmu ? "on" : "off");
+    set_key(t, "hud", "vmu_colors", vmu_color_key(s->hud.color));
+    set_key(t, "hud", "chao_stats", s->hud.stats ? "on" : "off");
 }
 
 int settings_ini_save(const char *path, const struct port_settings *s)

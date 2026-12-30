@@ -6,6 +6,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Weverything"
 #include "../sa1/vmu.c"
+#include "../sa1/hud.c"
 #pragma clang diagnostic pop
 
 static int failures;

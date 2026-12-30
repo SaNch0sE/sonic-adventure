@@ -182,10 +182,10 @@ build/engine/tests/backups: engine/tests/backups.c engine/native/backups.c engin
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/include -Iengine/native -o $@ engine/tests/backups.c -pthread
 
 build/engine/tests/settings_ini: engine/tests/settings_ini.c engine/sa1/settings_ini.c engine/sa1/settings_ini.h engine/sa1/filters.c engine/sa1/filters.h \
-		engine/sa1/controls.c engine/sa1/controls.h $(REPLAY_DEPS)
+		engine/sa1/controls.c engine/sa1/controls.h engine/sa1/hud.c engine/sa1/vmu.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/sa1 -o $@ engine/tests/settings_ini.c engine/sa1/settings_ini.c engine/sa1/filters.c \
-		engine/sa1/controls.c
+		engine/sa1/controls.c engine/sa1/hud.c
 
 build/engine/tests/controls: engine/tests/controls.c engine/sa1/controls.c engine/sa1/controls.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)

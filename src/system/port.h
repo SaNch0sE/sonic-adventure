@@ -44,6 +44,11 @@ extern int port_chosen[TOGGLES];
  * TRUE, and put the pad back where it is FALSE. engine/sa1/camera_pad.c has it,
  * and the Dreamcast none: its pad is the camera's own */
 void port_camera_pad(int on);
+/* each Chao of a garden as it is drawn, where it stands and whether the
+ * player holds it, for the port's page of its numbers
+ * (engine/sa1/chao_stats.c). the Dreamcast has none */
+struct chao;
+void port_chao_seen(const struct chao *chao, const NJS_POINT3 *at, int held);
 /* fade a black curtain over the game in where on is TRUE, and out where it
  * is FALSE. while draw_off is TRUE it falls at once. the readout and the
  * note that names a toggle as it flips show over it */

@@ -49,6 +49,7 @@ static struct port_settings made(int wide)
     s.fast = 0;
     filter_defaults(&s.graphics);
     controls_defaults(&s.controls);
+    hud_defaults(&s.hud);
     return s;
 }
 
@@ -487,6 +488,20 @@ static void controls_round_trip(void)
     CHECK(strstr(got, "circle = A\n") && strstr(got, "right_stick_left = none\n"));
 }
 
+static void hud_round_trip(void)
+{
+    const char *name = "hud_round_trip";
+    struct port_settings s = made(1), back;
+
+    s.hud = (struct hud_choice){.vmu = 1, .color = VMU_NIGHT, .stats = 0};
+    put("[video]\naspect = 4:3\n");
+    CHECK(settings_ini_save(PATH, &s) && settings_ini_load(PATH, &back));
+    CHECK(!memcmp(&s.hud, &back.hud, sizeof s.hud));
+    put("[hud]\nvmu = maybe\nvmu_colors = plaid\nchao_stats = OFF\n");
+    settings_ini_load(PATH, &back);
+    CHECK(back.hud.vmu == 0 && back.hud.color == VMU_LCD && back.hud.stats == 0);
+}
+
 static void controls_bad_values(void)
 {
     const char *name = "controls_bad_values";
@@ -513,7 +528,7 @@ int main(void)
                              graphics_save_new_file, graphics_save_no_trailing_newline,
                              start_no_file_is_defaults, start_file_off_keeps_tunes,
                              start_given_overrides_file,
-                             controls_missing_are_defaults, controls_round_trip, controls_bad_values};
+                             controls_missing_are_defaults, controls_round_trip, hud_round_trip, controls_bad_values};
     for (count = 0; count < (int)(sizeof tests / sizeof *tests); count++)
         tests[count]();
     remove(PATH);
