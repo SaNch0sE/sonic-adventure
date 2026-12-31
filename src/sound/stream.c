@@ -186,6 +186,16 @@ static void stream_step(struct task *task)
     }
 #endif
     if (music_stream != NULL) {
+#ifdef NONMATCHING
+        /* two of the Japanese downloads ask for music 110, one past the last,
+         * so that their own sound is heard. the image finds music_enabled
+         * there, opens no file by it, and the music stops. what other links
+         * place there is no name to open */
+        if (music_request >= MUSIC_COUNT) {
+            ADXT_Stop(music_stream);
+            music_request = -1;
+        }
+#endif
         if (music_request >= 0) {
             ADXT_StartFname(music_stream, music_files[music_request]);
         }
