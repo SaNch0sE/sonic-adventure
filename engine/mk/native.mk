@@ -116,8 +116,9 @@ endif
 # language's letter into a texture's name, so a string can be written.
 # On Windows the game's errno, SHC's word _errno, takes another name, as the
 # UCRT's _errno is a function
+# A char is signed, as SHC and a PC have it. ARM's own isn't, and download.c's sum over a file's chars then came out wrong
 NATIVE_ARCH := $(if $(NATIVE_WINDOWS),--target=x86_64-w64-mingw32)$(if $(NATIVE_VITA),--target=armv7a-none-eabihf \
-	-mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb -fno-short-enums)
+	-mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb -fno-short-enums -fsigned-char)
 # NATIVE_PROFILE, from the environment too, is a profile of the game as it ran on a Vita, by which the compiler lays the
 # Vita's code out: engine/vita/play.profdata, another file, or none where it is set to nothing. record builds what makes
 # one: the program counts what runs, and writes the counts to its folder where a run.txt's vsyncs end it. It links

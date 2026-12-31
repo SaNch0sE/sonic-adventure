@@ -31,6 +31,9 @@ enum { ITEM_STAGE, ITEM_ACT, ITEM_MODEL = 8, ITEM_TEXTURE, ITEM_KIND = 11, ITEM_
 #define MODEL_ROOM 0x2000U
 #define MIRRORS 0x1fffffffU
 
+/* the game adds up the file's bytes as chars, which its compiler takes as signed: so must this machine's */
+_Static_assert((char)-1 < 0, "build with -fsigned-char");
+
 static const char damaged[] = TR("This file is damaged.");
 static const char strange[] = TR("This is no event the game can read.");
 
