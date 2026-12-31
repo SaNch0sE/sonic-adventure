@@ -810,6 +810,22 @@ int32_t buGetDiskFree(int32_t drive, int32_t type)
                                                      : free_blocks(card));
 }
 
+struct native_lent native_lent[NATIVE_LENT];
+int native_lent_count;
+int (*native_card_hides)(const char *name);
+static int lent_at;
+
+static const struct native_lent *lent_named(int32_t drive, const char *name)
+{
+    for (int i = 0; drive == 0 && mounted && i < native_lent_count; i++) {
+        if (!strcmp(native_lent[i].name, name)) {
+            return &native_lent[i];
+        }
+    }
+    return NULL;
+}
+
+/* the card's own files, and then the lent ones */
 static int32_t find_from(char *name)
 {
     uint8_t *entry;
@@ -817,10 +833,18 @@ static int32_t find_from(char *name)
     while ((entry = slot_at(card, found_at))) {
         found_at++;
         if (entry[0]) {
-            memcpy(name, entry + ENTRY_NAME, NAME);
-            name[NAME] = '\0';
-            return BUD_ERR_OK;
+            char own[NAME + 1] = {0};
+
+            memcpy(own, entry + ENTRY_NAME, NAME);
+            if (!native_card_hides || !native_card_hides(own)) {
+                memcpy(name, own, sizeof own);
+                return BUD_ERR_OK;
+            }
         }
+    }
+    if (lent_at < native_lent_count) {
+        strcpy(name, native_lent[lent_at++].name);
+        return BUD_ERR_OK;
     }
     return BUD_ERR_FILE_NOT_FOUND;
 }
@@ -830,7 +854,7 @@ int32_t buFindFirstFile(int32_t drive, char *name)
     if (drive != 0 || !mounted) {
         return BUD_ERR_NO_DISK;
     }
-    found_at = 0;
+    found_at = lent_at = 0;
     return find_from(name);
 }
 
@@ -858,8 +882,12 @@ int32_t buFindExecFile(int32_t drive, char *name)
 
 int32_t buGetFileSize(int32_t drive, const char *name)
 {
+    const struct native_lent *lent = lent_named(drive, name);
     uint8_t *entry = drive == 0 && mounted ? entry_named(card, name) : NULL;
 
+    if (lent) {
+        return (int32_t)lent->blocks;
+    }
     return entry ? half(entry + ENTRY_BLOCKS) : BUD_ERR_FILE_NOT_FOUND;
 }
 
@@ -870,7 +898,7 @@ int32_t buIsExistFile(int32_t drive, const char *name)
     if (drive != 0 || !mounted) {
         return BUD_ERR_NO_DISK;
     }
-    return entry_named(card, name) ? BUD_ERR_OK : BUD_ERR_FILE_NOT_FOUND;
+    return lent_named(drive, name) || entry_named(card, name) ? BUD_ERR_OK : BUD_ERR_FILE_NOT_FOUND;
 }
 
 /* read name's blocks into buffer from its block first on, at most blocks of
@@ -879,9 +907,17 @@ static int32_t load_file(int32_t drive, int32_t op, const char *name,
                          void *buffer, uint32_t first, uint32_t blocks)
 {
     uint8_t *entry = drive == 0 && mounted ? entry_named(card, name) : NULL;
+    const struct native_lent *lent = lent_named(drive, name);
     uint8_t *to = buffer;
     uint32_t block;
 
+    if (lent) {
+        if (first < lent->blocks) {
+            blocks = blocks < lent->blocks - first ? blocks : lent->blocks - first;
+            memcpy(to, lent->file + first * BLOCK, blocks * BLOCK);
+        }
+        return done(drive, op, BUD_ERR_OK);
+    }
     if (!entry) {
         return done(drive, op, BUD_ERR_FILE_NOT_FOUND);
     }

@@ -73,8 +73,8 @@ tools/SHA256SUMS sums, as the movies' decoder comes: none comes unpinned.
 
 The slice's C reaches the host's system, Linux's, Windows' or the Vita's, in
 the files RUNNER names alone: the runner's, runner.c, threads.c, gdfs.c and
-symbols.c; the memory card's, card.c and backups.c, which flush a save to its
-disk and list the kept ones; mirrors.c and spare.c, which the Vita's build
+symbols.c; the memory card's, card.c, backups.c and folder.c, which flush a save to its
+disk and list the kept ones and the player's downloads; mirrors.c and spare.c, which the Vita's build
 leaves out for its own; and the Vita's disc.c and image.c, which look for the
 dump's files and read ahead in a thread; and the VMU's skin_list.c, which
 lists the player's skins. The rest of engine/native/,
@@ -201,7 +201,7 @@ SLICE = sorted(p for d in (*HOST, *ADAPTER) for p in (ROOT / d).glob('*.c'))
 # each C source and header under the slice's directory, whatever its row
 # gives it, which names none of FEATURES
 HOST_FILES = sorted(p for d in HOST for p in (ROOT / d).rglob('*') if p.suffix in ('.c', '.h'))
-RUNNER = {f'engine/native/{name}.c' for name in ('runner', 'threads', 'gdfs', 'symbols', 'card', 'backups', 'mirrors',
+RUNNER = {f'engine/native/{name}.c' for name in ('runner', 'threads', 'gdfs', 'symbols', 'card', 'backups', 'folder', 'mirrors',
                                                'spare')} | {f'engine/vita/{name}.c' for name in ('runner', 'disc', 'image')} | \
     {'engine/vmu/skin_list.c'}
 HOST_SYSTEM = re.compile(r'windows\.h|sys/.*|ucontext\.h|signal\.h|unistd\.h|dirent\.h|elf\.h|link\.h|fcntl\.h|'

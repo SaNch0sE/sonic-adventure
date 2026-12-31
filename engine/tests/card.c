@@ -184,6 +184,38 @@ static void cases(int argc, char **argv)
         }
     }
 
+    /* lent files: found after the card's own, read by blocks, and first where the card has one of the name. the card's image
+     * doesn't change */
+    {
+        static uint8_t event[3 * 512], got[4 * 512], before[CARD_BYTES];
+        char name[16];
+        int count = 0, seen = 0;
+
+        two_saves();
+        for (size_t i = 0; i < sizeof event; i++) {
+            event[i] = (uint8_t)(i / 512 + 1);
+        }
+        memcpy(before, native_card_image(), sizeof before);
+        CHECK(buIsExistFile(0, "LENT_FILE_12") == BUD_ERR_FILE_NOT_FOUND);
+        native_lent[0] = (struct native_lent){"LENT_FILE_12", event, 3};
+        native_lent[1] = (struct native_lent){"SAVE", event, 1};
+        native_lent_count = 2;
+        for (int32_t found = buFindFirstFile(0, name); found >= 0; found = buFindNextFile(0, name)) {
+            count++;
+            seen += !strcmp(name, "LENT_FILE_12");
+        }
+        CHECK(count >= 3 && seen == 1);
+        CHECK(buIsExistFile(0, "LENT_FILE_12") == BUD_ERR_OK && buGetFileSize(0, "LENT_FILE_12") == 3);
+        memset(got, 9, sizeof got);
+        CHECK(buLoadFile(0, "LENT_FILE_12", got, 9) == BUD_ERR_OK && !memcmp(got, event, sizeof event) && got[3 * 512] == 9);
+        CHECK(buLoadFileEx(0, "LENT_FILE_12", got, 2, 1) == BUD_ERR_OK && got[0] == 3 && got[512] == 2);
+        CHECK(buLoadFileEx(0, "LENT_FILE_12", got, 3, 1) == BUD_ERR_OK && got[0] == 3);
+        CHECK(buGetFileSize(0, "SAVE") == 1 && buIsExistFile(1, "LENT_FILE_12") != BUD_ERR_OK);
+        CHECK(!memcmp(before, native_card_image(), sizeof before));
+        native_lent_count = 0;
+        CHECK(buGetFileSize(0, "SAVE") == SAVE_BLOCKS && buIsExistFile(0, "LENT_FILE_12") == BUD_ERR_FILE_NOT_FOUND);
+    }
+
     /* a write that fails on the spare thread is told by the next save, and a disk that takes files again by the one
      * after. a folder in the new file's place stands for the full disk */
     two_saves();

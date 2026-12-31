@@ -363,6 +363,26 @@ extern int native_card_spare;
 /* wait for the change being written, if any */
 void native_card_wait(void);
 
+/* the files in folder, which lies beside the card's file, whose names end in ending in any case: how many, by name, at
+ * most most. a longer name than NATIVE_FILE holds is left out */
+#define NATIVE_FILE 64
+int native_folder(const char *folder, const char *ending, char names[][NATIVE_FILE], int most);
+/* one of them whole, for the caller to free, or null where it can't be read or has more than most bytes */
+uint8_t *native_folder_read(const char *folder, const char *file, uint32_t most, uint32_t *length);
+
+/* files the game finds on the card that don't lie there: the player's downloads. they are only read, take no blocks and
+ * come before a card's own of the same name. whoever lends them keeps their bytes while they are lent */
+#define NATIVE_LENT 16
+struct native_lent {
+    char name[13];
+    const uint8_t *file;
+    uint32_t blocks;
+};
+extern struct native_lent native_lent[NATIVE_LENT];
+extern int native_lent_count;
+/* 1 for a file of the card's own that the game mustn't find now. null: none */
+extern int (*native_card_hides)(const char *name);
+
 /* the player's backups of the card: whole copies of its file in the folder
  * saves beside it, each named by its date and time and then the player's name
  * for it. the list also has the card before the last change, which card.c
