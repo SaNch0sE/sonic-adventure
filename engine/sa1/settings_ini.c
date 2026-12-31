@@ -211,23 +211,16 @@ static void read_hud(struct hud_choice *h, const struct parsed *k)
         h->y = (int16_t)number;
 }
 
-/* one [downloads] key: the event's file, and the voices that are on, with spaces or commas between them */
+/* one [downloads] key: the event's file, and the menus' voice */
 static void read_downloads(struct downloads_choice *d, const struct parsed *k)
 {
     if (name_is(k->ns, k->ne, "event") && k->ve > k->vs && k->ve - k->vs < DOWNLOAD_NAME) {
         memset(d->event, 0, sizeof d->event);
         memcpy(d->event, k->vs, (size_t)(k->ve - k->vs));
-    } else if (name_is(k->ns, k->ne, "voices")) {
-        d->voices = 0;
-        for (const char *p = k->vs; p < k->ve;) {
-            const char *from = p;
-            while (p < k->ve && !is_blank(*p) && *p != ',')
-                p++;
-            for (int i = 0; i < DOWNLOAD_VOICES; i++)
-                if (name_is(from, p, download_voice_key(i)))
-                    d->voices |= 1U << i;
-            p += p < k->ve;
-        }
+    } else if (name_is(k->ns, k->ne, "voice")) {
+        for (int i = 0; i < DOWNLOAD_VOICES; i++)
+            if (name_is(k->vs, k->ve, download_voice_key(i)))
+                d->voice = i;
     }
 }
 
@@ -400,14 +393,10 @@ static void write_settings(struct text *t, const struct port_settings *s)
     set_auto(t, "vmu_y", s->hud.zoom, s->hud.y);
     /* a file whose player never had a download needs no lines for them */
     struct downloads_choice none;
-    char on[128] = "";
     downloads_defaults(&none);
-    for (int i = 0; i < DOWNLOAD_VOICES; i++)
-        if (s->downloads.voices >> i & 1)
-            snprintf(on + strlen(on), sizeof on - strlen(on), "%s%s", *on ? " " : "", download_voice_key(i));
     if (memcmp(&s->downloads, &none, sizeof none) || (t->p && strstr(t->p, "[downloads]"))) {
         set_key(t, "downloads", "event", s->downloads.event);
-        set_key(t, "downloads", "voices", *on ? on : "off");
+        set_key(t, "downloads", "voice", download_voice_key(s->downloads.voice));
     }
 }
 

@@ -50,6 +50,7 @@ static struct port_settings made(int wide)
     filter_defaults(&s.graphics);
     controls_defaults(&s.controls);
     hud_defaults(&s.hud);
+    downloads_defaults(&s.downloads);
     return s;
 }
 
@@ -518,16 +519,16 @@ static void downloads_round_trip(void)
     slurp_back();
     CHECK(!strstr(got, "downloads")); /* who has none reads of none */
     strcpy(s.downloads.event, "My event 2");
-    s.downloads.voices = 1 | 1 << 8;
+    s.downloads.voice = DOWNLOAD_VOICE_RANDOM;
     CHECK(settings_ini_save(PATH, &s) && settings_ini_load(PATH, &back) && !memcmp(&s.downloads, &back.downloads, sizeof s.downloads));
     slurp_back();
-    CHECK(strstr(got, "[downloads]\nevent = My event 2\nvoices = sonic all\n"));
+    CHECK(strstr(got, "[downloads]\nevent = My event 2\nvoice = random\n"));
     downloads_defaults(&s.downloads);
     CHECK(settings_ini_save(PATH, &s) && settings_ini_load(PATH, &back) && !memcmp(&s.downloads, &back.downloads, sizeof s.downloads));
     slurp_back();
-    CHECK(strstr(got, "event = off\nvoices = off\n"));
-    put("[downloads]\nvoices = Amy,big ,, nobody  tikal\nevent =\n");
-    CHECK(settings_ini_load(PATH, &back) && back.downloads.voices == (1 << 3 | 1 << 5 | 1 << 7) && !strcmp(back.downloads.event, "off"));
+    CHECK(strstr(got, "event = off\nvoice = off\n"));
+    put("[downloads]\nvoice = Amy\nvoice = nobody\nevent =\n");
+    CHECK(settings_ini_load(PATH, &back) && back.downloads.voice == 4 && !strcmp(back.downloads.event, "off"));
 }
 
 static void controls_bad_values(void)

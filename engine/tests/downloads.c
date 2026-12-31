@@ -115,14 +115,14 @@ static void note(const char *name, const char *on_card)
     memcpy(vmi + VMI_NAME, on_card, strlen(on_card));
     file(name, vmi, sizeof vmi);
 }
-static struct downloads_choice choice(const char *event, uint32_t voices)
+static struct downloads_choice choice(const char *event, int voice)
 {
     struct downloads_choice c;
 
     downloads_defaults(&c);
     memset(c.event, 0, sizeof c.event);
     strcpy(c.event, event);
-    c.voices = voices;
+    c.voice = voice;
     return c;
 }
 
@@ -138,7 +138,7 @@ static void folder(const char *dir)
     mkdir(dir, 0777);
     snprintf(card, sizeof card, "%s/card.bin", dir);
     in = downloads_look(); /* no folder */
-    CHECK(!in->events && !in->voices && !in->trouble[0]);
+    CHECK(!in->events && in->voices == 1 && !in->trouble[0]);
     snprintf(path, sizeof path, "%s/dlc", dir);
     mkdir(path, 0777);
     CHECK(!downloads_look()->events);
@@ -149,23 +149,34 @@ static void folder(const char *dir)
     file("Second.vms", other, MADE), note("Second.VMI", "SONICADV_501"); /* another of its number */
     file("Early.VMS", event, MADE), note("Early.VMI", "SONICADV_003");
     file("Amy.VMS", other, 1024), note("Amy.VMI", "SONICADV_V14");
-    file("Old.VMS", other, 1024), note("Old.VMI", "SONICADV_V09"); /* Japan's all */
+    file("Old.VMS", other, 1024), note("Old.VMI", "SONICADV_V02"); /* Japan's Tails */
     in = downloads_look();
-    CHECK(in->events == 3 && in->voices == (1U << 3 | 1U << 8) && !in->trouble[0]);
+    CHECK(in->events == 3 && in->voices == (1U | 1U << 2 | 1U << 4 | 1U << DOWNLOAD_VOICE_RANDOM) && !in->trouble[0]);
     CHECK(!strcmp(in->event[0].label, "Famitsu") && !strcmp(in->event[0].name, "SONICADV_003") && in->event[0].number == 3);
     CHECK(!strcmp(in->event[2].file, "Second") && in->event[2].players == (1 | 1 << 4));
     c = choice("off", 0);
     downloads_use(&c);
-    CHECK(!native_lent_count && !native_card_hides && downloads_event_at(in, &c) == -1);
-    c = choice("second", 1U << 8 | 1U << 2);
+    CHECK(!native_lent_count && !native_card_hides("SONICADV_511") && downloads_event_at(in, &c) == -1);
+    c = choice("second", 2);
     downloads_use(&c);
-    CHECK(native_lent_count == 2 && !strcmp(native_lent[0].name, REGION > REGION_JAPAN ? "SONICADV_V19" : "SONICADV_V09"));
+    CHECK(native_lent_count == 2 && !strcmp(native_lent[0].name, REGION > REGION_JAPAN ? "SONICADV_V12" : "SONICADV_V02"));
     CHECK(!strcmp(native_lent[1].name, "SONICADV_501") && native_lent[1].blocks > MADE / 512 && native_lent[1].file);
     CHECK(native_card_hides && native_card_hides("SONICADV_511") && !native_card_hides("SONICADV_INT") &&
-          !native_card_hides("SONICADV_V14") && !native_card_hides("SONICADV_ALF") && !native_card_hides("SONICADV_H03"));
-    c = choice("gone", 0);
+          native_card_hides("SONICADV_V14") && !native_card_hides("SONICADV_ALF") && !native_card_hides("SONICADV_H03"));
+    c = choice("gone", 6); /* no file of either */
     downloads_use(&c);
-    CHECK(!native_lent_count && !native_card_hides);
+    CHECK(!native_lent_count && downloads_voice_of(in, &c) == DOWNLOAD_VOICE_OFF);
+    CHECK(!native_card_hides("SONICADV_511") && !native_card_hides("SONICADV_V14")); /* the card's own stay */
+    c = choice("off", DOWNLOAD_VOICE_RANDOM);
+    downloads_use(&c);
+    CHECK(native_lent_count == 2 && !native_card_hides("SONICADV_511"));
+    file("All.VMS", other, 1024), note("All.VMI", "SONICADV_V19"); /* one file for all who speak */
+    downloads_use(&c);
+    CHECK(native_lent_count == 8 && downloads_look()->voices == (1U << DOWNLOAD_VOICES) - 1);
+    file("All.VMS", NULL, 0), file("Amy.VMS", NULL, 0);
+    c = choice("off", DOWNLOAD_VOICE_RANDOM); /* no choice at random among one */
+    downloads_use(&c);
+    CHECK(!native_lent_count && downloads_look()->voices == (1U | 1U << 2));
     file("NoNote.VMS", event, MADE);
     in = downloads_look();
     CHECK(in->events == 3 && !strcmp(in->trouble, "NoNote.VMS: Its .VMI file is missing."));

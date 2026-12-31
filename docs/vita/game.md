@@ -69,7 +69,7 @@ The attract demos are recordings of button presses, not of positions. They only 
 
 ## Downloads
 
-Sega's events are files on the memory card, named `SONICADV_` and three hex digits. As each act starts, [`download.c`](../../src/object/download.c) looks for the highest number and reads that one file: objects to put in the act, texts, textures, a model, sometimes sounds. So one event works at a time, and a change needs no restart. The menus' voices are files too, `SONICADV_V11` to `V19`, of which only the names count.
+Sega's events are files on the memory card, named `SONICADV_` and three hex digits. As each act starts, [`download.c`](../../src/object/download.c) looks for the highest number and reads that one file: objects to put in the act, texts, textures, a model, sometimes sounds. So one event works at a time, and a change needs no restart. The menus' voices are files too, `SONICADV_V11` to `V19`, of which only the names count: the game picks one of those it finds.
 
 The port shows such files to the game as if they lay on the card ([`card.c`](../../engine/native/card.c)'s lent files), so they take none of its 200 blocks and the save's file stays as it is. [`downloads.c`](../../engine/sa1/downloads.c) reads the player's folder and keeps the choice.
 

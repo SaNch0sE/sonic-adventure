@@ -2131,8 +2131,8 @@ static void row_value(const char *value, int x, int y, int at, unsigned color)
 /* the Display and Debug tabs, and the panel without tabs: the box in the middle, taller past two rows */
 static void display_box(const struct panel_view *view)
 {
-    const int step = view->rows > 7 ? 30 : 36, notes = view->page == PAGE_DOWNLOADS ? 60 : 0;
-    const int height = BOX_H + (view->rows > 2 ? (view->rows - 2) * step : 0) + notes;
+    const int notes = view->page == PAGE_DOWNLOADS ? 60 : 0;
+    const int height = BOX_H + (view->rows > 2 ? (view->rows - 2) * 36 : 0) + notes;
     const float left = (SCREEN_W - BOX_W) / 2.0F, top = (SCREEN_H - height) / 2.0F;
 
     vita2d_draw_rectangle(left, top, BOX_W, height, 0xe6000000U); /* black, 90% */
@@ -2141,7 +2141,7 @@ static void display_box(const struct panel_view *view)
         tab_bar(view, (int)(left + BOX_W) - 28, (int)top + 44, BOX_W - 200, 1);
     }
     for (int i = 0; i < view->rows && i < PANEL_ROWS; i++) {
-        const int y = (int)top + 100 + i * step;
+        const int y = (int)top + 100 + i * 36;
         const int at = i == view->cursor;
         const unsigned color = at ? 0xff40d0ffU : 0xffc0c0c0U; /* yellow on the cursor's row */
 

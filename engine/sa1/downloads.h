@@ -1,18 +1,22 @@
 /* the player's downloads: the files of the folder dlc beside the card, of which the chosen are lent to the game
  * (native.h's native_lent). a download is a .VMS and the .VMI of the same name. the game takes one event at a time and any
- * number of menu voices. it looks for an event as each act starts, and for the voices as the menus open */
+ * number of menu voices, of which it picks one each time. it looks for an event as each act starts, and for the voices as a
+ * save file is chosen */
 #ifndef SA1_DOWNLOADS_H
 #define SA1_DOWNLOADS_H
 
 #include <stdint.h>
 
 #define DOWNLOAD_EVENTS 48
-#define DOWNLOAD_VOICES 9 /* one for each of the eight who speak, and all of them */
+/* the menus' voice: none of the downloads', one of the eight who speak, or another each time */
+#define DOWNLOAD_VOICES 10
+#define DOWNLOAD_VOICE_OFF 0
+#define DOWNLOAD_VOICE_RANDOM 9
 #define DOWNLOAD_NAME 64
 
 struct downloads_choice {
     char event[DOWNLOAD_NAME]; /* its file's name without .VMS, or "off" */
-    uint32_t voices; /* a bit each */
+    int voice;
 };
 struct download_event {
     char file[DOWNLOAD_NAME]; /* without .VMS */
@@ -26,7 +30,7 @@ struct download_event {
 struct downloads {
     int events;
     struct download_event event[DOWNLOAD_EVENTS];
-    uint32_t voices; /* those whose files are there */
+    uint32_t voices; /* a bit for each choice there is: those whose files are there, and random with two of them */
     char trouble[160]; /* a file that can't be used, and why, or empty */
 };
 
@@ -41,6 +45,8 @@ const char *download_voice_label(int voice);
 const struct downloads *downloads_look(void);
 /* where the choice stands in the list, or -1: off, or no such file */
 int downloads_event_at(const struct downloads *list, const struct downloads_choice *choice);
+/* the voice the choice gives with these files: off where its own isn't there */
+int downloads_voice_of(const struct downloads *list, const struct downloads_choice *choice);
 /* lend the game what the choice names, and no more what it had. a file that isn't there or is wrong is left out */
 void downloads_use(const struct downloads_choice *choice);
 

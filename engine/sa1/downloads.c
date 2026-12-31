@@ -16,6 +16,8 @@
 #define VMI_BYTES 108
 #define VMI_NAME 0x58
 #define NAME_START "SONICADV_"
+#define ALL_VOICES 9
+#define EACH_VOICE 0x1feU
 
 struct downloads_choice port_downloads = {.event = "off"};
 void (*sa1_downloads_changed)(const struct downloads_choice *choice);
@@ -54,16 +56,17 @@ static int event_number(const char *name)
     return number;
 }
 
-/* a menu voice's place, where it is one: V01 to V09 in Japan, and V11 to V19 elsewhere, are the same nine. -1 else */
+/* a menu voice's number, 1 to 9, where it is one: V01 to V09 in Japan, and V11 to V19 elsewhere, are the same. the ninth
+ * stands for all eight. 0 else */
 static int voice_of(const char *name)
 {
     const char *v = name + strlen(NAME_START);
 
     if (strncmp(name, NAME_START, strlen(NAME_START)) || strlen(name) != 12 || v[0] != 'V' || (v[1] != '0' && v[1] != '1') ||
         v[2] < '1' || v[2] > '9') {
-        return -1;
+        return 0;
     }
-    return v[2] - '1';
+    return v[2] - '0';
 }
 
 /* the card's name of the download file, by the .VMI beside it: 0 where there is none */
@@ -129,8 +132,8 @@ static void look_at(const char *file, char vmi[][NATIVE_FILE], int count)
         trouble(file, TR("Its .VMI file is missing."));
         return;
     }
-    if (voice_of(name) >= 0) {
-        list.voices |= 1U << voice_of(name);
+    if (voice_of(name)) {
+        list.voices |= voice_of(name) == ALL_VOICES ? EACH_VOICE : 1U << voice_of(name);
         return;
     }
     if ((event.number = event_number(name)) < 0) {
@@ -175,6 +178,10 @@ const struct downloads *downloads_look(void)
     for (int i = 0; i < files; i++) {
         look_at(vms[i], vmi, notes);
     }
+    if (list.voices & (list.voices - 1)) {
+        list.voices |= 1U << DOWNLOAD_VOICE_RANDOM;
+    }
+    list.voices |= 1U << DOWNLOAD_VOICE_OFF;
     qsort(list.event, (size_t)list.events, sizeof *list.event, by_number);
     return &list;
 }
@@ -189,10 +196,16 @@ int downloads_event_at(const struct downloads *in, const struct downloads_choice
     return -1;
 }
 
-/* an event of the card's own gives way to the chosen one, as the game takes the highest number */
+int downloads_voice_of(const struct downloads *in, const struct downloads_choice *choice)
+{
+    return in->voices >> choice->voice & 1 ? choice->voice : DOWNLOAD_VOICE_OFF;
+}
+
+/* an event of the card's own gives way to the chosen one, as the game takes the highest number, and a voice to a chosen one */
+static int event_chosen, voice_chosen;
 static int hidden(const char *name)
 {
-    return event_number(name) >= 0;
+    return (event_chosen && event_number(name) >= 0) || (voice_chosen && voice_of(name));
 }
 
 void downloads_use(const struct downloads_choice *choice)
@@ -200,22 +213,25 @@ void downloads_use(const struct downloads_choice *choice)
     static uint8_t *event; /* the chosen one's file, ready for the game */
     static const uint8_t voice[DOWNLOAD_BLOCK];
     const struct downloads *in;
-    int at;
+    int at, spoken;
 
     native_lent_count = 0;
-    native_card_hides = NULL;
+    native_card_hides = hidden;
+    event_chosen = voice_chosen = 0;
     free(event);
     event = NULL;
-    if (!strcmp(choice->event, "off") && !choice->voices) {
+    if (!strcmp(choice->event, "off") && !choice->voice) {
         return; /* most players have none, and wait for no folder */
     }
     in = downloads_look();
-    for (int i = 0; i < DOWNLOAD_VOICES; i++) {
-        if (in->voices & choice->voices & 1U << i) {
+    spoken = downloads_voice_of(in, choice);
+    voice_chosen = spoken != DOWNLOAD_VOICE_OFF;
+    for (int i = 1; i <= 8; i++) {
+        if (i == spoken || (spoken == DOWNLOAD_VOICE_RANDOM && in->voices >> i & 1)) {
             /* the game asks only whether it is there */
             struct native_lent *lent = &native_lent[native_lent_count++];
 
-            snprintf(lent->name, sizeof lent->name, NAME_START "V%d%d", REGION > REGION_JAPAN, i + 1);
+            snprintf(lent->name, sizeof lent->name, NAME_START "V%d%d", REGION > REGION_JAPAN, i);
             lent->file = voice;
             lent->blocks = 1;
         }
@@ -232,9 +248,10 @@ void downloads_use(const struct downloads_choice *choice)
             strcpy(lent->name, in->event[at].name);
             lent->file = event;
             lent->blocks = ready / DOWNLOAD_BLOCK;
-            native_card_hides = hidden;
+            event_chosen = 1;
         }
         free(bytes);
     }
-    fprintf(stderr, "downloads: event %s, %d files lent\n", at >= 0 ? in->event[at].file : "off", native_lent_count);
+    fprintf(stderr, "downloads: event %s, voice %s, %d files lent\n", at >= 0 ? in->event[at].file : "off",
+            download_voice_key(spoken), native_lent_count);
 }

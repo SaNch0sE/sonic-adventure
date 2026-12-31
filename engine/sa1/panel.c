@@ -59,11 +59,10 @@ static int paused;
 static int aspect, aspect_at_open;
 static int fast, fast_at_open;
 static struct hud_choice hud; /* a copy of port_hud */
-/* the DLC tab's copy of port_downloads, the files there are, and the voices with a row, under the event's */
+/* the DLC tab's copy of port_downloads, and the files there are */
+enum { ROW_EVENT, ROW_VOICE, DOWNLOADS_ROWS };
 static struct downloads_choice chosen;
 static const struct downloads *found;
-static int voice_row[DOWNLOAD_VOICES], voice_rows;
-_Static_assert(1 + DOWNLOAD_VOICES <= PANEL_ROWS, "the DLC tab has too many rows");
 /* while the VMU's screen is placed: what it was before, and where the finger holds it from its middle */
 static struct hud_choice before_placing;
 static int touching, grip_x, grip_y;
@@ -86,7 +85,7 @@ static struct panel_view shown = {
     .page = PAGE_DISPLAY,
     .rows = DISPLAY_ROWS,
     .label = {"Aspect ratio", "Frame rate"},
-    .bar = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
+    .bar = {-1, -1, -1, -1, -1, -1, -1, -1},
     .graphics = &work,
     .controls = &mapping,
     .hint = "Left/Right: change   Circle/Select: close",
@@ -135,7 +134,7 @@ static void lay_out(void)
                  : shown.page == PAGE_CONTROLS ? CONTROLS_ROWS
                  : shown.page == PAGE_SAVES ? 1
                  : shown.page == PAGE_VMU ? VMU_ROWS
-                 : shown.page == PAGE_DOWNLOADS ? 1 + voice_rows
+                 : shown.page == PAGE_DOWNLOADS ? DOWNLOADS_ROWS
                                           : DISPLAY_ROWS;
     shown.hud = shown.page == PAGE_VMU ? &hud : NULL;
     shown.note[0] = shown.note[1] = NULL;
@@ -204,13 +203,7 @@ static void open_panel(void)
         pages[shown.tabs++] = PAGE_VMU;
         chosen = port_downloads;
         found = downloads_look();
-        voice_rows = 0;
-        for (int i = 0; i < DOWNLOAD_VOICES; i++) {
-            if (found->voices >> i & 1) {
-                voice_row[voice_rows++] = i;
-            }
-        }
-        if (found->events || voice_rows || found->trouble[0]) {
+        if (found->events || found->voices > 1 || found->trouble[0]) {
             shown.tab_name[shown.tabs] = "DLC";
             pages[shown.tabs++] = PAGE_DOWNLOADS;
         }
@@ -320,11 +313,14 @@ static void keep_downloads(void)
     }
 }
 
-/* Left and Right: the event before or after, with Off ahead of the first, or a voice on and off */
+/* Left and Right: the event before or after, with Off ahead of the first, or the voice, of those there are */
 static void downloads_change(int step)
 {
-    if (shown.cursor) {
-        chosen.voices ^= 1U << voice_row[shown.cursor - 1];
+    if (shown.cursor == ROW_VOICE) {
+        chosen.voice = downloads_voice_of(found, &chosen);
+        do {
+            chosen.voice = (chosen.voice + DOWNLOAD_VOICES + step) % DOWNLOAD_VOICES;
+        } while (!(found->voices >> chosen.voice & 1));
         return;
     }
     const int at = (downloads_event_at(found, &chosen) + 1 + found->events + 1 + step) % (found->events + 1);
@@ -726,7 +722,7 @@ static void vmu_view(void)
 static void downloads_view(void)
 {
     static const char *const players[] = {"Sonic", "Tails", "Knuckles", "E-102", "Amy", "Big"};
-    static char labels[DOWNLOAD_VOICES][64], about[160];
+    static char about[160];
     const int at = downloads_event_at(found, &chosen);
     int all = 1, some = 0;
 
@@ -734,17 +730,16 @@ static void downloads_view(void)
         shown.bar[i] = -1;
         shown.fixed[i] = 0;
     }
-    shown.label[0] = tr("Event");
-    shown.value[0] = at < 0 ? tr("Off") : found->event[at].label;
-    shown.fixed[0] = !found->events;
-    for (int i = 0; i < voice_rows; i++) {
-        snprintf(labels[i], sizeof labels[i], "%s: %s", tr("Menu voice"), tr(download_voice_label(voice_row[i])));
-        shown.label[1 + i] = labels[i];
-        shown.value[1 + i] = tr(chosen.voices >> voice_row[i] & 1 ? TR("On") : TR("Off"));
-    }
+    shown.label[ROW_EVENT] = tr("Event");
+    shown.value[ROW_EVENT] = at < 0 ? tr("Off") : found->event[at].label;
+    shown.fixed[ROW_EVENT] = !found->events;
+    shown.label[ROW_VOICE] = tr("Menu voice");
+    shown.value[ROW_VOICE] = tr(download_voice_label(downloads_voice_of(found, &chosen)));
+    shown.fixed[ROW_VOICE] = found->voices == 1;
     shown.note[0] = shown.note[1] = NULL;
-    if (shown.cursor) {
-        shown.note[0] = tr("The menus use one of the voices that are on, another each time.");
+    if (shown.cursor == ROW_VOICE) {
+        shown.note[0] = tr("Who speaks in the menus. Random is another each time.");
+        shown.note[1] = tr("A change starts when you next choose a save file.");
     } else {
         about[0] = '\0';
         for (int i = 0; at >= 0 && i < 6; i++) {

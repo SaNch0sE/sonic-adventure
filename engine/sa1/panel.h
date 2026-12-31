@@ -32,7 +32,7 @@
 
 /* the vsyncs the game runs between its pause and the panel's opening */
 #define PANEL_PAUSE_VSYNCS 30
-#define PANEL_ROWS 10
+#define PANEL_ROWS 8
 #define PANEL_TABS 7
 
 enum panel_page { PAGE_DEBUG, PAGE_DISPLAY, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_VMU, PAGE_DOWNLOADS, PAGE_SAVES };

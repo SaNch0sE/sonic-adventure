@@ -170,8 +170,8 @@ writes and you can also edit by hand:
 
     [downloads]
     event = off          ; an event's file in dlc/ without .VMS, or off
-    voices = sonic tails ; sonic, tails, knuckles, amy, gamma, big, eggman,
-                         ; tikal, all, or off
+    voice = random       ; sonic, tails, knuckles, amy, gamma, big, eggman,
+                         ; tikal, random, or off
 
     [graphics]
     filter = slot-mask   ; off, trinitron, slot-mask, shadow-mask or sharp
@@ -262,11 +262,11 @@ for example from an old memory card or a fan archive:
 1. Make the folder `ux0:data/sonicadventure/dlc/` and put them there. A download
    is two files of the same name, a `.VMI` and a `.VMS`: keep them together.
 2. Press **Select**. The settings now have a **DLC** tab.
-3. Choose an **Event**, and turn on the **Menu voices** you like.
+3. Choose an **Event** and a **Menu voice**.
 
-The game takes one event at a time, and any number of voices. No restart is
-needed: an event starts in the next area or stage you enter, and the menus use
-another of your voices each time. The tab tells who an event is for, as some
+The game takes one event at a time. No restart is needed: it starts in the next
+area or stage you enter. The menu voice is one character's, or **Random** for
+another of yours each time, and changes when you next choose a save file. The tab tells who an event is for, as some
 are for one character. A file that is damaged, or isn't for this game, is named
 in red and left alone.
 
