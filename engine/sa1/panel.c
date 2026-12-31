@@ -17,6 +17,7 @@
 #include "controls.h"
 #include "vmu.h"
 #include "debug.h"
+#include "downloads.h"
 #include "filters.h"
 #include "native.h"
 #include "panel.h"
@@ -58,6 +59,11 @@ static int paused;
 static int aspect, aspect_at_open;
 static int fast, fast_at_open;
 static struct hud_choice hud; /* a copy of port_hud */
+/* the DLC tab's copy of port_downloads, the files there are, and the voices with a row, under the event's */
+static struct downloads_choice chosen;
+static const struct downloads *found;
+static int voice_row[DOWNLOAD_VOICES], voice_rows;
+_Static_assert(1 + DOWNLOAD_VOICES <= PANEL_ROWS, "the DLC tab has too many rows");
 /* while the VMU's screen is placed: what it was before, and where the finger holds it from its middle */
 static struct hud_choice before_placing;
 static int touching, grip_x, grip_y;
@@ -80,7 +86,7 @@ static struct panel_view shown = {
     .page = PAGE_DISPLAY,
     .rows = DISPLAY_ROWS,
     .label = {"Aspect ratio", "Frame rate"},
-    .bar = {-1, -1, -1, -1, -1, -1, -1, -1},
+    .bar = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
     .graphics = &work,
     .controls = &mapping,
     .hint = "Left/Right: change   Circle/Select: close",
@@ -129,8 +135,10 @@ static void lay_out(void)
                  : shown.page == PAGE_CONTROLS ? CONTROLS_ROWS
                  : shown.page == PAGE_SAVES ? 1
                  : shown.page == PAGE_VMU ? VMU_ROWS
+                 : shown.page == PAGE_DOWNLOADS ? 1 + voice_rows
                                           : DISPLAY_ROWS;
     shown.hud = shown.page == PAGE_VMU ? &hud : NULL;
+    shown.note[0] = shown.note[1] = NULL;
     if (shown.cursor >= shown.rows) {
         shown.cursor = shown.rows - 1;
     }
@@ -155,7 +163,7 @@ static void close_panel(void);
 
 static void switch_tab(int tab)
 {
-    static const char *const names[] = {"debug", "display", "graphics", "controls", "vmu", "saves"};
+    static const char *const names[] = {"debug", "display", "graphics", "controls", "vmu", "downloads", "saves"};
 
     if (tab < 0 || tab >= shown.tabs) {
         return;
@@ -194,6 +202,18 @@ static void open_panel(void)
         pages[shown.tabs++] = PAGE_CONTROLS;
         shown.tab_name[shown.tabs] = "VMU";
         pages[shown.tabs++] = PAGE_VMU;
+        chosen = port_downloads;
+        found = downloads_look();
+        voice_rows = 0;
+        for (int i = 0; i < DOWNLOAD_VOICES; i++) {
+            if (found->voices >> i & 1) {
+                voice_row[voice_rows++] = i;
+            }
+        }
+        if (found->events || voice_rows || found->trouble[0]) {
+            shown.tab_name[shown.tabs] = "DLC";
+            pages[shown.tabs++] = PAGE_DOWNLOADS;
+        }
         if (native_card_path()) {
             shown.tab_name[shown.tabs] = tr("Saves");
             pages[shown.tabs++] = PAGE_SAVES;
@@ -286,6 +306,31 @@ static void keep_hud(void)
     if (sa1_hud_changed) {
         sa1_hud_changed(&port_hud);
     }
+}
+
+static void keep_downloads(void)
+{
+    if (!found || !memcmp(&chosen, &port_downloads, sizeof chosen)) {
+        return;
+    }
+    port_downloads = chosen;
+    downloads_use(&port_downloads);
+    if (sa1_downloads_changed) {
+        sa1_downloads_changed(&port_downloads);
+    }
+}
+
+/* Left and Right: the event before or after, with Off ahead of the first, or a voice on and off */
+static void downloads_change(int step)
+{
+    if (shown.cursor) {
+        chosen.voices ^= 1U << voice_row[shown.cursor - 1];
+        return;
+    }
+    const int at = (downloads_event_at(found, &chosen) + 1 + found->events + 1 + step) % (found->events + 1);
+
+    memset(chosen.event, 0, sizeof chosen.event);
+    strcpy(chosen.event, at ? found->event[at - 1].file : "off");
 }
 
 static void place_end(void)
@@ -416,6 +461,7 @@ static void close_panel(void)
     }
     keep_controls();
     keep_hud();
+    keep_downloads();
     fprintf(stderr, "panel: closed after %lu vsyncs, aspect %s (%s), filter %s (%s)\n",
             native_vsyncs - opened_at, aspect ? "16:9" : "4:3",
             changed ? "changed" : "kept", filter_key(work.filter), what);
@@ -597,6 +643,10 @@ int sa1_panel_vsync(uint32_t held)
         controls_press(press);
     } else if (shown.page == PAGE_VMU) {
         vmu_press(press);
+    } else if (shown.page == PAGE_DOWNLOADS) {
+        if (press & (PDD_DGT_KL | PDD_DGT_KR)) {
+            downloads_change(press & PDD_DGT_KR ? 1 : -1);
+        }
     } else if (shown.page == PAGE_SAVES) {
         return 1; /* saves_vsync had them */
     } else if (shown.cursor == ROW_ASPECT) {
@@ -672,8 +722,60 @@ static void vmu_view(void)
     shown.value[ROW_STATS] = tr(hud.stats ? TR("On") : TR("Off"));
 }
 
+/* the DLC tab's */
+static void downloads_view(void)
+{
+    static const char *const players[] = {"Sonic", "Tails", "Knuckles", "E-102", "Amy", "Big"};
+    static char labels[DOWNLOAD_VOICES][64], about[160];
+    const int at = downloads_event_at(found, &chosen);
+    int all = 1, some = 0;
+
+    for (int i = 0; i < shown.rows; i++) {
+        shown.bar[i] = -1;
+        shown.fixed[i] = 0;
+    }
+    shown.label[0] = tr("Event");
+    shown.value[0] = at < 0 ? tr("Off") : found->event[at].label;
+    shown.fixed[0] = !found->events;
+    for (int i = 0; i < voice_rows; i++) {
+        snprintf(labels[i], sizeof labels[i], "%s: %s", tr("Menu voice"), tr(download_voice_label(voice_row[i])));
+        shown.label[1 + i] = labels[i];
+        shown.value[1 + i] = tr(chosen.voices >> voice_row[i] & 1 ? TR("On") : TR("Off"));
+    }
+    shown.note[0] = shown.note[1] = NULL;
+    if (shown.cursor) {
+        shown.note[0] = tr("The menus use one of the voices that are on, another each time.");
+    } else {
+        about[0] = '\0';
+        for (int i = 0; at >= 0 && i < 6; i++) {
+            if (found->event[at].players >> i & 1) {
+                snprintf(about + strlen(about), sizeof about - strlen(about), "%s%s", some++ ? ", " : "", players[i]);
+            } else {
+                all = 0;
+            }
+        }
+        if (at >= 0 && all) {
+            snprintf(about, sizeof about, "%s", tr("For every character."));
+        }
+        /* the events before the game left Japan have no other texts (download.c's LANGUAGE_FILES) */
+        if (at >= 0 && found->event[at].number < 500 && strcmp(words_name(), "ja")) {
+            snprintf(about + strlen(about), sizeof about - strlen(about), "%s %s", all ? "" : ".", tr("Its messages are in Japanese."));
+        }
+        shown.note[0] = about[0] ? about : NULL;
+        shown.note[1] = tr("A change starts in the next area or stage.");
+    }
+    shown.warns = found->trouble[0] != 0;
+    if (shown.warns) {
+        shown.note[1] = found->trouble;
+    }
+}
+
 const struct panel_view *sa1_panel_view(void)
 {
+    if (shown.page == PAGE_DOWNLOADS) {
+        downloads_view();
+        return &shown;
+    }
     if (shown.page == PAGE_VMU) {
         vmu_view();
         return &shown;

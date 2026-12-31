@@ -211,17 +211,38 @@ static void read_hud(struct hud_choice *h, const struct parsed *k)
         h->y = (int16_t)number;
 }
 
+/* one [downloads] key: the event's file, and the voices that are on, with spaces or commas between them */
+static void read_downloads(struct downloads_choice *d, const struct parsed *k)
+{
+    if (name_is(k->ns, k->ne, "event") && k->ve > k->vs && k->ve - k->vs < DOWNLOAD_NAME) {
+        memset(d->event, 0, sizeof d->event);
+        memcpy(d->event, k->vs, (size_t)(k->ve - k->vs));
+    } else if (name_is(k->ns, k->ne, "voices")) {
+        d->voices = 0;
+        for (const char *p = k->vs; p < k->ve;) {
+            const char *from = p;
+            while (p < k->ve && !is_blank(*p) && *p != ',')
+                p++;
+            for (int i = 0; i < DOWNLOAD_VOICES; i++)
+                if (name_is(from, p, download_voice_key(i)))
+                    d->voices |= 1U << i;
+            p += p < k->ve;
+        }
+    }
+}
+
 int settings_ini_load(const char *path, struct port_settings *out)
 {
     out->wide = out->fast = 0;
     filter_defaults(&out->graphics);
     controls_defaults(&out->controls);
     hud_defaults(&out->hud);
+    downloads_defaults(&out->downloads);
     size_t len;
     char *buf = slurp(path, &len);
     if (!buf)
         return 0;
-    int sect = 0; /* 1 is [video], 2 is [graphics], 3 is [controls], 4 is [hud] */
+    int sect = 0; /* 1 is [video], 2 is [graphics], 3 is [controls], 4 is [hud], 5 is [downloads] */
     for (const char *p = buf + bom_len(buf, len), *end = buf + len; p < end;) {
         const char *next = line_end(p, end);
         struct parsed r;
@@ -229,7 +250,8 @@ int settings_ini_load(const char *path, struct port_settings *out)
         if (kind == LINE_SECTION)
             sect = name_is(r.ns, r.ne, "video") ? 1 : name_is(r.ns, r.ne, "graphics") ? 2
                    : name_is(r.ns, r.ne, "controls") ? 3
-                   : name_is(r.ns, r.ne, "hud") ? 4 : 0;
+                   : name_is(r.ns, r.ne, "hud") ? 4
+                   : name_is(r.ns, r.ne, "downloads") ? 5 : 0;
         else if (kind == LINE_KEY && sect == 1 && name_is(r.ns, r.ne, "aspect"))
             out->wide = r.ve - r.vs == 4 && !memcmp(r.vs, "16:9", 4);
         else if (kind == LINE_KEY && sect == 1 && name_is(r.ns, r.ne, "fps"))
@@ -240,6 +262,8 @@ int settings_ini_load(const char *path, struct port_settings *out)
             read_controls(&out->controls, &r);
         else if (kind == LINE_KEY && sect == 4)
             read_hud(&out->hud, &r);
+        else if (kind == LINE_KEY && sect == 5)
+            read_downloads(&out->downloads, &r);
         p = next;
     }
     free(buf);
@@ -374,6 +398,17 @@ static void write_settings(struct text *t, const struct port_settings *s)
     set_auto(t, "vmu_size", s->hud.zoom, s->hud.zoom);
     set_auto(t, "vmu_x", s->hud.zoom, s->hud.x);
     set_auto(t, "vmu_y", s->hud.zoom, s->hud.y);
+    /* a file whose player never had a download needs no lines for them */
+    struct downloads_choice none;
+    char on[128] = "";
+    downloads_defaults(&none);
+    for (int i = 0; i < DOWNLOAD_VOICES; i++)
+        if (s->downloads.voices >> i & 1)
+            snprintf(on + strlen(on), sizeof on - strlen(on), "%s%s", *on ? " " : "", download_voice_key(i));
+    if (memcmp(&s->downloads, &none, sizeof none) || (t->p && strstr(t->p, "[downloads]"))) {
+        set_key(t, "downloads", "event", s->downloads.event);
+        set_key(t, "downloads", "voices", *on ? on : "off");
+    }
 }
 
 int settings_ini_save(const char *path, const struct port_settings *s)

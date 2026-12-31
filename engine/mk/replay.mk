@@ -182,14 +182,21 @@ build/engine/tests/backups: engine/tests/backups.c engine/native/backups.c engin
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/include -Iengine/native -o $@ engine/tests/backups.c -pthread
 
 build/engine/tests/settings_ini: engine/tests/settings_ini.c engine/sa1/settings_ini.c engine/sa1/settings_ini.h engine/sa1/filters.c engine/sa1/filters.h \
-		engine/sa1/controls.c engine/sa1/controls.h engine/sa1/hud.c engine/sa1/vmu.h $(REPLAY_DEPS)
+		engine/sa1/controls.c engine/sa1/controls.h engine/sa1/hud.c engine/sa1/vmu.h engine/sa1/download_voices.c engine/sa1/downloads.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/sa1 -o $@ engine/tests/settings_ini.c engine/sa1/settings_ini.c engine/sa1/filters.c \
-		engine/sa1/controls.c engine/sa1/hud.c
+		engine/sa1/controls.c engine/sa1/hud.c engine/sa1/download_voices.c
 
 build/engine/tests/controls: engine/tests/controls.c engine/sa1/controls.c engine/sa1/controls.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/sa1 -o $@ engine/tests/controls.c engine/sa1/controls.c
+
+# the player's downloads: an event of the test's own, wrong and broken ones, and a folder of them
+build/engine/tests/downloads: engine/tests/downloads.c engine/native/folder.c engine/sa1/download_file.c engine/sa1/download_file.h engine/sa1/downloads.c \
+		engine/sa1/downloads.h engine/sa1/download_voices.c engine/native/native.h $(REPLAY_DEPS)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all $(REGION_CPP) \
+		-Iengine/include -Iengine/native -Iengine/sa1 -o $@ engine/tests/downloads.c engine/sa1/download_voices.c
 
 # the Saves tab, over backups of the test's own
 build/engine/tests/saves_tab: engine/tests/saves_tab.c engine/sa1/saves.c engine/sa1/saves.h engine/sa1/words.c engine/sa1/words.h engine/sa1/words_table.h \
@@ -242,7 +249,7 @@ build/engine/abi/capture-sh4.ok:
 	$(Q)touch $@
 engine-test: engine-test-replay
 engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/engine/tests/device \
-		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/tests/settings_ini build/engine/tests/controls build/engine/tests/vita_pad build/engine/tests/texels_rows build/engine/tests/vita_order build/engine/tests/vita_behind build/engine/tests/lying build/engine/tests/vita_math build/engine/tests/vita_cut build/engine/tests/vita_pace build/engine/tests/vita_disc build/engine/tests/vita_stopped build/engine/tests/card build/engine/tests/backups build/engine/tests/saves_tab build/engine/abi/capture.ok \
+		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/tests/settings_ini build/engine/tests/controls build/engine/tests/vita_pad build/engine/tests/texels_rows build/engine/tests/vita_order build/engine/tests/vita_behind build/engine/tests/lying build/engine/tests/vita_math build/engine/tests/vita_cut build/engine/tests/vita_pace build/engine/tests/vita_disc build/engine/tests/vita_stopped build/engine/tests/card build/engine/tests/backups build/engine/tests/saves_tab build/engine/tests/downloads build/engine/abi/capture.ok \
 		$(if $(ENGINE_SH4),build/engine/abi/capture-sh4.ok) \
 		$(if $(SDL3_LIBS),build/engine/tests/input)
 	$(Q)build/engine/tests/replay
@@ -266,6 +273,7 @@ engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/
 	$(Q)build/engine/tests/card build/engine/tests/card.d
 	$(Q)build/engine/tests/backups build/engine/tests/backups.d
 	$(Q)build/engine/tests/saves_tab
+	$(Q)build/engine/tests/downloads build/engine/tests/downloads.d 2> /dev/null
 	$(Q)$(if $(SDL3_LIBS),build/engine/tests/input)
 	@$(call status,pc,the disc's readers$(comma) a picture's lifetimes$(comma) the raster as its device fails$(comma) the blend list's resolve$(comma) sound$(comma)$(if $(SDL3_LIBS), the pads$(comma)) and the capture's layout in C17$(if $(ENGINE_SH4),$(comma) C++17 and SH-4,$(comma) C++17))
 .PHONY: engine-test-replay

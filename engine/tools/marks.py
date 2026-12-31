@@ -273,6 +273,8 @@ MARKED_SITES = {
     # a task's twelve bytes of variables, which each kind lays out its own
     # way: a union's, which no struct's mark reaches
     'src/system/task.h': [('    void *p[3];\n};', f'    void *{MARK} p[3];\n}};')],
+    # a download's model, whose file has the SH-4's addresses
+    'src/object/download.c': [('struct model_file {\n    NJS_OBJECT *object;', f'struct model_file {{\n    NJS_OBJECT *{MARK} object;')],
     # a holder is a task's own record, whose word is marked
     'src/object/tikal_light.h': [HOLDER],
     'src/object/tikal_light.c': [

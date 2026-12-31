@@ -7,6 +7,7 @@
 #define SETTINGS_INI_H
 
 #include "controls.h"
+#include "downloads.h"
 #include "vmu.h"
 #include "filters.h"
 
@@ -16,6 +17,7 @@ struct port_settings {
     struct filter_choice graphics;
     struct controls controls;
     struct hud_choice hud;
+    struct downloads_choice downloads;
 };
 
 /* sets the defaults (4:3, 30 fps, filter Off, the pad's own controls, a Chao's numbers shown and the VMU's screen not), then reads path. returns 1 if the file was read,

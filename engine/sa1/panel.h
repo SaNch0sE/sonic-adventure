@@ -19,9 +19,8 @@
  * and the panel then opens only if the stage is paused; else it is refused.
  * the panel closes on Circle or Select, and leaves the game's pause screen up.
  *
- * where native_panel_graphics is set (the Vita), the panel has five tabs,
- * Display, Graphics, Controls, VMU and Saves (saves.h), and a development build puts Debug (debug.h) ahead
- * of them. it opens on the first, R goes to the next and L back. the game,
+ * where native_panel_graphics is set (the Vita), the panel has the tabs Display, Graphics, Controls, VMU and Saves (saves.h). DLC
+ * (downloads.h) is there too where the player has any, and a development build puts Debug (debug.h) ahead of them. it opens on the first, R goes to the next and L back. the game,
  * frozen, never sees those presses. Graphics and Controls edit copies of
  * port_filter and port_controls, which the close keeps where they changed.
  * the held word it takes is the pad unmapped (native_pad_unmapped): the
@@ -33,10 +32,10 @@
 
 /* the vsyncs the game runs between its pause and the panel's opening */
 #define PANEL_PAUSE_VSYNCS 30
-#define PANEL_ROWS 8
-#define PANEL_TABS 6
+#define PANEL_ROWS 10
+#define PANEL_TABS 7
 
-enum panel_page { PAGE_DEBUG, PAGE_DISPLAY, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_VMU, PAGE_SAVES };
+enum panel_page { PAGE_DEBUG, PAGE_DISPLAY, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_VMU, PAGE_DOWNLOADS, PAGE_SAVES };
 
 struct filter_choice;
 struct controls;
@@ -62,6 +61,8 @@ struct panel_view {
     const struct saves_view *saves; /* the Saves tab's, in place of the rows */
     const struct hud_choice *hud; /* the VMU tab's working choice, to show over the picture. null on the others */
     int placing; /* 1 while the player puts the VMU's screen somewhere: it, its corners and the hint alone show */
+    const char *note[2]; /* lines under the rows, or null: about the cursor's, and one that may warn */
+    int warns;
     const char *hint;
 };
 

@@ -507,6 +507,29 @@ static void hud_round_trip(void)
     CHECK(settings_ini_load(PATH, &back) && !back.hud.visible && !back.hud.zoom && !back.hud.x && !back.hud.y);
 }
 
+static void downloads_round_trip(void)
+{
+    const char *name = "downloads_round_trip";
+    struct port_settings s = made(1), back;
+
+    downloads_defaults(&s.downloads);
+    put("[video]\naspect = 4:3\n");
+    CHECK(settings_ini_save(PATH, &s));
+    slurp_back();
+    CHECK(!strstr(got, "downloads")); /* who has none reads of none */
+    strcpy(s.downloads.event, "My event 2");
+    s.downloads.voices = 1 | 1 << 8;
+    CHECK(settings_ini_save(PATH, &s) && settings_ini_load(PATH, &back) && !memcmp(&s.downloads, &back.downloads, sizeof s.downloads));
+    slurp_back();
+    CHECK(strstr(got, "[downloads]\nevent = My event 2\nvoices = sonic all\n"));
+    downloads_defaults(&s.downloads);
+    CHECK(settings_ini_save(PATH, &s) && settings_ini_load(PATH, &back) && !memcmp(&s.downloads, &back.downloads, sizeof s.downloads));
+    slurp_back();
+    CHECK(strstr(got, "event = off\nvoices = off\n"));
+    put("[downloads]\nvoices = Amy,big ,, nobody  tikal\nevent =\n");
+    CHECK(settings_ini_load(PATH, &back) && back.downloads.voices == (1 << 3 | 1 << 5 | 1 << 7) && !strcmp(back.downloads.event, "off"));
+}
+
 static void controls_bad_values(void)
 {
     const char *name = "controls_bad_values";
@@ -533,7 +556,7 @@ int main(void)
                              graphics_save_new_file, graphics_save_no_trailing_newline,
                              start_no_file_is_defaults, start_file_off_keeps_tunes,
                              start_given_overrides_file,
-                             controls_missing_are_defaults, controls_round_trip, hud_round_trip, controls_bad_values};
+                             controls_missing_are_defaults, controls_round_trip, hud_round_trip, downloads_round_trip, controls_bad_values};
     for (count = 0; count < (int)(sizeof tests / sizeof *tests); count++)
         tests[count]();
     remove(PATH);
