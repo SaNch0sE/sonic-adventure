@@ -66,3 +66,16 @@ Start skips a scene. [`skip.c`](../../src/event/skip.c) comes from the decompila
 ## Randomness and replays
 
 The attract demos are recordings of button presses, not of positions. They only stay in step if each calculation gives the same result, down to the last bit. Some objects even take a random number only while they are on screen, so what is *visible* can change what *happens*. The port keeps the game's own visibility tests for that reason, and gives wide screens to the drawing alone.
+
+## Downloads
+
+Sega's events are files on the memory card, named `SONICADV_` and three hex digits. As each act starts, [`download.c`](../../src/object/download.c) looks for the highest number and reads that one file: objects to put in the act, texts, textures, a model, sometimes sounds. So one event works at a time, and a change needs no restart. The menus' voices are files too, `SONICADV_V11` to `V19`, of which only the names count.
+
+The port shows such files to the game as if they lay on the card ([`card.c`](../../engine/native/card.c)'s lent files), so they take none of its 200 blocks and the save's file stays as it is. [`downloads.c`](../../engine/sa1/downloads.c) reads the player's folder and keeps the choice.
+
+The game believes all that an event says, so [`download_file.c`](../../engine/sa1/download_file.c) checks each place and number in it first. It also makes the file fit this machine: an event's model holds the Dreamcast's own addresses, in the view of its memory without the cache, which is not mapped here.
+
+Two things about the real files:
+
+- Their header has no checksum. On a real card the port's save check would take the whole card for damaged.
+- AT&T's third event says it has six textures and brings seven. Ninja goes by the archive's count, and so does the check.
