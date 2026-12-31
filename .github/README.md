@@ -264,8 +264,11 @@ for example from an old memory card or a fan archive:
 2. Press **Select**. The settings now have a **DLC** tab.
 3. Choose an **Event** and a **Menu voice**.
 
-The game takes one event at a time. No restart is needed: it starts in the next
-area or stage you enter. The menu voice is one character's, or **Random** for
+**Already playing?** The game reads an event only as an area or stage starts. So
+after you choose one, press Start, **Quit** to the menu and start again. Going to
+another area works too. The app itself needs no restart.
+
+The game takes one event at a time. The menu voice is one character's, or **Random** for
 another of yours each time, and changes when you next choose a save file. The tab tells who an event is for, as some
 are for one character. A file that is damaged, or isn't for this game, is named
 in red and left alone.
