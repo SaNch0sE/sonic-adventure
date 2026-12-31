@@ -353,12 +353,13 @@ $(NATIVE)/obj/engine/vita/%.o: engine/vita/%.c engine/tools/vita.py $(wildcard e
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) $(filter-out $(PLAY_MATH_INCLUDE) -fprofile-use=%,$(if $(filter $(NATIVE_DRAWING),$*),$(subst $(NATIVE_ROUNDING),,$(NATIVE_HOST_CFLAGS)),$(NATIVE_HOST_CFLAGS))) $(if $(filter %/math_check.o,$@),,$(NATIVE_VITA_MATH)) -O2 -Iengine/vita -I$(dir $(PLAY_MATH_SINE)) -Wall $(if $(GAMEDATA_OPAQUE),-DGAMEDATA_STAND_IN) -c -o $@ $<
-# the VMU by itself, which shares no memory with the game
+# the VMU by itself, which shares no memory with the game. the drawing of its page alone takes fast math: the Vita works
+# on four numbers at once only with it
 $(NATIVE)/obj/engine/vmu/%.o: engine/vmu/%.c $(wildcard engine/vmu/*.h) $(NATIVE_MK)
 	@$(call status,native,$<)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) $(filter-out $(PLAY_MATH_INCLUDE) -fprofile-use=%,$(subst $(NATIVE_ROUNDING),,$(NATIVE_HOST_CFLAGS))) \
-		-O3 -ffast-math -Wall -c -o $@ $<
+		-O3 $(if $(filter page,$*),-ffast-math) -Wall -c -o $@ $<
 # The movies' MPEG-1 decoder, pl_mpeg's one header, fetched at the commit
 # tools/SHA256SUMS sums, under the MIT licence the header gives. It keeps the
 # receipt of its pin, as engine.mk says, which the movie's object waits on

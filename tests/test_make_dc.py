@@ -1464,18 +1464,21 @@ class Gcc(unittest.TestCase):
         # engine/dc/unfused.c overrides with GCC_UNFUSED (-fno-fast-math -ffp-contract=off) outside LTO. The native
         # engine rules and config/dreamcast.mk set neither fast-math nor LTO, but for the Vita's mixer: GCC uses NEON,
         # which takes tiny numbers as zero, for floats under -funsafe-math-optimizations alone. No step reads what
-        # the mixer computes, and that one compile takes engine/pc/'s sound and the Vita's audio.cpp, and no game C
+        # the mixer computes, and that one compile takes engine/pc/'s sound and the Vita's audio.cpp, and no game C.
+        # So does the drawing of the page around the VMU, engine/vmu/page.c alone, which runs without the game
         fast = r'-ffast-math|-Ofast|-funsafe-math-optimizations|-ffinite-math-only|-fassociative-math|' \
                r'-freciprocal-math'
         whole = r'-flto|-fwhole-program|-fuse-linker-plugin'
         mixer = '$(Q)arm-vita-eabi-g++ -std=gnu++17 -O3 -funsafe-math-optimizations -mcpu=cortex-a9 '
+        page = '-O3 $(if $(filter page,$*),-ffast-math) -Wall'
         engine = (ROOT / 'config/dreamcast.mk', ROOT / 'engine/engine.mk', *(ROOT / 'engine/mk').glob('*.mk'))
         for path in (ROOT / 'dc.mk', *engine):
             with self.subTest(path=path.name):
                 text = path.read_text()
                 if path.name == 'native.mk':
                     self.assertEqual(text.count(mixer), 1)
-                    text = text.replace(mixer, '')
+                    self.assertEqual(text.count(page), 1)
+                    text = text.replace(mixer, '').replace(page, '')
                 self.assertNotRegex(text, fast)
                 self.assertNotRegex(text, whole)
         for path in engine:
