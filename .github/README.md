@@ -32,6 +32,7 @@ This project isn't affiliated with or endorsed by SEGA.
 - Backups of your save, in the settings menu
 - Your Chao's numbers in the gardens, the VMU's picture in play, and
   **Chao Adventure**, the VMU's minigame, from your own disc
+- The original's downloads, its events and menu voices, from files you bring
 - The VMU with the Vita held sideways or upright, in the look of four handhelds
   or your own
 
@@ -167,6 +168,11 @@ writes and you can also edit by hand:
     vmu_skin = vmu       ; its skin upright: a file's name in skins/, or off
     vmu_side_skin = off  ; and sideways
 
+    [downloads]
+    event = off          ; an event's file in dlc/ without .VMS, or off
+    voices = sonic tails ; sonic, tails, knuckles, amy, gamma, big, eggman,
+                         ; tikal, all, or off
+
     [graphics]
     filter = slot-mask   ; off, trinitron, slot-mask, shadow-mask or sharp
     slot-mask.scanlines = 50
@@ -204,6 +210,8 @@ default** puts everything back.
 | Placement | **Cross** hides the menu, and you put the screen where you like: touch to move it (or the D-pad, for a fine touch), **L** makes it smaller and **R** bigger, **Cross** confirms and **Circle** puts it back |
 | Chao stats | On, Off: the numbers of the Chao you hold or stand near |
 | Reset to default | **Cross** puts all of these back |
+
+**DLC** is there once you have [downloads](#downloads-dlc).
 
 **Saves**
 
@@ -244,6 +252,28 @@ its LiveArea page loses that much at most. The VMU uses the game's own save,
 with the one before it as `card.bin.old`. No VMU BIOS is needed. Linking two VMUs
 isn't planned, so **Mating** and **Battle** only ask for a connection.
 
+## Downloads (DLC)
+
+Sega once gave events and menu voices away over the Dreamcast's modem: Christmas
+in Station Square, a kart race, time trials. The game still knows how to read
+them, and so does this port. None of them comes with it. If you have the files,
+for example from an old memory card or a fan archive:
+
+1. Make the folder `ux0:data/sonicadventure/dlc/` and put them there. A download
+   is two files of the same name, a `.VMI` and a `.VMS`: keep them together.
+2. Press **Select**. The settings now have a **DLC** tab.
+3. Choose an **Event**, and turn on the **Menu voices** you like.
+
+The game takes one event at a time, and any number of voices. No restart is
+needed: an event starts in the next area or stage you enter, and the menus use
+another of your voices each time. The tab tells who an event is for, as some
+are for one character. A file that is damaged, or isn't for this game, is named
+in red and left alone.
+
+Your save isn't touched, and the downloads take no blocks of its memory card.
+Files for Japan, America and Europe all work. The four oldest events have their
+messages in Japanese only.
+
 ## Files on the Vita
 
 Everything lives in `ux0:data/sonicadventure/`:
@@ -254,6 +284,7 @@ Everything lives in `ux0:data/sonicadventure/`:
 | `card.bin`, `card.bin.old` | your saves, and the copy the game keeps of the ones before |
 | `saves/` | the backups you make in the **Saves** tab |
 | `settings.ini` | the settings menu's choices |
+| `dlc/` | your downloads, `.VMI` and `.VMS` files |
 | `skins/` | the VMU's skins, [yours too](../docs/vita/skins.md) |
 | `shaders.bin` | compiled shaders, made on the first start |
 | `log.txt` | the last run's log, useful in bug reports |
