@@ -23,6 +23,7 @@
 #include "behind.h"
 #include "cut.h"
 #include "filter.h"
+#include "fog.h"
 #include "loose.h"
 #include "native.h"
 #include "../sa1/controls.h"
@@ -68,7 +69,8 @@ static const char vertex_source[] =
     "  uniform float4 light, uniform float4 amb, uniform float4 rows, uniform float4 pal_mul, uniform float4 pal_add,\n"
     "  uniform float4 lit, uniform float4 ofs_mul,\n"
     "#endif\n"
-    "  out float4 pos : POSITION, out float3 vt : TEXCOORD0, out float4 vc : TEXCOORD1, out float4 vo : TEXCOORD2) {\n"
+    "  out float4 pos : POSITION, out float2 vt : TEXCOORD0, out float4 vc : TEXCOORD1, out float4 vo : TEXCOORD2,\n"
+    "  out float2 vf : TEXCOORD3) {\n"
     "#if MANY\n"
     "  int o = int(point.y) * 4;\n"
     "  float ready = floor(point.x / 32768.0f);\n" /* CUT_LIT */
@@ -97,33 +99,34 @@ static const char vertex_source[] =
     "  vo = lerp(vo, float4(frac(normal) * 2.0f, alpha), ready);\n"
     "#endif\n"
     "  float2 env = float2(dot(nx.xyz, normal), dot(ny.xyz, normal)) * 0.5f + 0.5f;\n"
-    "  vt = float3(lerp(uv / 255.0f, env, light.w), w);\n"
+    "  vt = lerp(uv / 255.0f, env, light.w);\n"
+    "  vf = float2(w * rows.w, 0.5f);\n"
     "}\n";
 /* what loose.c places. its colors' bytes are blue, green, red, alpha */
 static const char loose_source[] =
-    "void main(float3 at, float2 uv, float4 base, float4 offset,\n"
-    "  out float4 pos : POSITION, out float3 vt : TEXCOORD0, out float4 vc : TEXCOORD1, out float4 vo : TEXCOORD2) {\n"
+    "void main(float3 at, float2 uv, float4 base, float4 offset, uniform float nearer,\n"
+    "  out float4 pos : POSITION, out float2 vt : TEXCOORD0, out float4 vc : TEXCOORD1, out float4 vo : TEXCOORD2,\n"
+    "  out float2 vf : TEXCOORD3) {\n"
     "  pos = float4(at.xy, 1.0f, at.z);\n"
-    "  vt = float3(uv, at.z);\n"
+    "  vt = uv;\n"
+    "  vf = float2(at.z * nearer, 0.5f);\n"
     "  vc = base.zyxw;\n"
     "  vo = offset.zyxw;\n"
     "}\n";
+/* vf is the fog table's place, ready from the vertices: the GPU then looks before a pixel's program starts */
 static const char fragment_source[] =
-    "float4 main(float3 vt : TEXCOORD0, float4 vc : TEXCOORD1, float4 vo : TEXCOORD2,\n"
+    "float4 main(float2 vt : TEXCOORD0, float4 vc : TEXCOORD1, float4 vo : TEXCOORD2, float2 vf : TEXCOORD3,\n"
     "  uniform sampler2D tex : TEXUNIT0, uniform sampler2D fogtab : TEXUNIT1,\n"
-    "  uniform float4 fogcol, uniform float density) : COLOR {\n"
+    "  uniform float4 fogcol) : COLOR {\n"
     "  float4 r = vc;\n"
-    "#if TEXTURED\n  float4 t = tex2D(tex, vt.xy);\n"
+    "#if TEXTURED\n  float4 t = tex2D(tex, vt);\n"
     "#if SOLID\n  t.a = 1.0f;\n#endif\n"
     "#if DECAL\n  r = t;\n#else\n  r = t * vc;\n#endif\n"
     "#if OFFSET\n  r.rgb = saturate(r.rgb + vo.rgb);\n#endif\n"
     "#endif\n"
     "#if CUT\n  if (r.a < 0.996f) discard;\n#endif\n"
     "#if FOG == 0 || FOG == 3\n"
-    "  float z = clamp(density / vt.z, 1.0f, 255.99f);\n"
-    "  float e = floor(log2(z));\n"
-    "  float i = e * 16.0f + (z * exp2(-e) - 1.0f) * 16.0f;\n"
-    "  float f = tex2D(fogtab, float2((i + 0.5f) / 128.0f, 0.5f)).r;\n"
+    "  float f = tex2D(fogtab, vf).r;\n" /* fog.h */
     "#endif\n"
     "#if FOG == 0\n  r.rgb = lerp(r.rgb, fogcol.rgb, f);\n"
     "#elif FOG == 1\n  r.rgb = lerp(r.rgb, fogcol.rgb, vo.a);\n"
@@ -136,7 +139,7 @@ enum { KEY_TEXTURE = 1, KEY_SOLID = 2, KEY_DECAL = 4, KEY_OFFSET = 8, KEY_FOG = 
 struct fragment {
     const SceGxmProgram *program;
     SceGxmShaderPatcherId id;
-    const SceGxmProgramParameter *color, *density;
+    const SceGxmProgramParameter *color;
     SceGxmFragmentProgram *blend[3][65]; /* under each vertex program, by the two factors; 64: none */
     int state; /* 0 not made, 1 ready, 2 failed */
     void *uniforms; /* this picture's, once a draw needs them */
@@ -256,7 +259,6 @@ static struct fragment *fragment_of(uint32_t key)
         return NULL;
     }
     f->color = sceGxmProgramFindParameterByName(f->program, "fogcol");
-    f->density = sceGxmProgramFindParameterByName(f->program, "density");
     f->state = 1;
     told.shaders++;
     return f;
@@ -548,8 +550,12 @@ static unsigned long long began; /* when its draws did. a clock read for each to
 /* this picture goes to the screen filter's offscreen picture (filter.h), as wide as picture_width */
 static int filtered;
 static float picture_width;
-static float fog_color[4], fog_density;
+static float fog_color[4], fog_nearer; /* 1 over the farthest distance the fog table has */
 static SceGxmTexture fog_texture;
+static uint8_t fog_entries[128], fog_steps[FOG_STEPS]; /* the game's table, and what fog.c made of it */
+static int fog_made;
+static const SceGxmProgramParameter *loose_nearer; /* fog_nearer, as loose_source takes it */
+static void *loose_uniforms; /* this picture's */
 static const float *palette_table; /* the last palettes', four floats a word */
 /* the tables of the palettes. one lasts until no picture the GPU may still read has it, and the game rarely changes them,
  * so most pictures make none */
@@ -750,7 +756,7 @@ static void on_picture(const sa_cap_picture *p)
     /* a 16:9 picture fills the screen. the Vita's 960 by 544 is 0.7% narrower than 16:9 */
     const float width = p->flags & SA_PICTURE_WIDE ? (float)SCREEN_W : SCREEN_H * 4.0F / 3.0F;
     SceGxmContext *c;
-    uint8_t *table;
+    uint8_t *table, entries[128];
 
     frame_used = 0;
     behind_clear();
@@ -780,17 +786,27 @@ static void on_picture(const sa_cap_picture *p)
     picture_width = width;
     drawing = 1;
     c = vita2d_get_context();
-    table = frame_room(128);
     for (int i = 0; i < 128; i++) {
-        table[i] = (uint8_t)(p->fog_table[i] >> 8);
+        entries[i] = (uint8_t)(p->fog_table[i] >> 8);
     }
-    sceGxmTextureInitLinear(&fog_texture, table, SCE_GXM_TEXTURE_FORMAT_U8_RRRR, 128, 1, 0);
+    if (!fog_made || memcmp(entries, fog_entries, sizeof entries) != 0) {
+        memcpy(fog_entries, entries, sizeof entries);
+        fog_by_distance(fog_entries, fog_steps);
+        fog_made = 1;
+    }
+    if ((table = frame_room(FOG_STEPS))) {
+        memcpy(table, fog_steps, FOG_STEPS);
+    }
+    sceGxmTextureInitLinear(&fog_texture, table, SCE_GXM_TEXTURE_FORMAT_U8_RRRR, FOG_STEPS, 1, 0);
     sceGxmTextureSetMinFilter(&fog_texture, SCE_GXM_TEXTURE_FILTER_LINEAR);
     sceGxmTextureSetMagFilter(&fog_texture, SCE_GXM_TEXTURE_FILTER_LINEAR);
     sceGxmTextureSetUAddrMode(&fog_texture, SCE_GXM_TEXTURE_ADDR_CLAMP);
     sceGxmTextureSetVAddrMode(&fog_texture, SCE_GXM_TEXTURE_ADDR_CLAMP);
     color_of(fog_color, p->fog);
-    fog_density = p->fog_density;
+    fog_nearer = p->fog_density > 0 ? 1.0F / p->fog_density : 1e6F;
+    if ((loose_uniforms = frame_room(sceGxmProgramGetDefaultUniformBufferSize(vertex_gxp[LOOSE])))) {
+        sceGxmSetUniformDataF(loose_uniforms, loose_nearer, 0, 1, &fog_nearer);
+    }
     /* 4:3 or 16:9 in the middle */
     sceGxmSetViewport(c, SCREEN_W / 2.0F, width / 2.0F, SCREEN_H / 2.0F, -SCREEN_H / 2.0F, 0.0F, 1.0F);
     sceGxmSetRegionClip(c, SCE_GXM_REGION_CLIP_OUTSIDE, (unsigned)((SCREEN_W - width) / 2), 0,
@@ -826,10 +842,9 @@ static struct look look_cut(const sa_cap_material *m, int under, uint32_t fog, u
     f = fragment_of((look.textured ? KEY_TEXTURE : 0) | (blend || cut ? 0 : KEY_SOLID) | (m->flags & SA_MAT_DECAL ? KEY_DECAL : 0) |
                     (m->flags & SA_MAT_OFFSET ? KEY_OFFSET : 0) | (fog & 3U) << KEY_FOG | (cut ? KEY_CUT : 0));
     look.program = f ? blended(f, under, blend, m->src, m->dst) : NULL;
-    if (f && (f->color || f->density)) {
+    if (f && f->color) {
         if (!f->uniforms && (f->uniforms = frame_room(sceGxmProgramGetDefaultUniformBufferSize(f->program)))) {
-            if (f->color) sceGxmSetUniformDataF(f->uniforms, f->color, 0, 4, fog_color);
-            if (f->density) sceGxmSetUniformDataF(f->uniforms, f->density, 0, 1, &fog_density);
+            sceGxmSetUniformDataF(f->uniforms, f->color, 0, 4, fog_color);
         }
         look.uniforms = f->uniforms;
     }
@@ -906,6 +921,9 @@ static void put(const struct look *look, const void *stream, const void *uniform
         if (!last || last->under != look->under) {
             sceGxmSetVertexProgram(c, vertex_program[look->under]);
             now.uniforms = now.palettes = NULL;
+            if (look->under == LOOSE && loose_uniforms) {
+                sceGxmSetVertexDefaultUniformBuffer(c, loose_uniforms);
+            }
         }
         if (!last || last->program != look->program) {
             sceGxmSetFragmentProgram(c, look->program);
@@ -1703,6 +1721,7 @@ static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scen
     memcpy(u[LIGHT], light, sizeof light);
     u[ROWS_OF][0] = (float)(palette * 512);
     u[ROWS_OF][1] = (float)((palette + (uint32_t)specular) * 512);
+    u[ROWS_OF][3] = fog_nearer;
     for (uint32_t i = 0; i < mesh->set_count; i++) {
         const sa_cap_material *m = &list->materials[mesh->sets[i].material];
         int blend = (m->flags & SA_MAT_BLEND) != 0, unlit = (m->flags & SA_MAT_UNLIT) != 0;
@@ -2731,7 +2750,8 @@ int gxm_open(void)
     kept_read();
     if (!vertex_make(MODELS, vertex_source, model_parts, 4, sizeof(struct scene_vertex)) ||
         !vertex_make(MANY, many_source(), many_parts, 4, sizeof(struct scene_vertex)) ||
-        !vertex_make(LOOSE, loose_source, loose_parts, 4, sizeof(struct loose_vertex))) {
+        !vertex_make(LOOSE, loose_source, loose_parts, 4, sizeof(struct loose_vertex)) ||
+        !(loose_nearer = sceGxmProgramFindParameterByName(vertex_gxp[LOOSE], "nearer"))) {
         return 0;
     }
     for (int i = 0; i < UNIFORMS; i++) {

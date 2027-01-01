@@ -157,6 +157,10 @@ build/engine/tests/vita_cut: engine/tests/vita_cut.c engine/vita/cut.c engine/vi
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -I$(ENGINE_INCLUDE) -Iengine/sa1 -o $@ engine/tests/vita_cut.c engine/vita/cut.c -lm
 
+build/engine/tests/vita_fog: engine/tests/vita_fog.c engine/vita/fog.c engine/vita/fog.h $(REPLAY_DEPS)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/vita_fog.c engine/vita/fog.c -lm
+
 build/engine/tests/vita_pace: engine/tests/vita_pace.c engine/vita/pace.h $(REPLAY_DEPS)
 	$(Q)mkdir -p $(@D)
 	$(Q)$(NATIVE_CC) -std=gnu17 -O2 -Wall -Wextra -Werror -Iengine/vita -o $@ engine/tests/vita_pace.c
@@ -249,7 +253,7 @@ build/engine/abi/capture-sh4.ok:
 	$(Q)touch $@
 engine-test: engine-test-replay
 engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/engine/tests/device \
-		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/tests/settings_ini build/engine/tests/controls build/engine/tests/vita_pad build/engine/tests/texels_rows build/engine/tests/vita_order build/engine/tests/vita_behind build/engine/tests/lying build/engine/tests/vita_math build/engine/tests/vita_cut build/engine/tests/vita_pace build/engine/tests/vita_disc build/engine/tests/vita_stopped build/engine/tests/card build/engine/tests/backups build/engine/tests/saves_tab build/engine/tests/downloads build/engine/abi/capture.ok \
+		build/engine/tests/blend build/engine/tests/sound build/engine/tests/sfd build/engine/tests/settings_ini build/engine/tests/controls build/engine/tests/vita_pad build/engine/tests/texels_rows build/engine/tests/vita_order build/engine/tests/vita_behind build/engine/tests/lying build/engine/tests/vita_math build/engine/tests/vita_cut build/engine/tests/vita_fog build/engine/tests/vita_pace build/engine/tests/vita_disc build/engine/tests/vita_stopped build/engine/tests/card build/engine/tests/backups build/engine/tests/saves_tab build/engine/tests/downloads build/engine/abi/capture.ok \
 		$(if $(ENGINE_SH4),build/engine/abi/capture-sh4.ok) \
 		$(if $(SDL3_LIBS),build/engine/tests/input)
 	$(Q)build/engine/tests/replay
@@ -267,6 +271,7 @@ engine-test-replay: build/engine/tests/replay build/engine/tests/pictures build/
 	$(Q)build/engine/tests/lying
 	$(Q)build/engine/tests/vita_math 2> /dev/null
 	$(Q)build/engine/tests/vita_cut
+	$(Q)build/engine/tests/vita_fog
 	$(Q)build/engine/tests/vita_pace
 	$(Q)build/engine/tests/vita_disc build/engine/tests/disc
 	$(Q)build/engine/tests/vita_stopped build/engine/tests/stopped.txt
