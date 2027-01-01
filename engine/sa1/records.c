@@ -2030,6 +2030,25 @@ static int is_poster(void)
            placement_get_kind(sa1_step_task) == POSTER_KIND;
 }
 
+/* whether a flat sheet at world looks down. two of Sky Deck's arrows lie on the
+ * floor with their faces to it, and the game's walk drops no side. nobody
+ * sees such a sheet but from above, so it has to win over the floor from the
+ * side that turns away */
+static int looks_down(const NJS_MODEL *model, const float world[12])
+{
+    const Float *n = &model->normals->x;
+    float up = 0, all = 0;
+
+    for (int j = 0; j < 3; j++) {
+        float along = world[4 * j] * n[0] + world[4 * j + 1] * n[1] +
+                      world[4 * j + 2] * n[2];
+
+        all += along * along;
+        up = j == 1 ? along : up;
+    }
+    return up < 0 && up * up > 0.9F * all;
+}
+
 /* give draw what a draw of model under state names: its mesh, materials, tint
  * and shade. reads takes the keys of its mesh and list. it returns 1, or 0
  * where the capture can't name it */
@@ -2131,6 +2150,9 @@ static int model_draw(const NJS_MODEL *model, uint8_t mode,
     shade.fog = (uint8_t)((state->tsp & TSP_FOG) >> TSP_FOG_SHIFT);
     shade.flags =
         state->isp & ISP_Z_WRITE_DISABLE ? SA_SHADE_NO_DEPTH_WRITE : 0;
+    if (sheet && model->normals && looks_down(model, draw->object_to_world)) {
+        shade.flags |= SA_SHADE_LYING_BOTH;
+    }
     draw->mesh = mesh;
     /* the constant material seldom changes between two draws */
     if (memcmp(&tinted, c, sizeof tinted) != 0) {

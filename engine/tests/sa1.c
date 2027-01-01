@@ -823,6 +823,46 @@ static void sheets_lie(void)
     }
 }
 
+/* a sheet that looks down at its floor is nearer from above too, as two arrows
+ * of Sky Deck ask for. one that looks up, aside or half down isn't */
+static void sheets_look_down(void)
+{
+    static const struct {
+        NJS_VECTOR normal;
+        int both;
+    } cases[4] = {{{0, -1, 0}, 1},
+                  {{0, 1, 0}, 0},
+                  {{0, 0, 1}, 0},
+                  {{0, -0.7F, 0.7F}, 0}};
+    static NJS_VECTOR faces[4][4];
+    static NJS_MODEL sheets[4];
+    int before = 0;
+
+    __wrap_frame_wait();
+    read_file();
+    while (record(SA_REC_DRAW, before)) {
+        before++;
+    }
+    reset();
+    for (int i = 0; i < 4; i++) {
+        sheets[i] = model;
+        for (int k = 0; k < 4; k++) {
+            faces[i][k] = cases[i].normal;
+        }
+        sheets[i].normals = faces[i];
+        draw_model(&sheets[i]);
+    }
+    __wrap_frame_wait();
+    read_file();
+    for (int i = 0; i < 4; i++) {
+        sa_draw draw = draw_of(before + i);
+
+        CHECK(!(shade_of(draw.shade).flags & SA_SHADE_LYING_BOTH) ==
+              !cases[i].both);
+        CHECK(material_of(&draw, 1).flags & SA_MAT_LYING);
+    }
+}
+
 /* the pointers of records.c's struct task, which is all the adapter reads of
  * a task */
 #define TASK_POINTERS 12
@@ -3201,6 +3241,7 @@ int main(int argc, char **argv)
     what_the_call_sent();
     shadow_marked();
     sheets_lie();
+    sheets_look_down();
     posters_lie();
     borrowed_data();
     names_forgotten();

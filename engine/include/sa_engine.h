@@ -313,7 +313,12 @@ enum {
      * sa_lights gives. the material's diffuse and specular scale each */
     SA_SHADE_LIGHTS = 3
 };
-enum { SA_SHADE_NO_DEPTH_WRITE = 0x1 };
+enum {
+    SA_SHADE_NO_DEPTH_WRITE = 0x1,
+    /* the draw's SA_MAT_LYING materials look down at what they lie on, and are
+     * seen from above: they are nearer from both sides */
+    SA_SHADE_LYING_BOTH = 0x2
+};
 /* what draws shade by and how their pixels meet the picture. most of a
  * picture's draws share a few of these. so one goes in once, and draws
  * name it */
@@ -328,7 +333,7 @@ typedef struct sa_shade {
     uint8_t palette; /* under a game's mode, which of its tables */
     uint8_t depth; /* SA_DEPTH_* */
     uint8_t fog; /* SA_FOG_* */
-    uint8_t flags; /* SA_SHADE_NO_DEPTH_WRITE */
+    uint8_t flags; /* SA_SHADE_NO_DEPTH_WRITE, _LYING_BOTH */
     uint8_t reserved[3]; /* 0 */
 } sa_shade;
 /* the lights of Ninja's queue, in its order, as its full drawer lights by

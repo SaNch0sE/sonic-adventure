@@ -565,7 +565,7 @@ struct look {
     SceGxmFragmentProgram *program; /* null where it can't be drawn */
     void *uniforms;
     SceGxmTexture texture;
-    uint8_t textured, cull, lying, write, under, format; /* lying: SA_MAT_LYING. under: its vertex program. format: its texture's, TEXELS_* */
+    uint8_t textured, cull, lying, write, under, format; /* lying: SA_MAT_LYING, 2 where SA_SHADE_LYING_BOTH is too. under: its vertex program. format: its texture's, TEXELS_* */
     uint32_t depth;
     const float *palettes; /* MANY's */
 };
@@ -805,8 +805,8 @@ static void on_picture(const sa_cap_picture *p)
     began = sceKernelGetSystemTimeWide();
 }
 
-/* cut: the solid pixels alone of a see-through material, drawn as the opaque are: see solid_first */
-static struct look look_cut(const sa_cap_material *m, int under, uint32_t fog, uint32_t depth, int no_write, int cut)
+/* as: the shade's flags. cut: the solid pixels alone of a see-through material, drawn as the opaque are: see solid_first */
+static struct look look_cut(const sa_cap_material *m, int under, uint32_t fog, uint32_t depth, uint32_t as, int cut)
 {
     static const uint32_t depths[8] = {SCE_GXM_DEPTH_FUNC_NEVER, SCE_GXM_DEPTH_FUNC_LESS, SCE_GXM_DEPTH_FUNC_EQUAL,
         SCE_GXM_DEPTH_FUNC_LESS_EQUAL, SCE_GXM_DEPTH_FUNC_GREATER, SCE_GXM_DEPTH_FUNC_NOT_EQUAL,
@@ -834,22 +834,22 @@ static struct look look_cut(const sa_cap_material *m, int under, uint32_t fog, u
         look.uniforms = f->uniforms;
     }
     look.cull = (m->flags & SA_MAT_CULL) != 0;
-    look.lying = (m->flags & SA_MAT_LYING) != 0;
+    look.lying = m->flags & SA_MAT_LYING ? (as & SA_SHADE_LYING_BOTH ? 2 : 1) : 0;
     look.depth = blend ? SCE_GXM_DEPTH_FUNC_GREATER_EQUAL : depths[depth & 7];
     look.depth = cut ? SCE_GXM_DEPTH_FUNC_GREATER_EQUAL : look.depth;
-    look.write = !blend && !no_write;
+    look.write = !blend && !(as & SA_SHADE_NO_DEPTH_WRITE);
     return look;
 }
 
 /* the place among looks of what m draws as under a vertex program. cut as look_cut's */
-static uint32_t look_at(const sa_cap_material *m, int under, uint32_t fog, uint32_t depth, int no_write, int cut)
+static uint32_t look_at(const sa_cap_material *m, int under, uint32_t fog, uint32_t depth, uint32_t as, int cut)
 {
     /* what look_cut reads of m, and no more: others of its flags are the vertex shader's */
     const uint32_t flags = m->flags & (SA_MAT_TEXTURE | SA_MAT_BLEND | SA_MAT_DECAL | SA_MAT_OFFSET | SA_MAT_CULL | SA_MAT_CLAMP_U |
                                        SA_MAT_CLAMP_V | SA_MAT_FLIP_U | SA_MAT_FLIP_V | SA_MAT_LYING);
     const uint32_t key[4] = {m->texture, flags | (uint32_t)m->filter << 16 | (uint32_t)m->mip_bias << 24,
                              m->src | (uint32_t)m->dst << 8 | (fog & 0xff) << 16 | (depth & 0xff) << 24,
-                             (uint32_t)under | (no_write ? 4U : 0) | (cut ? 8U : 0) | (under == MANY ? told.palettes << 4 : 0)};
+                             (uint32_t)under | (as & 3U) << 2 | (cut ? 16U : 0) | (under == MANY ? told.palettes << 5 : 0)};
     uint32_t at = key[0] * 0x9e3779b1U ^ key[1] * 0x85ebca6bU ^ key[2] * 0xc2b2ae35U ^ key[3] * 0x27d4eb2fU;
 
     for (at = (at ^ at >> 15) % LOOK_PLACES; look_places[at]; at = (at + 1) % LOOK_PLACES) {
@@ -866,7 +866,7 @@ static uint32_t look_at(const sa_cap_material *m, int under, uint32_t fog, uint3
     struct kept_look *made = &looks[look_count];
 
     memcpy(made->key, key, sizeof key);
-    made->look = look_cut(m, under, fog, depth, no_write, cut);
+    made->look = look_cut(m, under, fog, depth, as, cut);
     made->look.palettes = palette_table;
     made->solid_first = made->solid_last = -1;
     made->solid_count = 0;
@@ -925,7 +925,8 @@ static void put(const struct look *look, const void *stream, const void *uniform
              * aslant that is worth more depth than a sign's 0.01 before the wall. only the side it shows is moved: seen from
              * behind, it lies past the surface it is on, and would come through that. the side the game shows runs against
              * the clock, and GXM calls that one the back */
-            sceGxmSetBackDepthBias(c, look->lying, 0);
+            sceGxmSetBackDepthBias(c, look->lying != 0, 0);
+            sceGxmSetFrontDepthBias(c, look->lying == 2, 0); /* but for one that looks down at a floor */
             sceGxmSetTwoSidedEnable(c, look->lying ? SCE_GXM_TWO_SIDED_ENABLED : SCE_GXM_TWO_SIDED_DISABLED);
         }
         if (!last || last->depth != look->depth) {
@@ -992,7 +993,7 @@ static struct loose_vertex *points_room(uint32_t count)
 }
 
 /* the next count points are drawn as m: at once, or as the blend list's triangles, whose depths are zs */
-static void run_add(uint32_t count, const sa_cap_material *m, uint32_t fog, uint32_t depth, int no_write, const float *zs,
+static void run_add(uint32_t count, const sa_cap_material *m, uint32_t fog, uint32_t depth, uint32_t as, const float *zs,
                     int screen)
 {
     uint32_t look;
@@ -1000,7 +1001,7 @@ static void run_add(uint32_t count, const sa_cap_material *m, uint32_t fog, uint
     if (!count) {
         return;
     }
-    look = look_at(m, LOOSE, fog, depth, no_write, 0);
+    look = look_at(m, LOOSE, fog, depth, as, 0);
     if (!(m->flags & SA_MAT_BLEND)) {
         if (run_count && runs[run_count - 1].look == look && runs[run_count - 1].first + runs[run_count - 1].count == points_count) {
             runs[run_count - 1].count += count;
@@ -1725,7 +1726,7 @@ static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scen
                 for (uint32_t k = 0; k + 2 < count; k += 3) {
                     point_zs[k / 3] = (to[k].at[2] + to[k + 1].at[2] + to[k + 2].at[2]) / 3.0F;
                 }
-                run_add(count, m, sh->fog, sh->depth, no_write, point_zs, 0);
+                run_add(count, m, sh->fog, sh->depth, sh->flags, point_zs, 0);
             }
             continue;
         }
@@ -1760,7 +1761,7 @@ static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scen
             }
         }
         sa_cap_material solid_one;
-        uint32_t depth = sh->depth, what = look_at(m, blend ? MANY : MODELS, sh->fog, depth, no_write, 0);
+        uint32_t depth = sh->depth, what = look_at(m, blend ? MANY : MODELS, sh->fog, depth, sh->flags, 0);
 
         if (blend && !no_write && (sh->fog & 3U) != 3 && hides(m, &looks[what].look, (uint32_t)(add[3] * 255.0F + 0.5F))) {
             solid_one = *m;
@@ -1768,7 +1769,7 @@ static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scen
             m = &solid_one;
             depth = SA_DEPTH_GEQUAL; /* nearer or level, as the blend list tests */
             blend = 0;
-            what = look_at(m, MODELS, sh->fog, depth, no_write, 0);
+            what = look_at(m, MODELS, sh->fog, depth, sh->flags, 0);
             told.hiding++;
         }
         if (blend) {
@@ -1779,7 +1780,7 @@ static void on_draw(const sa_draw *d, struct scene_mesh *mesh, const struct scen
             int through = !looks[what].adds && cut_sheet_through(sheets_last, sheet_last_count, set->middle, set->reach, w, plane);
 
             sheet_count = cut_sheet_add(sheets, sheet_count, set->middle, set->reach, w);
-            blend_put(u, mesh, set, what, solid ? (int32_t)look_at(m, MANY, sh->fog, sh->depth, 0, 1) : -1,
+            blend_put(u, mesh, set, what, solid ? (int32_t)look_at(m, MANY, sh->fog, sh->depth, sh->flags & SA_SHADE_LYING_BOTH, 1) : -1,
                       (d->flags & SA_DRAW_SHADOW) != 0, through ? plane : NULL);
             continue;
         }
