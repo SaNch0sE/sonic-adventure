@@ -3423,6 +3423,60 @@ static void tails_words_end(const struct task *task)
 }
 
 #endif
+#ifdef NONMATCHING
+/* the nodes ghosts_hide hid. his models have some forty */
+static NJS_OBJECT *ghosts_hidden[64];
+static int ghosts_hidden_count;
+
+/* hide each opaque model of a tree but those of the tails: tail_a's and
+ * tail_b's, with all that hangs from them. a model with a see-through
+ * material of its own stays, as a second drawing over the first shows */
+static void ghosts_hide_tree(NJS_OBJECT *object, const NJS_OBJECT *tail_a,
+                             const NJS_OBJECT *tail_b)
+{
+    int i;
+
+    for (; object != NULL; object = object->sibling) {
+        NJS_MODEL *model = object->model;
+
+        if (object == tail_a || object == tail_b) {
+            continue;
+        }
+        if (model != NULL && !(object->evalflags & NJD_EVAL_HIDE) &&
+            ghosts_hidden_count <
+                (int)(sizeof(ghosts_hidden) / sizeof(*ghosts_hidden))) {
+            for (i = 0; i < model->nbMat; i++) {
+                if (model->mats[i].attrflags & NJD_FLAG_USE_ALPHA) {
+                    break;
+                }
+            }
+            if (i == model->nbMat) {
+                object->evalflags |= NJD_EVAL_HIDE;
+                ghosts_hidden[ghosts_hidden_count++] = object;
+            }
+        }
+        ghosts_hide_tree(object->child, tail_a, tail_b);
+    }
+}
+
+/* his afterimages turn the tails alone, so the rest of each lies on him,
+ * point for point and in his own colors, where it changes no pixel. SEGA's
+ * draws it all the same: 1,300 see-through triangles a picture, which the
+ * Vita's core has to sort. so the port hides the rest while they draw */
+static void ghosts_hide(NJS_OBJECT *object, const NJS_OBJECT *tail_a,
+                        const NJS_OBJECT *tail_b)
+{
+    ghosts_hidden_count = 0;
+    ghosts_hide_tree(object, tail_a, tail_b);
+}
+
+static void ghosts_show(void)
+{
+    while (ghosts_hidden_count > 0) {
+        ghosts_hidden[--ghosts_hidden_count]->evalflags &= ~NJD_EVAL_HIDE;
+    }
+}
+#endif
 /* draw him about his middle, which his body's shape takes as its center.
  * hurt, he blinks. spinning on the ground, he leaves two afterimages. as
  * player 0, or with TAILS_TAIL_SPIN set, his tails leave two afterimages
@@ -3625,6 +3679,16 @@ static void tails_draw(struct task *task)
                 color.r = 0.0F;
                 color.g = 0.0F;
                 color.b = 0.0F;
+#ifdef NONMATCHING
+                /* not as he blinks into his ball, whose afterimages have
+                 * another pose than he */
+                if (record->anim.state == PLAYER_ANIM_BLENDING) {
+                    ghosts_hide(record->anim.blend->object, tail_a, tail_b);
+                } else if (action == record->anim.action) {
+                    ghosts_hide(record->anim.actions[action].action->object,
+                                tail_a, tail_b);
+                }
+#endif
                 /* two afterimages, each with the tails turned back by step
                  * from the last. the constant material takes 1/3 off the
                  * first's alpha and 2/3 off the second's */
@@ -3645,6 +3709,9 @@ static void tails_draw(struct task *task)
                         draw_action(record->anim.blend, record->anim.frame);
                     }
                 }
+#ifdef NONMATCHING
+                ghosts_show();
+#endif
                 color.a = 0.0F;
                 njSetConstantAttr(_nj_constant_attr_and_,
                                   _nj_constant_attr_or_ & ~NJD_FLAG_USE_ALPHA);
