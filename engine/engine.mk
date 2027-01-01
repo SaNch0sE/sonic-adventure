@@ -98,6 +98,20 @@ engine-skip-guard: build/engine/tests/skip_guard
 	@$(call status,skip guard,Start skips an event only on a fresh press past its first second)
 .PHONY: engine-skip-guard
 
+# The staff roll's skip, modules/summary/roll_skip.h, which calls nothing of
+# the game. engine/tests/roll_skip.c checks that Start skips only on a second
+# press, past the first's half second and while the prompt shows
+build/engine/tests/roll_skip: engine/tests/roll_skip.c $(NATIVE_PRELUDE) engine/engine.mk $(ENGINE_CLANG)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(NATIVE_CC) -std=gnu17 -g -Wall -Wextra -Werror -DNONMATCHING $(REGION_CPP) -include engine/native/prelude.h \
+		-Isrc -Imodules -I. -idirafter sdk/include -MD -MP -MF $@.d -o $@ $<
+-include build/engine/tests/roll_skip.d
+engine-test: engine-roll-skip
+engine-roll-skip: build/engine/tests/roll_skip
+	$(Q)build/engine/tests/roll_skip
+	@$(call status,roll skip,Start skips the staff roll only on a second press while the prompt shows)
+.PHONY: engine-roll-skip
+
 # The game's side of the ABI's mode. engine-test builds the game's frame end,
 # src/system/pace.c, for the host, under NONMATCHING and with the Dreamcast
 # engine's sa_dc.h, and links it with engine/tests/pace.c, an engine of the

@@ -15,6 +15,7 @@
 #include "sound/stream.h"
 #include "stage/stage.h"
 #include "summary/picture.h"
+#include "summary/roll_skip.h" /* NOLINT(misc-include-cleaner) */
 #include "summary/staff_roll.h"
 #include "system/bitmap.h"
 #include "system/frame.h"
@@ -2401,6 +2402,9 @@ static int staff_roll_timer;
 static int dat_8c907d2c;
 static struct task *staff_roll_credits_task;
 static struct task *staff_roll_stills_task;
+#ifdef NONMATCHING
+static struct roll_skip staff_roll_skip = {0};
+#endif
 
 static void staff_roll_music_step(struct task *task);
 static struct task *credits_create(struct staff_script *script, int story);
@@ -2453,6 +2457,9 @@ int staff_roll_start(void *unused)
     staff_roll_timer = 0;
     dat_8c907d2c = 0;
     staff_roll_emblem_task = NULL;
+#ifdef NONMATCHING
+    staff_roll_skip.shown = staff_roll_skip.dark = 0;
+#endif
     staff_roll_credits_task = credits_create(&staff_roll_script, story);
     staff_roll_stills_task =
         stills_create(2, staff_roll_stills, story, &staff_roll_script);
@@ -2528,6 +2535,85 @@ static int stills_done(struct task *task)
 
     return stills->done;
 }
+
+#ifdef NONMATCHING
+/* the prompt's line in the text's language. the credits' font holds no
+ * accented letter and no kana, so each does without, and Japanese shows the
+ * English */
+static const char *skip_prompt_text(void)
+{
+#if REGION > REGION_JAPAN
+    switch (text_language) {
+    case TEXT_FRENCH:
+        return "Appuyez encore sur Start pour passer";
+    case TEXT_SPANISH:
+        return "Pulsa Start otra vez para saltar";
+    case TEXT_GERMAN:
+        return "Nochmals Start: Abspann beenden";
+    default:
+        break;
+    }
+#endif
+    return "Press Start again to skip";
+}
+
+/* draw the prompt at the screen's foot, on a dark band that keeps it apart
+ * from the credits that scroll behind it */
+static void skip_prompt_draw(Float alpha)
+{
+    const char *text = skip_prompt_text();
+    int width = advertise_font_string_width(text);
+    Float left = (SCREEN_WIDTH - width) * 0.5F;
+    Uint32 shade = (Uint32)(alpha * 200.0F) << 24;
+    NJS_POLYGON_VTX band[4];
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        band[i].x = i < 2 ? left - 16.0F : left + width + 16.0F;
+        band[i].y = i & 1 ? 444.0F : 404.0F;
+        band[i].z = 1.0F / 110.0F;
+        band[i].col = shade;
+    }
+    njDrawPolygon(band, 4, TRUE);
+    njTextureFilterMode(NJD_TEXTUREFILTER_BILINEAR);
+    advertise_font_set_color((Uint32)(alpha * 255.0F) << 24 | 0xffffff);
+    advertise_font_draw_string(text, left, 410.0F, 100.0F);
+    advertise_font_set_color(0xffffffff);
+}
+
+/* the port's skip, through the credits and the last picture. it ends both
+ * where the last picture's end would leave them, so the story's emblem is
+ * set, shown and saved as after the whole roll */
+static void staff_roll_skip_step(void)
+{
+    if (staff_roll_mode != ROLL_CREDITS && staff_roll_mode != ROLL_LAST) {
+        return;
+    }
+    if (roll_skip_step(&staff_roll_skip,
+                       (per_info[0]->press & PDD_DGT_ST) != 0)) {
+        if (staff_roll_credits_task) {
+            task_kill(staff_roll_credits_task);
+            staff_roll_credits_task = NULL;
+        }
+        if (staff_roll_stills_task) {
+            task_kill(staff_roll_stills_task);
+            staff_roll_stills_task = NULL;
+        }
+        staff_roll_mode = ROLL_EMBLEM;
+        staff_roll_timer = 0;
+        stream_destroy();
+    }
+    if (staff_roll_skip.shown > 0) {
+        skip_prompt_draw(roll_skip_prompt(&staff_roll_skip));
+    }
+    if (staff_roll_skip.dark > 0) {
+        screen_cover_set_color(0);
+        screen_cover_show(TRUE);
+        screen_cover_draw(roll_skip_cover(&staff_roll_skip));
+        screen_cover_show(FALSE);
+    }
+}
+#endif
 
 int staff_roll_step(void *unused)
 {
@@ -2616,6 +2702,9 @@ int staff_roll_step(void *unused)
     default:
         break;
     }
+#ifdef NONMATCHING
+    staff_roll_skip_step();
+#endif
     if (pad_quit_pressed(0)) {
         staff_roll_end(NULL);
         return OVERLAY_RESET;
