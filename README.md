@@ -96,7 +96,7 @@ The defaults are 4:3 and the original frame rate. Your save remembers both setti
 
 60 fps needs a 60 Hz display mode. Twinkle Circuit, Sky Chase, Chao gardens and races keep their original frame rate.
 
-Press **Start** to skip a cutscene outside a demo. The screen fades to black while the script finishes, so the story picks up in the right place.
+Press **Start** to skip a cutscene outside a demo. The screen fades to black while the script finishes, so the story picks up in the right place. During the staff roll, press **Start** twice.
 
 You can also skip any movie in the Japanese GCC build and on PC. The US and European builds let you skip only the opening.
 

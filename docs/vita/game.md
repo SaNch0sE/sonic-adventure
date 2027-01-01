@@ -63,6 +63,8 @@ Story scenes are programs too. An event takes control from the player, then runs
 
 Start skips a scene. [`skip.c`](../../src/event/skip.c) comes from the decompilation: it drops a black curtain and runs the script to its end at speed, so everything the scene should change has changed.
 
+The staff roll asks first: Start shows a prompt, and a second Start skips to the story's emblem, which is counted and saved as after the whole roll ([`roll_skip.h`](../../modules/summary/roll_skip.h)).
+
 ## Randomness and replays
 
 The attract demos are recordings of button presses, not of positions. They only stay in step if each calculation gives the same result, down to the last bit. Some objects even take a random number only while they are on screen, so what is *visible* can change what *happens*. The port keeps the game's own visibility tests for that reason, and gives wide screens to the drawing alone.
